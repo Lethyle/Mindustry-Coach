@@ -82,6 +82,10 @@ jar{
     from("assets/"){
         include "**"
     }
+    
+    from("scripts/"){
+        include "**"
+    }
 }
 
 task deploy(type: Jar){
