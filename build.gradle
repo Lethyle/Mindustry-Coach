@@ -36,6 +36,9 @@ dependencies{
     compileOnly "com.github.Anuken.Mindustry:core:$mindustryVersion"
 
     annotationProcessor "com.github.Anuken:jabel:$jabelVersion"
+
+    implementation files('lib/rhino-1.7.14.jar')
+
 }
 
 //force arc version
@@ -82,7 +85,7 @@ jar{
     from("assets/"){
         include "**"
     }
-    
+
     from("scripts/"){
         include "**"
     }
