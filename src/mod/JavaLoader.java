@@ -2,7 +2,7 @@ package mod;
 
 import mindustry.mod.Mod;
 import mindustry.Vars;
-import mindustry.game.EventType;
+//import mindustry.game.EventType;
 
 import arc.util.Log;
 import arc.files.Fi;

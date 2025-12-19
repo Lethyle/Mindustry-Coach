@@ -4,10 +4,10 @@ import arc.*;
 import arc.util.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import mindustry.*;
-import mindustry.content.*;
+//import mindustry.*;
+//import mindustry.content.*;
 import mindustry.game.EventType.*;
-import mindustry.gen.*;
+//import mindustry.gen.*;
 import mindustry.mod.*;
 import mindustry.ui.dialogs.*;
 
