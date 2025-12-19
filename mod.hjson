@@ -8,7 +8,7 @@ name: "mindustry-coach"
 author: "Lethyle"
 
 #the fully qualified main class of the mod
-main: "mod.ExampleJavaMod"
+main: "mod.JavaLoader"
 
 #the mod description as seen in the mod dialog
 description: "A mod that uses a trained neural network to analyze maps and assist with building suggestions and resource planning. Work in progress."
