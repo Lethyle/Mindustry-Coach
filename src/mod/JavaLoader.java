@@ -1,4 +1,4 @@
-package java;
+package mod;
 
 import mindustry.mod.Mod;
 import mindustry.Vars;
@@ -10,6 +10,8 @@ import arc.files.Fi;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
+import org.mozilla.javascript.Function;
+
 
 import java.io.InputStreamReader;
 import java.io.InputStream;
@@ -19,7 +21,7 @@ public class JavaLoader extends Mod {
     private Scriptable scope;
     private Context cx;
 
-    public MyMod(){
+    public JavaLoader(){   // changed constructor name to match class
         Log.info("Rhino JS Loader: initialising...");
         loadJS();
     }
@@ -33,7 +35,7 @@ public class JavaLoader extends Mod {
 
             // Expose Mindustry Vars to JS
             ScriptableObject.putProperty(scope, "Vars",
-                    Context.javaToJS(Vars, scope));
+                    Context.javaToJS(Vars.class, scope));
 
             // Expose events system
             ScriptableObject.putProperty(scope, "Events",
@@ -46,11 +48,16 @@ public class JavaLoader extends Mod {
                     Context.javaToJS(mindustry.content.Items.class, scope));
 
             // JS wants to call print()
-            ScriptableObject.putProperty(scope, "print",
-                    Context.javaToJS((ScriptableObject.PrintFunction) (args) -> {
-                        for(Object o : args) Log.info("[JS] @", o);
-                        return null;
-                    }, scope));
+            Function printFunc = new org.mozilla.javascript.BaseFunction() {
+                @Override
+                public Object call(Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
+                    for (Object arg : args) {
+                        Log.info("[JS] " + Context.toString(arg));
+                    }
+                    return Context.getUndefinedValue();
+                }
+            };
+            ScriptableObject.putProperty(scope, "print", printFunc);
 
             // Load main.js from inside the jar
             Fi f = Vars.mods.getMod(this.getClass()).root.child("main.js");

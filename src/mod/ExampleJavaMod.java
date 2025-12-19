@@ -1,4 +1,4 @@
-package java;
+package mod;
 
 import arc.*;
 import arc.util.*;
