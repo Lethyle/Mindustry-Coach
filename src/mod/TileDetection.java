@@ -418,7 +418,8 @@ public class TileDetection extends Mod {
                                             String key = extractKeyFromName(fn);
                                             int ci = findCanonicalIndexForKey(key);
                                             if (ci >= 0) oreIndex = ci + 1;
-                                        } else if (fn.contains("sand") && hasItemDrop(floor)){
+                                        } else if (fn.contains("sand") && !fn.contains("darksand-water") && hasItemDrop(floor)){
+                                            // treat regular darksand as sand, but exclude the "-water" variant
                                             oreIndex = 4; // sand
                                         }
                                     }
