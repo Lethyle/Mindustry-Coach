@@ -17,7 +17,7 @@ description: "A mod that uses a trained neural network to analyze maps and assis
 version: None
 
 #the minimum game build required to run this mod
-minGameVersion: 150
+minGameVersion: 154
 
 #this is a java mod
 java: true
