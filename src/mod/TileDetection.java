@@ -29,6 +29,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 
 /**
@@ -42,7 +45,7 @@ public class TileDetection extends Mod {
     private int noWorldMisses = 0;
     private final int noWorldThreshold = 2;
 
-    private final String[] canonicalOreList = {"copper","lead","coal","sand-floor","scrap","titanium","thorium"};
+    private final String[] canonicalOreList = {"copper","lead","coal","sand","scrap","titanium","thorium"};
     private final String[] canonicalFactoryList = {"graphite-press","multi-press","silicon-smelter","silicon-crucible","kiln","plastanium-compressor","phase-weaver","surge-smelter","cryofluid-mixer","pyratite-mixer","blast-mixer","melter","separator","disassembler","spore-press","pulverizer","coal-centrifuge"};
 
     private final String[] terrainWallsBase = new String[]{
@@ -52,6 +55,15 @@ public class TileDetection extends Mod {
 
     // known factory footprint sizes (from original heuristics)
     private final Map<String, Integer> hardcodedFactorySizes = new HashMap<>();
+
+    // cached lookups and worker
+    private final Map<Block, String> cachedBlockNameLower = new HashMap<>();
+    private final Map<String, String> blockNameToFactoryLower = new HashMap<>();
+    private final Map<Block, Integer> blockToFactoryIndex = new HashMap<>();
+    private final Map<Object, String> floorNameCache = new HashMap<>();
+    private java.lang.reflect.Method tileOverlayMethod = null;
+    private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "TileDetection-Worker"); t.setDaemon(true); return t; });
+    private volatile Future<?> currentScanFuture = null;
 
     public TileDetection(){
         // prepare terrain wall names (include large- variants)
@@ -64,6 +76,9 @@ public class TileDetection extends Mod {
 
         // attempt to write legend once (if file missing)
         try{ writeLegendOnce(); }catch(Throwable t){ try{ Log.err(t); }catch(Throwable ignored){} }
+
+        // build static caches (block name lookups, factory mapping, overlay accessor)
+        try{ buildStaticCaches(); }catch(Throwable t){ try{ Log.err("TileDetection: buildStaticCaches failed: " + t); }catch(Throwable ignored){} }
 
         // When a world is loaded start the scanning loop
         Events.on(WorldLoadEvent.class, e -> {
@@ -152,6 +167,73 @@ public class TileDetection extends Mod {
         return "\"" + esc + "\"";
     }
 
+    // --- Static caches and helpers -----------------------------------
+    private void buildStaticCaches(){
+        try{
+            for (Field f : Blocks.class.getFields()){
+                try{
+                    Object val = f.get(null);
+                    if (val instanceof Block){
+                        Block b = (Block)val;
+                        String bn = getBlockName(b);
+                        if (bn == null) bn = b.toString();
+                        String key = bn.toLowerCase(Locale.ROOT);
+                        cachedBlockNameLower.put(b, key);
+                        // map blocks to factory indices when possible
+                        for (int i = 0; i < canonicalFactoryList.length; i++){
+                            String base = canonicalFactoryList[i];
+                            if (key.equals(base) || key.contains(base)){
+                                blockToFactoryIndex.put(b, i+1);
+                                // also record name->base mapping for fallback lookups
+                                blockNameToFactoryLower.put(key, base);
+                            }
+                        }
+                    }
+                }catch(Throwable ignored){}
+            }
+
+            // try to detect a Tile.overlay accessor if present
+            try{
+                Method m = Tile.class.getMethod("overlay");
+                if (m != null) tileOverlayMethod = m;
+            }catch(Throwable ignored){
+                try{ Method m2 = Tile.class.getMethod("getOverlay"); tileOverlayMethod = m2; }catch(Throwable ignored2){}
+            }
+        }catch(Throwable t){ try{ Log.err("TileDetection: buildStaticCaches failed: " + t); }catch(Throwable ignored){} }
+    }
+
+    private String getBlockName(Block b){
+        if (b == null) return null;
+        try{ if (b.name != null) return b.name; }catch(Throwable ignored){}
+        try{ return b.toString(); }catch(Throwable ignored){}
+        return null;
+    }
+
+    private String extractKeyFromName(String s){
+        if (s == null) return "";
+        String key = s.toLowerCase(Locale.ROOT);
+        if (key.startsWith("ore-")) key = key.substring(4);
+        if (key.endsWith("-ore")) key = key.substring(0, key.length()-4);
+        if (key.endsWith("-floor")) key = key.substring(0, key.length()-6);
+        if (key.contains("sand")) return "sand";
+        return key;
+    }
+
+    private int findCanonicalIndexForKey(String key){
+        if (key == null) return -1;
+        key = key.toLowerCase(Locale.ROOT);
+        for (int i=0;i<canonicalOreList.length;i++) if (canonicalOreList[i].equals(key)) return i;
+        for (int i=0;i<canonicalOreList.length;i++) if (key.contains(canonicalOreList[i])) return i;
+        return -1;
+    }
+
+    private boolean hasItemDrop(Object floor){
+        if (floor == null) return false;
+        try{ Method m = floor.getClass().getMethod("hasItemDrop"); Object r = m.invoke(floor); if (r instanceof Boolean) return (Boolean)r; }catch(Throwable ignored){}
+        try{ Field f = floor.getClass().getField("dropItem"); Object v = f.get(floor); return v != null; }catch(Throwable ignored){}
+        return true;
+    }
+
     // --- Scheduling -----------------------------------------------------
     private void runInitialAndSchedule(){
         // If already running, ignore
@@ -171,148 +253,90 @@ public class TileDetection extends Mod {
                 return;
             }
             noWorldMisses = 0;
-
-            // ensure single scan at a time
+            // ensure single scan at a time and run scan in background
             if (scanRunning) return;
-            scanRunning = true;
-
-            // perform scan on main thread (we're already on main when called from Events)
-            try { scanAndWrite(); } catch(Throwable t){ Log.err(t); }
-            finally { scanRunning = false; }
-
-            // schedule next run 5 seconds after this scan finishes
-            if (timerRef != null){
-                timerRef.schedule(new TimerTask(){ public void run(){ try{ Core.app.post(() -> runScheduledScan()); }catch(Throwable ignored){} } }, 5000L);
-            }
+            // start background scan (snapshots are taken on main thread)
+            try{ startBackgroundScan(); }catch(Throwable t){ Log.err("startBackgroundScan failed: " + t); scanRunning = false; }
 
         }catch(Throwable t){ Log.err(t); }
     }
 
     private void cancelPeriodic(String reason){
-        try{
-            if (timerRef != null){ timerRef.cancel(); timerRef = null; }
-        }catch(Throwable ignored){}
+        try{ if (timerRef != null){ timerRef.cancel(); timerRef = null; } }catch(Throwable ignored){}
+        try{ if (currentScanFuture != null) currentScanFuture.cancel(true); }catch(Throwable ignored){}
         try{ scanRunning = false; }catch(Throwable ignored){}
         try{ Log.info("TileDetection: periodic scans cancelled: " + (reason == null ? "manual" : reason)); }catch(Throwable ignored){}
     }
 
-    // --- Discovery helpers ---------------------------------------------
-    private static class DetectedOre { String key; Block block; Object item; DetectedOre(String key, Block block, Object item){ this.key = key; this.block = block; this.item = item; } }
-
-    private List<DetectedOre> discoverOres(){
-        List<DetectedOre> ores = new ArrayList<>();
-        try{
-            // reflect Blocks static fields
-            Field[] fields = Blocks.class.getFields();
-            for (Field f : fields){
-                try{
-                    Object val = f.get(null);
-                    if (val instanceof Block){
-                        Block b = (Block) val;
-                        String name = getBlockName(b);
-                        if (name == null) continue;
-                        String lower = name.toLowerCase(Locale.ROOT);
-                        boolean isOre = lower.contains("ore") || hasItemDrop(b);
-                        if (isOre){
-                            String key = extractKeyFromName(lower);
-                            ores.add(new DetectedOre(key, b, null));
-                        }
-                    }
-                }catch(Throwable ignored){}
-            }
-        }catch(Throwable ignored){}
-
-        // fallback to common vanilla ores if detection failed
-        if (ores.isEmpty()){
-            try{ ores.add(new DetectedOre("copper", (Block)Blocks.oreCopper, Items.copper)); }catch(Throwable ignored){}
-            try{ ores.add(new DetectedOre("lead", (Block)Blocks.oreLead, Items.lead)); }catch(Throwable ignored){}
-            try{ ores.add(new DetectedOre("thorium", (Block)Blocks.oreThorium, Items.thorium)); }catch(Throwable ignored){}
-        }
-
-        return ores;
-    }
-
-    private String extractKeyFromName(String name){
-        try{
-            String key = null;
-            int idx = name.indexOf("ore-");
-            if (idx >= 0){ key = name.substring(idx + 4); }
-            if (key == null || key.isEmpty()){
-                // try to remove non-alphanum and take cleaned name
-                key = name.replaceAll("[^a-z0-9\\-]","-");
-            }
-            key = key.replaceAll("[^a-z0-9\\-]",
-                    "");
-            key = key.replaceAll("^-+|-+$", "");
-            if (key.isEmpty()) key = name.replaceAll("[^a-z0-9\\-]","-").replaceAll("^-+|-+$","");
-            return key;
-        }catch(Throwable t){ return name; }
-    }
-
-    private String getBlockName(Block b){
-        if (b == null) return null;
-        try{
-            // try public field "name"
-            Class<?> c = b.getClass();
-            while (c != null){
-                try{
-                    Field nf = c.getDeclaredField("name");
-                    nf.setAccessible(true);
-                    Object v = nf.get(b);
-                    if (v != null) return v.toString();
-                }catch(NoSuchFieldException nsf){ c = c.getSuperclass(); continue; }
-                break;
-            }
-        }catch(Throwable ignored){}
-        try{
-            Method m = b.getClass().getMethod("name");
-            Object r = m.invoke(b);
-            if (r != null) return r.toString();
-        }catch(Throwable ignored){}
-        try{ return b.toString(); }catch(Throwable ignored){ return null; }
-    }
-
-    private boolean hasItemDrop(Object obj){
-        if (obj == null) return false;
-        try{
-            Class<?> c = obj.getClass();
-            while (c != null){
-                try{
-                    Field f = c.getDeclaredField("itemDrop");
-                    f.setAccessible(true);
-                    Object v = f.get(obj);
-                    return v != null;
-                }catch(NoSuchFieldException nsf){ c = c.getSuperclass(); continue; }
-            }
-        }catch(Throwable ignored){}
-        return false;
-    }
-
-    // --- Core scanning -------------------------------------------------
-    private void scanAndWrite(){
-        if (Vars.world == null || Vars.world.width() == 0) return;
-
-        final long start = System.currentTimeMillis();
+    private void startBackgroundScan(){
+        if (Vars.world == null) return;
         final int width = Vars.world.width();
         final int height = Vars.world.height();
+        if (width <= 0 || height <= 0) return;
+        // ensure caches are populated (Blocks may be initialized after mod ctor)
+        try{ if (blockToFactoryIndex.isEmpty() || cachedBlockNameLower.isEmpty() || blockNameToFactoryLower.isEmpty()) buildStaticCaches(); }catch(Throwable ignored){}
+        scanRunning = true;
 
-        List<DetectedOre> detected = discoverOres();
+        final Block[] blockArr = new Block[width * height];
+        final Object[] floorArr = new Object[width * height];
+        final Object[] overlayArr = new Object[width * height];
+        final byte[] teamFlag = new byte[width * height]; // 0 none,1 friendly,2 enemy
 
-        // normalize detected ores to canonical ordering if available
-        List<DetectedOre> finalOres = new ArrayList<>();
-        for (String key : canonicalOreList){
-            for (DetectedOre d : detected){ if (d.key.equals(key)) finalOres.add(d); }
-        }
-        if (finalOres.isEmpty()) finalOres = detected;
+        // snapshot on main thread
+        try{
+            for (int y = 0; y < height; y++){
+                for (int x = 0; x < width; x++){
+                    int idx = y * width + x;
+                    Tile t = Vars.world.tile(x,y);
+                    if (t == null) continue;
+                    Block b = null; Object fl = null; Object ov = null;
+                    try{ b = t.block(); }catch(Throwable ignored){}
+                    try{ fl = t.floor(); }catch(Throwable ignored){}
+                    if (tileOverlayMethod != null){
+                        try{ ov = tileOverlayMethod.invoke(t); }catch(Throwable ignored){}
+                    }
+                    blockArr[idx] = b;
+                    floorArr[idx] = fl;
+                    overlayArr[idx] = ov;
 
-        // factory index maps
-        int numFactories = canonicalFactoryList.length;
-        Map<String,Integer> factoryFriendlyIndex = new HashMap<>();
-        Map<String,Integer> factoryEnemyIndex = new HashMap<>();
-        for (int i=0;i<numFactories;i++){
-            factoryFriendlyIndex.put(canonicalFactoryList[i], i+1);
-            factoryEnemyIndex.put(canonicalFactoryList[i], i+1+numFactories);
-        }
+                    // cache floor name once per floor instance (avoid repeated lowercasing later)
+                    if (fl != null && !floorNameCache.containsKey(fl)){
+                        try{ String fn = getBlockName((Block)fl); if (fn == null) fn = fl.toString(); floorNameCache.put(fl, fn.toLowerCase(Locale.ROOT)); }catch(Throwable ignored){ try{ floorNameCache.put(fl, fl.toString().toLowerCase(Locale.ROOT)); }catch(Throwable ignored2){} }
+                    }
+
+                    // determine team flag only for factory blocks (cheap), allow name-based fallback
+                    try{
+                        if (b != null){
+                            boolean looksLikeFactory = blockToFactoryIndex.containsKey(b);
+                            if (!looksLikeFactory){
+                                String bKey = cachedBlockNameLower.get(b);
+                                if (bKey == null){ try{ String bn = getBlockName(b); if (bn != null) bKey = bn.toLowerCase(Locale.ROOT); }catch(Throwable ignored){} }
+                                if (bKey != null && blockNameToFactoryLower.containsKey(bKey)) looksLikeFactory = true;
+                            }
+                            if (looksLikeFactory){ String tstr = t.toString().toLowerCase(Locale.ROOT); if (tstr.contains(":sharded")) teamFlag[idx] = 1; else if (tstr.contains(":crux")) teamFlag[idx] = 2; }
+                        }
+                    }catch(Throwable ignored){}
+                }
+            }
+        }catch(Throwable t){ Log.err("TileDetection: snapshot failed: " + t); }
+
+        // submit analysis to background thread
+        currentScanFuture = scanExecutor.submit(() -> {
+            try{
+                analyzeAndWrite(blockArr, floorArr, overlayArr, teamFlag, width, height);
+            }catch(Throwable th){ Log.err("TileDetection: analyze failed: " + th); }
+            finally {
+                scanRunning = false;
+                currentScanFuture = null;
+                // schedule next run 0.5s after finish
+                try{ if (timerRef != null) timerRef.schedule(new TimerTask(){ public void run(){ try{ Core.app.post(() -> runScheduledScan()); }catch(Throwable ignored){} } }, 500L); }catch(Throwable ignored){}
+            }
+        });
+    }
+
+    private void analyzeAndWrite(Block[] blockArr, Object[] floorArr, Object[] overlayArr, byte[] teamFlag, int width, int height){
+        if (Thread.currentThread().isInterrupted()) return;
+        final long start = System.currentTimeMillis();
 
         // prepare counts and samples
         Map<String,Integer> oreCounts = new HashMap<>();
@@ -325,24 +349,7 @@ public class TileDetection extends Mod {
 
         long scannedTiles = 0;
 
-        // build a simple map of block name -> factory base name for quick detection
-        Map<String,String> blockNameToFactory = new HashMap<>();
-        try{
-            for (Field f : Blocks.class.getFields()){
-                try{
-                    Object val = f.get(null);
-                    if (val instanceof Block){
-                        Block b = (Block)val;
-                        String bn = getBlockName(b);
-                        if (bn == null) continue;
-                        String key = bn.toLowerCase(Locale.ROOT);
-                        for (String base : canonicalFactoryList){ if (key.equals(base)) blockNameToFactory.put(key, base); }
-                    }
-                }catch(Throwable ignored){}
-            }
-        }catch(Throwable ignored){}
-
-        // open streaming writer for TileData.json
+        // write TileData.json streaming from background thread
         Path tdPath = scriptsPath().resolve("TileData.json");
         Path tdTmp = scriptsPath().resolve("TileData.json.tmp");
         try{
@@ -350,71 +357,90 @@ public class TileDetection extends Mod {
             try(BufferedWriter writer = Files.newBufferedWriter(tdTmp, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)){
                 writer.write("{\n  \"map_data\": [\n");
 
-                for (int y = 0; y < height; y++){
+                for (int y=0;y<height;y++){
                     writer.write("    [\n");
-                    for (int x = 0; x < width; x++){
+                    for (int x=0;x<width;x++){
+                        int idx = y*width + x;
                         try{
-                            Tile t = Vars.world.tile(x,y);
-                            if (t == null){ writer.write("      [1,0,0]"); }
+                            Block block = blockArr[idx];
+                            Object floor = floorArr[idx];
+                            Object overlay = overlayArr[idx];
+                            if (block == null && floor == null && overlay == null){ writer.write("      [1,0,0]"); }
                             else{
                                 scannedTiles++;
                                 int playable = 1;
                                 int oreIndex = 0;
                                 int factoryIndex = 0;
 
-                                Block block = null; try{ block = t.block(); }catch(Throwable ignored){}
-                                String blockName = getBlockName(block);
-                                String blockKey = blockName == null ? "" : blockName.toLowerCase(Locale.ROOT);
+                                // cached block name lookup (with fallback)
+                                String blockKey = null;
+                                if (block != null) {
+                                    blockKey = cachedBlockNameLower.get(block);
+                                    if (blockKey == null){
+                                        try{
+                                            String bn = getBlockName(block);
+                                            if (bn != null) blockKey = bn.toLowerCase(Locale.ROOT);
+                                            else blockKey = block.toString().toLowerCase(Locale.ROOT);
+                                        }catch(Throwable ignored){ try{ blockKey = block.toString().toLowerCase(Locale.ROOT); }catch(Throwable ignored2){ blockKey = null; } }
+                                    }
+                                }
 
-                                // terrain walls
+                                // terrain walls override: treat as non-playable / no-ore
                                 if (blockKey != null && terrainWalls.contains(blockKey)){
                                     playable = 0; oreIndex = 0; factoryIndex = 0;
                                 } else {
-                                    // Ore detection order: tile string, block.itemDrop, floor.itemDrop
-                                    // 1) check block name for ore-
+                                    // ore detection: check block name for ore-, overlay name, then floor
                                     if (blockKey != null && blockKey.contains("ore-")){
                                         String key = extractKeyFromName(blockKey);
-                                        for (int i=0;i<finalOres.size();i++){ if (finalOres.get(i).key.equals(key)){ oreIndex = i+1; break; } }
+                                        int ci = findCanonicalIndexForKey(key);
+                                        if (ci >= 0) oreIndex = ci + 1;
                                     }
 
-                                    // 2) if no ore yet, check block/item drop
-                                    if (oreIndex == 0 && hasItemDrop(block)){
-                                        // try to map by detected ore keys
-                                        for (int i=0;i<finalOres.size();i++){
-                                            DetectedOre d = finalOres.get(i);
-                                            try{ if (d.block != null && d.block.getClass() == block.getClass()){ oreIndex = i+1; break; } }catch(Throwable ignored){}
-                                        }
-                                    }
-
-                                    // 3) check floor drop if still none
-                                    if (oreIndex == 0){
+                                    if (oreIndex == 0 && overlay != null){
                                         try{
-                                            Object floor = t.floor();
-                                            if (hasItemDrop(floor)){
-                                                // try to match by name
-                                                String fn = floor == null ? null : floor.toString();
-                                                if (fn != null){
-                                                    String key = extractKeyFromName(fn.toLowerCase(Locale.ROOT));
-                                                    for (int i=0;i<finalOres.size();i++){ if (finalOres.get(i).key.equals(key)){ oreIndex = i+1; break; } }
-                                                }
+                                            String ovName = null;
+                                            if (overlay instanceof Block) ovName = cachedBlockNameLower.get((Block)overlay);
+                                            if (ovName == null) ovName = overlay.toString().toLowerCase(Locale.ROOT);
+                                            if (ovName.contains("ore-")){
+                                                String key = extractKeyFromName(ovName);
+                                                int ci = findCanonicalIndexForKey(key);
+                                                if (ci >= 0) oreIndex = ci + 1;
                                             }
                                         }catch(Throwable ignored){}
                                     }
 
-                                    // factory detection: check block exact name matches a canonical factory
-                                    if (blockKey != null && blockNameToFactory.containsKey(blockKey)){
-                                        String base = blockNameToFactory.get(blockKey);
-                                        String tileStr = t.toString().toLowerCase(Locale.ROOT);
-                                        boolean friendly = tileStr.contains(":sharded");
-                                        boolean enemy = tileStr.contains(":crux");
-                                        if (friendly){ factoryIndex = factoryFriendlyIndex.getOrDefault(base, 0); String k = base + " (friendly)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
-                                        else if (enemy){ factoryIndex = factoryEnemyIndex.getOrDefault(base, 0); String k = base + " (enemy)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                                    if (oreIndex == 0 && floor != null){
+                                        String fn = floorNameCache.get(floor);
+                                        if (fn == null){
+                                            try{ fn = floor.toString().toLowerCase(Locale.ROOT); floorNameCache.put(floor, fn); }catch(Throwable ignored){ fn = ""; }
+                                        }
+                                        if (fn.contains("ore-")){
+                                            String key = extractKeyFromName(fn);
+                                            int ci = findCanonicalIndexForKey(key);
+                                            if (ci >= 0) oreIndex = ci + 1;
+                                        } else if (fn.contains("sand") && hasItemDrop(floor)){
+                                            oreIndex = 4; // sand
+                                        }
+                                    }
+
+                                    // factory detection via cached mapping, with name-based fallback
+                                    int baseIdx = 0;
+                                    if (block != null && blockToFactoryIndex.containsKey(block)){
+                                        baseIdx = blockToFactoryIndex.get(block);
+                                    } else if (blockKey != null && blockNameToFactoryLower.containsKey(blockKey)){
+                                        String base = blockNameToFactoryLower.get(blockKey);
+                                        for (int fi=0; fi<canonicalFactoryList.length; fi++){ if (canonicalFactoryList[fi].equals(base)){ baseIdx = fi+1; break; } }
+                                    }
+
+                                    if (baseIdx > 0){
+                                        int tf = teamFlag[idx];
+                                        if (tf == 1){ factoryIndex = baseIdx; String k = canonicalFactoryList[baseIdx-1] + " (friendly)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                                        else if (tf == 2){ factoryIndex = baseIdx + canonicalFactoryList.length; String k = canonicalFactoryList[baseIdx-1] + " (enemy)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
                                     }
                                 }
 
-                                // record ore counts and samples
                                 if (oreIndex > 0){
-                                    String oreKey = (oreIndex-1) < finalOres.size() ? finalOres.get(oreIndex-1).key : null;
+                                    String oreKey = (oreIndex-1) < canonicalOreList.length ? canonicalOreList[oreIndex-1] : null;
                                     if (oreKey != null && oreCounts.containsKey(oreKey)){
                                         oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
                                         List<Map<String,Integer>> samples = oreSamples.get(oreKey);
@@ -424,12 +450,11 @@ public class TileDetection extends Mod {
 
                                 writer.write("      [" + playable + "," + oreIndex + "," + factoryIndex + "]");
                             }
-                        }catch(Throwable t){ writer.write("      [1,0,0]"); }
+                        }catch(ThreadDeath td){ throw td; }
+                        catch(Throwable t){ writer.write("      [1,0,0]"); }
 
-                        // comma between tiles
                         if (x < width-1) writer.write(",\n"); else writer.write("\n");
                     }
-
                     writer.write("    ]");
                     if (y < height-1) writer.write(",\n"); else writer.write("\n");
                 }
@@ -437,10 +462,9 @@ public class TileDetection extends Mod {
                 writer.write("  ]\n}\n");
             }
 
-            // atomically move into place
             try{ Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }catch(Exception ex){ Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING); }
 
-        }catch(Throwable t){ try{ Log.err(t); }catch(Throwable ignored){} }
+        }catch(Throwable t){ Log.err(t); }
 
         // compute normalized factory counts and write debug file
         Map<String,Integer> factoryCountsNormalized = new HashMap<>();
@@ -457,21 +481,26 @@ public class TileDetection extends Mod {
             dbg.append("  \"totalTiles\": " + (width * height) + ",\n");
             dbg.append("  \"scannedTiles\": " + scannedTiles + ",\n");
 
-            // oreCounts (ensure canonical ordering)
             dbg.append("  \"oreCounts\": {\n");
             for (int i=0;i<canonicalOreList.length;i++){
                 String k = canonicalOreList[i]; dbg.append("    \"" + k + "\": " + oreCounts.getOrDefault(k,0)); if (i < canonicalOreList.length-1) dbg.append(",\n"); else dbg.append("\n");
             }
             dbg.append("  },\n");
+            // compute total friendly/enemy factories (normalized)
+            int totalFriendlyFactories = 0;
+            int totalEnemyFactories = 0;
+            for (String f : canonicalFactoryList){
+                String fk = f + " (friendly)"; totalFriendlyFactories += factoryCountsNormalized.getOrDefault(fk, 0);
+                String ek = f + " (enemy)"; totalEnemyFactories += factoryCountsNormalized.getOrDefault(ek, 0);
+            }
 
-            // factoryCounts
+            dbg.append("  \"factoryTotals\": {\n    \"friendly\": " + totalFriendlyFactories + ",\n    \"enemy\": " + totalEnemyFactories + "\n  },\n");
+
             dbg.append("  \"factoryCounts\": {\n");
-            int idx = 0; int totalFactoryEntries = canonicalFactoryList.length * 2;
             for (String f : canonicalFactoryList){ String fk = f + " (friendly)"; dbg.append("    \"" + fk + "\": " + factoryCountsNormalized.getOrDefault(fk,0) + ",\n"); }
             for (int i=0;i<canonicalFactoryList.length;i++){ String f = canonicalFactoryList[i]; String ek = f + " (enemy)"; dbg.append("    \"" + ek + "\": " + factoryCountsNormalized.getOrDefault(ek,0)); if (i < canonicalFactoryList.length-1) dbg.append(",\n"); else dbg.append("\n"); }
             dbg.append("  },\n");
 
-            // ore samples
             dbg.append("  \"oreSamples\": {\n");
             for (int i=0;i<canonicalOreList.length;i++){
                 String k = canonicalOreList[i]; List<Map<String,Integer>> samples = oreSamples.getOrDefault(k, new ArrayList<>());
@@ -481,7 +510,6 @@ public class TileDetection extends Mod {
             }
             dbg.append("  },\n");
 
-            // factory samples
             dbg.append("  \"factorySamples\": {\n");
             for (int i=0;i<canonicalFactoryList.length;i++){
                 String k = canonicalFactoryList[i] + " (friendly)"; List<Map<String,Integer>> s = factorySamples.getOrDefault(k, new ArrayList<>());
@@ -498,7 +526,7 @@ public class TileDetection extends Mod {
             dbg.append("  }\n}");
 
             safeWrite("TileData_debug.json", dbg.toString());
-        }catch(Throwable t){ try{ Log.err(t); }catch(Throwable ignored){} }
+        }catch(Throwable t){ Log.err(t); }
 
         try{ Log.info("TileDetection: scan completed in " + (System.currentTimeMillis()-start) + "ms"); }catch(Throwable ignored){}
     }

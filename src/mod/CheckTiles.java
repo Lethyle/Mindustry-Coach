@@ -24,6 +24,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,25 +88,53 @@ public class CheckTiles extends Mod {
 
         List<int[]> coords = new ArrayList<>();
         try{
+            // stricter JSON parsing for reqJson to avoid accidental single-number extraction
             if (Files.exists(reqJson)){
                 String content = new String(Files.readAllBytes(reqJson), StandardCharsets.UTF_8);
-                // match objects like { "x": 12, "y": 34 }
+                String trimmed = content.trim();
+                // patterns
                 Pattern obj = Pattern.compile("\\{[^}]*\\\"x\\\"\\s*:\\s*(-?\\d+)\\s*,[^}]*\\\"y\\\"\\s*:\\s*(-?\\d+)[^}]*\\}", Pattern.CASE_INSENSITIVE);
-                Matcher m = obj.matcher(content);
-                while(m.find()){
-                    try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
-                }
-                // match arrays like [12,34]
                 Pattern arr = Pattern.compile("\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]");
-                m = arr.matcher(content);
-                while(m.find()){
-                    try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+
+                if (trimmed.startsWith("[[") || trimmed.contains("],[")){
+                    // array-of-arrays: find all [num,num] entries
+                    Matcher m = arr.matcher(content);
+                    while(m.find()){
+                        try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+                    }
+                }else if (trimmed.startsWith("[{") || trimmed.contains("\"x\"")){
+                    // array-of-objects or object-heavy JSON: extract {"x":N,"y":M} entries
+                    Matcher m = obj.matcher(content);
+                    while(m.find()){
+                        try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+                    }
+                }else if (trimmed.matches("^\\[\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\]$")){
+                    // single pair JSON like [12,22]
+                    Matcher m = arr.matcher(content);
+                    if (m.find()){
+                        try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+                    }
+                }else{
+                    // fallback: scan for explicit [n,n] pairs only
+                    Matcher m = arr.matcher(content);
+                    while(m.find()){
+                        try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+                    }
                 }
             }
 
             if (Files.exists(reqTxt)){
                 List<String> lines = Files.readAllLines(reqTxt, StandardCharsets.UTF_8);
-                for (String line : lines){ if (line == null) continue; String s = line.trim(); if (s.isEmpty()) continue; String[] parts = s.split("[, ]+"); if (parts.length < 2) continue; try{ coords.add(new int[]{ Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) }); }catch(Throwable ignored){} }
+                Pattern pairLine = Pattern.compile("^\\s*\\[?\\s*(-?\\d+)\\s*[, ]\\s*(-?\\d+)\\s*\\]?\\s*$");
+                for (String line : lines){
+                    if (line == null) continue;
+                    String s = line.trim();
+                    if (s.isEmpty()) continue;
+                    Matcher m = pairLine.matcher(s);
+                    if (m.matches()){
+                        try{ coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) }); }catch(Throwable ignored){}
+                    }
+                }
             }
         }catch(Throwable t){ Log.err("CheckTiles: failed to parse request files: " + t); }
 
@@ -114,7 +143,7 @@ public class CheckTiles extends Mod {
         List<Map<String,Object>> out = new ArrayList<>();
         for (int[] c : coords){
             int x = c[0], y = c[1];
-            Map<String,Object> entry = new HashMap<>(); entry.put("x", x); entry.put("y", y);
+            Map<String,Object> entry = new LinkedHashMap<>(); entry.put("x", x); entry.put("y", y);
             try{
                 if (x < 0 || y < 0 || x >= Vars.world.width() || y >= Vars.world.height()){ entry.put("note","out-of-bounds"); out.add(entry); continue; }
 
