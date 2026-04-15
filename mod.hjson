@@ -1,5 +1,5 @@
 #the mod name as displayed in-game
-displayName: "Mindustry Coach"
+displayName: "Mindustry AI Coach"
 
 #the internal name of your mod
 name: "mindustry-coach"
@@ -8,7 +8,7 @@ name: "mindustry-coach"
 author: "Lethyle"
 
 #the fully qualified main class of the mod
-main: "mod.MindustryCoachMod"
+main: "mod.TileDetection"
 
 #the mod description as seen in the mod dialog
 description: "A mod that uses a trained neural network to analyze maps and assist with building suggestions and resource planning. Work in progress."
