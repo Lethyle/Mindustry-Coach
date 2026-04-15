@@ -37,8 +37,6 @@ dependencies{
 
     annotationProcessor "com.github.Anuken:jabel:$jabelVersion"
 
-    // Rhino removed: JS loader no longer used when building Java-only mod
-
 }
 
 //force arc version
