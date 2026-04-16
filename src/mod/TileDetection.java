@@ -350,6 +350,8 @@ public class TileDetection extends Mod {
         for (String f : canonicalFactoryList){ factoryRawCounts.put(f + " (friendly)", 0); factoryRawCounts.put(f + " (enemy)", 0); factorySamples.put(f + " (friendly)", new ArrayList<>()); factorySamples.put(f + " (enemy)", new ArrayList<>()); }
 
         long scannedTiles = 0;
+        int builtShardedCount = 0;
+        int builtCruxCount = 0;
 
         // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 4))
         Path tdPath = scriptsPath().resolve("TileData.npy");
@@ -384,8 +386,11 @@ public class TileDetection extends Mod {
                             try{
                                 String tstr = tileStrArr[idx];
                                 if (tstr != null){
-                                    if (tstr.contains(":sharded") || tstr.contains(":crux")) built = 1;
-                                    else if (tstr.contains(":derelict")){
+                                    if (tstr.contains(":sharded") || tstr.contains(":crux")){
+                                        built = 1;
+                                        if (tstr.contains(":sharded")) builtShardedCount++;
+                                        if (tstr.contains(":crux")) builtCruxCount++;
+                                    } else if (tstr.contains(":derelict")){
                                         if (!tstr.contains("null")) built = 1;
                                         else built = 0;
                                     }
@@ -522,6 +527,10 @@ public class TileDetection extends Mod {
             for (int i=0;i<canonicalOreList.length;i++){
                 String k = canonicalOreList[i]; dbg.append("    \"" + k + "\": " + oreCounts.getOrDefault(k,0)); if (i < canonicalOreList.length-1) dbg.append(",\n"); else dbg.append("\n");
             }
+            dbg.append("  },\n");
+            dbg.append("  \"builtCounts\": {\n");
+            dbg.append("    \"sharded\": " + builtShardedCount + ",\n");
+            dbg.append("    \"crux\": " + builtCruxCount + "\n");
             dbg.append("  },\n");
             // compute total friendly/enemy factories (normalized)
             int totalFriendlyFactories = 0;
