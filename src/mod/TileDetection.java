@@ -282,6 +282,7 @@ public class TileDetection extends Mod {
         final Object[] floorArr = new Object[width * height];
         final Object[] overlayArr = new Object[width * height];
         final byte[] teamFlag = new byte[width * height]; // 0 none,1 friendly,2 enemy
+        final String[] tileStrArr = new String[width * height];
 
         // snapshot on main thread
         try{
@@ -300,6 +301,9 @@ public class TileDetection extends Mod {
                     floorArr[idx] = fl;
                     overlayArr[idx] = ov;
 
+                    // cache the tile string once per tile (lowercased) for reuse in analysis
+                    try{ tileStrArr[idx] = t.toString().toLowerCase(Locale.ROOT); }catch(Throwable ignored){ tileStrArr[idx] = null; }
+
                     // cache floor name once per floor instance (avoid repeated lowercasing later)
                     if (fl != null && !floorNameCache.containsKey(fl)){
                         try{ String fn = getBlockName((Block)fl); if (fn == null) fn = fl.toString(); floorNameCache.put(fl, fn.toLowerCase(Locale.ROOT)); }catch(Throwable ignored){ try{ floorNameCache.put(fl, fl.toString().toLowerCase(Locale.ROOT)); }catch(Throwable ignored2){} }
@@ -314,7 +318,7 @@ public class TileDetection extends Mod {
                                 if (bKey == null){ try{ String bn = getBlockName(b); if (bn != null) bKey = bn.toLowerCase(Locale.ROOT); }catch(Throwable ignored){} }
                                 if (bKey != null && blockNameToFactoryLower.containsKey(bKey)) looksLikeFactory = true;
                             }
-                            if (looksLikeFactory){ String tstr = t.toString().toLowerCase(Locale.ROOT); if (tstr.contains(":sharded")) teamFlag[idx] = 1; else if (tstr.contains(":crux")) teamFlag[idx] = 2; }
+                            if (looksLikeFactory){ String tstrLocal = tileStrArr[idx]; if (tstrLocal != null){ if (tstrLocal.contains(":sharded")) teamFlag[idx] = 1; else if (tstrLocal.contains(":crux")) teamFlag[idx] = 2; } }
                         }
                     }catch(Throwable ignored){}
                 }
@@ -324,7 +328,7 @@ public class TileDetection extends Mod {
         // submit analysis to background thread
         currentScanFuture = scanExecutor.submit(() -> {
             try{
-                analyzeAndWrite(blockArr, floorArr, overlayArr, teamFlag, width, height);
+                analyzeAndWrite(blockArr, floorArr, overlayArr, teamFlag, tileStrArr, width, height);
             }catch(Throwable th){ Log.err("TileDetection: analyze failed: " + th); }
             finally {
                 scanRunning = false;
@@ -335,7 +339,7 @@ public class TileDetection extends Mod {
         });
     }
 
-    private void analyzeAndWrite(Block[] blockArr, Object[] floorArr, Object[] overlayArr, byte[] teamFlag, int width, int height){
+    private void analyzeAndWrite(Block[] blockArr, Object[] floorArr, Object[] overlayArr, byte[] teamFlag, String[] tileStrArr, int width, int height){
         if (Thread.currentThread().isInterrupted()) return;
         final long start = System.currentTimeMillis();
 
@@ -350,13 +354,13 @@ public class TileDetection extends Mod {
 
         long scannedTiles = 0;
 
-        // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 3))
+        // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 4))
         Path tdPath = scriptsPath().resolve("TileData.npy");
         Path tdTmp = scriptsPath().resolve("TileData.npy.tmp");
         try{
             if (!Files.exists(scriptsPath())) Files.createDirectories(scriptsPath());
 
-            int totalBytes = width * height * 3;
+            int totalBytes = width * height * 4;
             byte[] buffer = new byte[totalBytes];
 
             for (int y=0;y<height;y++){
@@ -365,8 +369,9 @@ public class TileDetection extends Mod {
                     // flip Y axis for output: write to row (height-1-y)
                     int writeY = (height - 1) - y;
                     int writeIdx = writeY * width + x;
-                    int basePos = writeIdx * 3;
+                    int basePos = writeIdx * 4;
                     int playable = 1;
+                    int built = 0;
                     int oreIndex = 0;
                     int factoryIndex = 0;
                     try{
@@ -377,6 +382,18 @@ public class TileDetection extends Mod {
                             // defaults
                         } else {
                             scannedTiles++;
+
+                            // compute built flag once per tile using the cached tile string
+                            try{
+                                String tstr = tileStrArr[idx];
+                                if (tstr != null){
+                                    if (tstr.contains(":sharded") || tstr.contains(":crux")) built = 1;
+                                    else if (tstr.contains(":derelict")){
+                                        if (!tstr.contains("null")) built = 1;
+                                        else built = 0;
+                                    }
+                                }
+                            }catch(Throwable ignored){}
 
                             // cached block name lookup (with fallback)
                             String blockKey = null;
@@ -453,13 +470,14 @@ public class TileDetection extends Mod {
                     catch(Throwable t){ playable = 1; oreIndex = 0; factoryIndex = 0; }
 
                     buffer[basePos] = (byte) playable;
-                    buffer[basePos+1] = (byte) oreIndex;
-                    buffer[basePos+2] = (byte) factoryIndex;
+                    buffer[basePos+1] = (byte) built;
+                    buffer[basePos+2] = (byte) oreIndex;
+                    buffer[basePos+3] = (byte) factoryIndex;
                 }
             }
 
             // build numpy header (v1.0)
-            String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 3) }";
+            String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 4) }";
             byte[] dictBytes = dict.getBytes(StandardCharsets.US_ASCII);
             int initial = dictBytes.length;
             int pad = (16 - ((10 + initial + 1) % 16)) % 16; // ensure (10 + header_len) % 16 == 0, header_len includes newline
