@@ -5,16 +5,13 @@ import arc.Events;
 import arc.util.Log;
 import mindustry.Vars;
 import mindustry.content.Blocks;
-import mindustry.content.Items;
 import mindustry.game.EventType;
 import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.mod.Mod;
 import mindustry.world.Block;
 import mindustry.world.Tile;
 
-import java.io.BufferedWriter;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
