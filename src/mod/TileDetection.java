@@ -318,7 +318,7 @@ public class TileDetection extends Mod {
 
             for (int y=0;y<height;y++){
                 for (int x=0;x<width;x++){
-                    int idx = y*width + x;
+                    //int idx = y*width + x;
                     // flip Y axis for output: write to row (height-1-y)
                     int writeY = (height - 1) - y;
                     int writeIdx = writeY * width + x;
