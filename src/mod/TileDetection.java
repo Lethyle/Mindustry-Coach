@@ -13,6 +13,7 @@ import mindustry.world.Block;
 import mindustry.world.Tile;
 
 import java.io.BufferedWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -349,118 +350,138 @@ public class TileDetection extends Mod {
 
         long scannedTiles = 0;
 
-        // write TileData.json streaming from background thread
-        Path tdPath = scriptsPath().resolve("TileData.json");
-        Path tdTmp = scriptsPath().resolve("TileData.json.tmp");
+        // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 3))
+        Path tdPath = scriptsPath().resolve("TileData.npy");
+        Path tdTmp = scriptsPath().resolve("TileData.npy.tmp");
         try{
             if (!Files.exists(scriptsPath())) Files.createDirectories(scriptsPath());
-            try(BufferedWriter writer = Files.newBufferedWriter(tdTmp, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)){
-                writer.write("{\n  \"map_data\": [\n");
 
-                for (int y=0;y<height;y++){
-                    writer.write("    [\n");
-                    for (int x=0;x<width;x++){
-                        int idx = y*width + x;
-                        try{
-                            Block block = blockArr[idx];
-                            Object floor = floorArr[idx];
-                            Object overlay = overlayArr[idx];
-                            if (block == null && floor == null && overlay == null){ writer.write("      [1,0,0]"); }
-                            else{
-                                scannedTiles++;
-                                int playable = 1;
-                                int oreIndex = 0;
-                                int factoryIndex = 0;
+            int totalBytes = width * height * 3;
+            byte[] buffer = new byte[totalBytes];
 
-                                // cached block name lookup (with fallback)
-                                String blockKey = null;
-                                if (block != null) {
-                                    blockKey = cachedBlockNameLower.get(block);
-                                    if (blockKey == null){
-                                        try{
-                                            String bn = getBlockName(block);
-                                            if (bn != null) blockKey = bn.toLowerCase(Locale.ROOT);
-                                            else blockKey = block.toString().toLowerCase(Locale.ROOT);
-                                        }catch(Throwable ignored){ try{ blockKey = block.toString().toLowerCase(Locale.ROOT); }catch(Throwable ignored2){ blockKey = null; } }
-                                    }
+            for (int y=0;y<height;y++){
+                for (int x=0;x<width;x++){
+                    int idx = y*width + x;
+                    // flip Y axis for output: write to row (height-1-y)
+                    int writeY = (height - 1) - y;
+                    int writeIdx = writeY * width + x;
+                    int basePos = writeIdx * 3;
+                    int playable = 1;
+                    int oreIndex = 0;
+                    int factoryIndex = 0;
+                    try{
+                        Block block = blockArr[idx];
+                        Object floor = floorArr[idx];
+                        Object overlay = overlayArr[idx];
+                        if (block == null && floor == null && overlay == null){
+                            // defaults
+                        } else {
+                            scannedTiles++;
+
+                            // cached block name lookup (with fallback)
+                            String blockKey = null;
+                            if (block != null) {
+                                blockKey = cachedBlockNameLower.get(block);
+                                if (blockKey == null){
+                                    try{ String bn = getBlockName(block); if (bn != null) blockKey = bn.toLowerCase(Locale.ROOT); else blockKey = block.toString().toLowerCase(Locale.ROOT); }catch(Throwable ignored){ try{ blockKey = block.toString().toLowerCase(Locale.ROOT); }catch(Throwable ignored2){ blockKey = null; } }
+                                }
+                            }
+
+                            // terrain walls override: treat as non-playable / no-ore
+                            if (blockKey != null && terrainWalls.contains(blockKey)){
+                                playable = 0; oreIndex = 0; factoryIndex = 0;
+                            } else {
+                                // ore detection: check block name for ore-, overlay name, then floor
+                                if (blockKey != null && blockKey.contains("ore-")){
+                                    String key = extractKeyFromName(blockKey);
+                                    int ci = findCanonicalIndexForKey(key);
+                                    if (ci >= 0) oreIndex = ci + 1;
                                 }
 
-                                // terrain walls override: treat as non-playable / no-ore
-                                if (blockKey != null && terrainWalls.contains(blockKey)){
-                                    playable = 0; oreIndex = 0; factoryIndex = 0;
-                                } else {
-                                    // ore detection: check block name for ore-, overlay name, then floor
-                                    if (blockKey != null && blockKey.contains("ore-")){
-                                        String key = extractKeyFromName(blockKey);
-                                        int ci = findCanonicalIndexForKey(key);
-                                        if (ci >= 0) oreIndex = ci + 1;
-                                    }
-
-                                    if (oreIndex == 0 && overlay != null){
-                                        try{
-                                            String ovName = null;
-                                            if (overlay instanceof Block) ovName = cachedBlockNameLower.get((Block)overlay);
-                                            if (ovName == null) ovName = overlay.toString().toLowerCase(Locale.ROOT);
-                                            if (ovName.contains("ore-")){
-                                                String key = extractKeyFromName(ovName);
-                                                int ci = findCanonicalIndexForKey(key);
-                                                if (ci >= 0) oreIndex = ci + 1;
-                                            }
-                                        }catch(Throwable ignored){}
-                                    }
-
-                                    if (oreIndex == 0 && floor != null){
-                                        String fn = floorNameCache.get(floor);
-                                        if (fn == null){
-                                            try{ fn = floor.toString().toLowerCase(Locale.ROOT); floorNameCache.put(floor, fn); }catch(Throwable ignored){ fn = ""; }
-                                        }
-                                        if (fn.contains("ore-")){
-                                            String key = extractKeyFromName(fn);
+                                if (oreIndex == 0 && overlay != null){
+                                    try{
+                                        String ovName = null;
+                                        if (overlay instanceof Block) ovName = cachedBlockNameLower.get((Block)overlay);
+                                        if (ovName == null) ovName = overlay.toString().toLowerCase(Locale.ROOT);
+                                        if (ovName.contains("ore-")){
+                                            String key = extractKeyFromName(ovName);
                                             int ci = findCanonicalIndexForKey(key);
                                             if (ci >= 0) oreIndex = ci + 1;
-                                        } else if (fn.contains("sand") && !fn.contains("darksand-water") && hasItemDrop(floor)){
-                                            // treat regular darksand as sand, but exclude the "-water" variant
-                                            oreIndex = 4; // sand
                                         }
-                                    }
+                                    }catch(Throwable ignored){}
+                                }
 
-                                    // factory detection via cached mapping, with name-based fallback
-                                    int baseIdx = 0;
-                                    if (block != null && blockToFactoryIndex.containsKey(block)){
-                                        baseIdx = blockToFactoryIndex.get(block);
-                                    } else if (blockKey != null && blockNameToFactoryLower.containsKey(blockKey)){
-                                        String base = blockNameToFactoryLower.get(blockKey);
-                                        for (int fi=0; fi<canonicalFactoryList.length; fi++){ if (canonicalFactoryList[fi].equals(base)){ baseIdx = fi+1; break; } }
-                                    }
-
-                                    if (baseIdx > 0){
-                                        int tf = teamFlag[idx];
-                                        if (tf == 1){ factoryIndex = baseIdx; String k = canonicalFactoryList[baseIdx-1] + " (friendly)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
-                                        else if (tf == 2){ factoryIndex = baseIdx + canonicalFactoryList.length; String k = canonicalFactoryList[baseIdx-1] + " (enemy)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                                if (oreIndex == 0 && floor != null){
+                                    String fn = floorNameCache.get(floor);
+                                    if (fn == null){ try{ fn = floor.toString().toLowerCase(Locale.ROOT); floorNameCache.put(floor, fn); }catch(Throwable ignored){ fn = ""; } }
+                                    if (fn.contains("ore-")){
+                                        String key = extractKeyFromName(fn);
+                                        int ci = findCanonicalIndexForKey(key);
+                                        if (ci >= 0) oreIndex = ci + 1;
+                                    } else if (fn.contains("sand") && !fn.contains("darksand-water") && hasItemDrop(floor)){
+                                        // treat regular darksand as sand, but exclude the "-water" variant
+                                        oreIndex = 4; // sand
                                     }
                                 }
 
-                                if (oreIndex > 0){
-                                    String oreKey = (oreIndex-1) < canonicalOreList.length ? canonicalOreList[oreIndex-1] : null;
-                                    if (oreKey != null && oreCounts.containsKey(oreKey)){
-                                        oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
-                                        List<Map<String,Integer>> samples = oreSamples.get(oreKey);
-                                        if (samples != null && samples.size() < 5) samples.add(coord(x,y));
-                                    }
+                                // factory detection via cached mapping, with name-based fallback
+                                int baseIdx = 0;
+                                if (block != null && blockToFactoryIndex.containsKey(block)){
+                                    baseIdx = blockToFactoryIndex.get(block);
+                                } else if (blockKey != null && blockNameToFactoryLower.containsKey(blockKey)){
+                                    String base = blockNameToFactoryLower.get(blockKey);
+                                    for (int fi=0; fi<canonicalFactoryList.length; fi++){ if (canonicalFactoryList[fi].equals(base)){ baseIdx = fi+1; break; } }
                                 }
 
-                                writer.write("      [" + playable + "," + oreIndex + "," + factoryIndex + "]");
+                                if (baseIdx > 0){
+                                    int tf = teamFlag[idx];
+                                    if (tf == 1){ factoryIndex = baseIdx; String k = canonicalFactoryList[baseIdx-1] + " (friendly)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                                    else if (tf == 2){ factoryIndex = baseIdx + canonicalFactoryList.length; String k = canonicalFactoryList[baseIdx-1] + " (enemy)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                                }
                             }
-                        }catch(ThreadDeath td){ throw td; }
-                        catch(Throwable t){ writer.write("      [1,0,0]"); }
 
-                        if (x < width-1) writer.write(",\n"); else writer.write("\n");
-                    }
-                    writer.write("    ]");
-                    if (y < height-1) writer.write(",\n"); else writer.write("\n");
+                            if (oreIndex > 0){
+                                String oreKey = (oreIndex-1) < canonicalOreList.length ? canonicalOreList[oreIndex-1] : null;
+                                if (oreKey != null && oreCounts.containsKey(oreKey)){
+                                    oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
+                                    List<Map<String,Integer>> samples = oreSamples.get(oreKey);
+                                    if (samples != null && samples.size() < 5) samples.add(coord(x,y));
+                                }
+                            }
+                        }
+                    }catch(ThreadDeath td){ throw td; }
+                    catch(Throwable t){ playable = 1; oreIndex = 0; factoryIndex = 0; }
+
+                    buffer[basePos] = (byte) playable;
+                    buffer[basePos+1] = (byte) oreIndex;
+                    buffer[basePos+2] = (byte) factoryIndex;
                 }
+            }
 
-                writer.write("  ]\n}\n");
+            // build numpy header (v1.0)
+            String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 3) }";
+            byte[] dictBytes = dict.getBytes(StandardCharsets.US_ASCII);
+            int initial = dictBytes.length;
+            int pad = (16 - ((10 + initial + 1) % 16)) % 16; // ensure (10 + header_len) % 16 == 0, header_len includes newline
+            StringBuilder headerBuilder = new StringBuilder();
+            headerBuilder.append(dict);
+            for (int i=0;i<pad;i++) headerBuilder.append(' ');
+            headerBuilder.append('\n');
+            byte[] headerBytes = headerBuilder.toString().getBytes(StandardCharsets.US_ASCII);
+            int headerLen = headerBytes.length;
+
+            try(FileOutputStream fos = new FileOutputStream(tdTmp.toFile())){
+                // magic string
+                fos.write(new byte[] {(byte)0x93, 'N','U','M','P','Y'});
+                // version 1.0
+                fos.write((byte)1); fos.write((byte)0);
+                // header length little-endian uint16
+                fos.write((byte)(headerLen & 0xFF));
+                fos.write((byte)((headerLen >> 8) & 0xFF));
+                // header
+                fos.write(headerBytes);
+                // data
+                fos.write(buffer);
             }
 
             try{ Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }catch(Exception ex){ Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING); }
