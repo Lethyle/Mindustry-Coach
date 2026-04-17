@@ -13,8 +13,6 @@ import mindustry.content.Items;
 import mindustry.world.Tile;
 
 import java.io.FileOutputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.Timer;
-import java.util.concurrent.ConcurrentHashMap;
+
 import java.util.TimerTask;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,13 +56,8 @@ public class TileDetection extends Mod {
     // known factory footprint sizes (from original heuristics)
     private final Map<String, Integer> hardcodedFactorySizes = new HashMap<>();
 
-    // cached lookups and worker
-    private final Map<Block, String> cachedBlockNameLower = new HashMap<>();
-    private final Map<String, String> blockNameToFactoryLower = new HashMap<>();
-    private final Map<Block, Integer> blockToFactoryIndex = new HashMap<>();
-    private final Map<Object, String> floorNameCache = new ConcurrentHashMap<>();
+    // worker
     private final Map<String, Integer> overlayToOreIndex = new HashMap<>();
-    private java.lang.reflect.Method tileOverlayMethod = null;
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "TileDetection-Worker"); t.setDaemon(true); return t; });
     private volatile Future<?> currentScanFuture = null;
 
@@ -172,40 +165,7 @@ public class TileDetection extends Mod {
 
     // --- Static caches and helpers -----------------------------------
     private void buildStaticCaches(){
-        for (Field f : Blocks.class.getFields()){
-            try{
-                Object val = f.get(null);
-                if (val instanceof Block){
-                    Block b = (Block)val;
-                    String bn = getBlockName(b);
-                    if (bn == null) bn = b.toString();
-                    String key = bn;
-                    cachedBlockNameLower.put(b, key);
-                    // map blocks to factory indices when possible
-                    for (int i = 0; i < canonicalFactoryList.length; i++){
-                        String base = canonicalFactoryList[i];
-                        if (key.equals(base) || key.contains(base)){
-                            blockToFactoryIndex.put(b, i+1);
-                            // also record name->base mapping for fallback lookups
-                            blockNameToFactoryLower.put(key, base);
-                        }
-                    }
-                }
-            } catch (IllegalAccessException | IllegalArgumentException ignored){}
-        }
-
-        // try to detect a Tile.overlay accessor if present (reflectively)
-        try{
-            Method m = Tile.class.getMethod("overlay");
-            tileOverlayMethod = m;
-        } catch (NoSuchMethodException | SecurityException e) {
-            try {
-                Method m2 = Tile.class.getMethod("getOverlay");
-                tileOverlayMethod = m2;
-            } catch (NoSuchMethodException | SecurityException ignored2) {
-                // no overlay accessor available
-            }
-        }
+        // Intentionally left empty: we do not build reflection-based caches.
     }
 
     private void buildOverlayMap(){
@@ -238,22 +198,7 @@ public class TileDetection extends Mod {
         return -1;
     }
 
-    private boolean hasItemDrop(Object floor){
-        if (floor == null) return false;
-        try {
-            Method m = floor.getClass().getMethod("hasItemDrop");
-            Object r = m.invoke(floor);
-            if (r instanceof Boolean) return (Boolean) r;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {}
-
-        try {
-            Field f = floor.getClass().getField("dropItem");
-            Object v = f.get(floor);
-            return v != null;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {}
-
-        return true;
-    }
+    
 
     // --- Scheduling -----------------------------------------------------
     private void runInitialAndSchedule(){
@@ -291,8 +236,6 @@ public class TileDetection extends Mod {
         final int width = Vars.world.width();
         final int height = Vars.world.height();
         if (width <= 0 || height <= 0) return;
-        // ensure caches are populated (Blocks may be initialized after mod ctor)
-        if (blockToFactoryIndex.isEmpty() || cachedBlockNameLower.isEmpty() || blockNameToFactoryLower.isEmpty()) buildStaticCaches();
         scanRunning = true;
 
         // submit analysis to background thread - process tiles directly (no full-world snapshot arrays)
@@ -324,6 +267,8 @@ public class TileDetection extends Mod {
         long scannedTiles = 0;
         int builtShardedCount = 0;
         int builtCruxCount = 0;
+        // cache player team once per scan to avoid repeated lookups
+        final Object playerTeam = Vars.player.team();
 
         // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 4))
         Path tdPath = scriptsPath().resolve("TileData.npy");
@@ -369,14 +314,11 @@ public class TileDetection extends Mod {
                             }
                         }
 
-                        // cached block name lookup (with fallback)
+                        // block name lookup (direct)
                         String blockKey = null;
                         if (block != null) {
-                            blockKey = cachedBlockNameLower.get(block);
-                            if (blockKey == null){
-                                String bn = getBlockName(block);
-                                blockKey = (bn != null) ? bn : block.toString();
-                            }
+                            String bn = getBlockName(block);
+                            blockKey = (bn != null) ? bn : block.toString();
                         }
 
                         // terrain walls override: treat as non-playable / no-ore
@@ -392,20 +334,35 @@ public class TileDetection extends Mod {
                                 }
                             }
 
-                            // factory detection via cached mapping, with name-based fallback
+                            // factory detection: only consider actual buildings
                             int baseIdx = 0;
-                            if (block != null && blockToFactoryIndex.containsKey(block)){
-                                baseIdx = blockToFactoryIndex.get(block);
-                            } else if (blockKey != null && blockNameToFactoryLower.containsKey(blockKey)){
-                                String base = blockNameToFactoryLower.get(blockKey);
-                                for (int fi=0; fi<canonicalFactoryList.length; fi++){ if (canonicalFactoryList[fi].equals(base)){ baseIdx = fi+1; break; } }
-                            }
-
-                            if (baseIdx > 0){
-                                int tf = 0;
-                                if (tstr != null){ if (tstr.contains(":sharded")) tf = 1; else if (tstr.contains(":crux")) tf = 2; }
-                                if (tf == 1){ factoryIndex = baseIdx; String k = canonicalFactoryList[baseIdx-1] + " (friendly)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
-                                else if (tf == 2){ factoryIndex = baseIdx + canonicalFactoryList.length; String k = canonicalFactoryList[baseIdx-1] + " (enemy)"; factoryRawCounts.put(k, factoryRawCounts.getOrDefault(k,0)+1); if (factorySamples.get(k).size() < 5) factorySamples.get(k).add(coord(x,y)); }
+                            if (t.build != null) {
+                                Block buildingBlock = t.build.block;
+                                String buildingName = (buildingBlock != null) ? buildingBlock.name : null;
+                                if (buildingName != null) {
+                                    for (int fi = 0; fi < canonicalFactoryList.length; fi++){
+                                        if (canonicalFactoryList[fi].equals(buildingName)) { baseIdx = fi + 1; break; }
+                                    }
+                                    if (baseIdx > 0) {
+                                        boolean friendly = t.build.team == playerTeam;
+                                        String keyBase = canonicalFactoryList[baseIdx-1];
+                                        if (friendly) {
+                                            factoryIndex = baseIdx;
+                                            String k = keyBase + " (friendly)";
+                                            int prev = factoryRawCounts.getOrDefault(k, 0);
+                                            factoryRawCounts.put(k, prev + 1);
+                                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
+                                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                                        } else {
+                                            factoryIndex = baseIdx + canonicalFactoryList.length;
+                                            String k = keyBase + " (enemy)";
+                                            int prev = factoryRawCounts.getOrDefault(k, 0);
+                                            factoryRawCounts.put(k, prev + 1);
+                                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
+                                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                                        }
+                                    }
+                                }
                             }
                         }
 
