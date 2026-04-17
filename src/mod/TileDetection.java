@@ -53,7 +53,7 @@ public class TileDetection extends Mod {
     private final String[] canonicalFactoryList = {"graphite-press","multi-press","silicon-smelter","silicon-crucible","kiln","plastanium-compressor","phase-weaver","surge-smelter","cryofluid-mixer","pyratite-mixer","blast-mixer","melter","separator","disassembler","spore-press","pulverizer","coal-centrifuge"};
 
     private final String[] terrainWallsBase = new String[]{
-            "stone-wall","spore-wall","dirt-wall","dacite-wall","ice-wall","snow-wall","dune-wall","regolith-wall","graphitic-wall","yellow-stone-wall","rhyolite-wall","carbon-wall","ferric-stone-wall","beryllic-stone-wall","arkyic-wall","crystalline-stone-wall","red-ice-wall","red-stone-wall","red-diamond-wall","sand-wall","salt-wall","shrubs","shale-wall","dark-metal","metal-wall-1","metal-wall-2","metal-wall-3","colored-wall","spore-pine","snow-pine","pine","white-tree","white-tree-dead","crystal-cluster","vibrant-crystal-cluster","large-crystal-cluster","crystal-blocks","crystal-orbs"
+            "stone-wall","world-processor","spore-wall","dirt-wall","dacite-wall","ice-wall","snow-wall","dune-wall","regolith-wall","graphitic-wall","yellow-stone-wall","rhyolite-wall","carbon-wall","ferric-stone-wall","beryllic-stone-wall","arkyic-wall","crystalline-stone-wall","red-ice-wall","red-stone-wall","red-diamond-wall","sand-wall","salt-wall","shrubs","shale-wall","dark-metal","metal-wall-1","metal-wall-2","metal-wall-3","colored-wall","spore-pine","snow-pine","pine","white-tree","white-tree-dead","crystal-cluster","vibrant-crystal-cluster","large-crystal-cluster","crystal-blocks","crystal-orbs"
     };
     private final Set<String> terrainWalls = new HashSet<>();
 
@@ -325,20 +325,15 @@ public class TileDetection extends Mod {
         Block block = t.block();
         Block floor = t.floor();
         Block overlay = t.overlay();
-        String tstr = t.toString();
 
         scannedTilesRef[0]++;
 
-        // compute built flag once per tile using the tile string
-        if (tstr != null){
-            if (tstr.contains(":sharded") || tstr.contains(":crux")){
-                out[1] = 1;
-                if (tstr.contains(":sharded")) builtShardedRef[0]++;
-                if (tstr.contains(":crux")) builtCruxRef[0]++;
-            } else if (tstr.contains(":derelict")){
-                if (!tstr.contains("null")) out[1] = 1;
-                else out[1] = 0;
-            }
+        // Built detection: use tile.build presence directly (API-based).
+        // If a building exists on the tile, mark it as built (1); otherwise 0.
+        if (t.build != null) {
+            out[1] = 1;
+        } else {
+            out[1] = 0;
         }
 
         // block name lookup (direct)
