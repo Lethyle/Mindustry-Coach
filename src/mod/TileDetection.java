@@ -62,6 +62,7 @@ public class TileDetection extends Mod {
 
     // worker
     private final Map<String, Integer> overlayToOreIndex = new HashMap<>();
+    private final Map<Block, Integer> factoryIndexMap = new HashMap<>();
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "TileDetection-Worker"); t.setDaemon(true); return t; });
     private volatile Future<?> currentScanFuture = null;
 
@@ -170,6 +171,22 @@ public class TileDetection extends Mod {
     // --- Static caches and helpers -----------------------------------
     private void buildStaticCaches(){
 
+        // Build a mapping from Block -> canonical factory index (0-based)
+        factoryIndexMap.clear();
+        try {
+            // name -> index map for quick lookup
+            Map<String,Integer> nameToIndex = new HashMap<>();
+            for (int i = 0; i < canonicalFactoryList.length; i++) nameToIndex.put(canonicalFactoryList[i], i);
+
+            // iterate all registered blocks and map matching names
+            for (Block b : Vars.content.blocks()){
+                if (b == null || b.name == null) continue;
+                Integer idx = nameToIndex.get(b.name);
+                if (idx != null) factoryIndexMap.put(b, idx);
+            }
+        } catch (Throwable ignored){
+            // best-effort cache population; if unavailable, leave map empty
+        }
     }
 
     private void buildOverlayMap(){
@@ -240,14 +257,12 @@ public class TileDetection extends Mod {
         if (Thread.currentThread().isInterrupted()) return;
         final long start = System.currentTimeMillis();
 
-        // prepare counts and samples
-        Map<String,Integer> oreCounts = new HashMap<>();
-        Map<String,List<Map<String,Integer>>> oreSamples = new HashMap<>();
-        for (String k : canonicalOreList){ oreCounts.put(k,0); oreSamples.put(k, new ArrayList<>()); }
+        // prepare counts
+        int[] oreCounts = new int[canonicalOreList.length];
 
-        Map<String,Integer> factoryRawCounts = new HashMap<>();
-        Map<String,List<Map<String,Integer>>> factorySamples = new HashMap<>();
-        for (String f : canonicalFactoryList){ factoryRawCounts.put(f + " (friendly)", 0); factoryRawCounts.put(f + " (enemy)", 0); factorySamples.put(f + " (friendly)", new ArrayList<>()); factorySamples.put(f + " (enemy)", new ArrayList<>()); }
+        // factory counts as primitive arrays for performance (index matches canonicalFactoryList order)
+        int[] factoryFriendlyCounts = new int[canonicalFactoryList.length];
+        int[] factoryEnemyCounts = new int[canonicalFactoryList.length];
 
         final long[] scannedTilesRef = new long[]{0};
         final int[] builtShardedRef = new int[]{0};
@@ -283,7 +298,7 @@ public class TileDetection extends Mod {
 
                     if (!(t.block() == null && t.floor() == null && t.overlay() == null)){
                         // process tile and update shared maps/counters
-                        processSingleTile(t, x, y, tileOut, oreCounts, oreSamples, factoryRawCounts, factorySamples, builtShardedRef, builtCruxRef, scannedTilesRef, playerTeam);
+                        processSingleTile(t, x, y, tileOut, oreCounts, factoryFriendlyCounts, factoryEnemyCounts, builtShardedRef, builtCruxRef, scannedTilesRef, playerTeam);
                     }
                 }
 
@@ -300,24 +315,21 @@ public class TileDetection extends Mod {
             Log.err("TileDetection: I/O error while writing TileData.npy: " + ioe);
         }
         // compute normalized factory counts and write debug file
-        Map<String,Integer> factoryCountsNormalized = normalizeFactoryCounts(factoryRawCounts);
+        Map<String,Integer> factoryCountsNormalized = normalizeFactoryCounts(factoryFriendlyCounts, factoryEnemyCounts);
 
-        // build debug JSON and write
-        String dbg = buildDebugJson(width, height, scannedTilesRef[0], oreCounts, oreSamples, builtShardedRef[0], builtCruxRef[0], factorySamples, factoryCountsNormalized);
+        // build debug JSON and write (samples removed)
+        String dbg = buildDebugJson(width, height, scannedTilesRef[0], oreCounts, builtShardedRef[0], builtCruxRef[0], factoryCountsNormalized);
 
         safeWrite("TileData_debug.json", dbg);
 
         Log.info("TileDetection: scan completed in " + (System.currentTimeMillis()-start) + "ms");
     }
 
-    private Map<String,Integer> coord(int x, int y){ Map<String,Integer> m = new HashMap<>(); m.put("x", x); m.put("y", y); return m; }
-
     // --- Extracted helpers -------------------------------------------------
     private void processSingleTile(Tile t, int x, int y, int[] out,
-                                   Map<String,Integer> oreCounts,
-                                   Map<String,List<Map<String,Integer>>> oreSamples,
-                                   Map<String,Integer> factoryRawCounts,
-                                   Map<String,List<Map<String,Integer>>> factorySamples,
+                                   int[] oreCounts,
+                                   int[] factoryFriendlyCounts,
+                                   int[] factoryEnemyCounts,
                                    int[] builtShardedRef,
                                    int[] builtCruxRef,
                                    long[] scannedTilesRef,
@@ -356,44 +368,30 @@ public class TileDetection extends Mod {
                 }
             }
 
-            // factory detection
-            int baseIdx = 0;
-            if (t.build != null) {
-                Block buildingBlock = t.build.block;
-                String buildingName = (buildingBlock != null) ? buildingBlock.name : null;
-                if (buildingName != null) {
-                    for (int fi = 0; fi < canonicalFactoryList.length; fi++){
-                        if (canonicalFactoryList[fi].equals(buildingName)) { baseIdx = fi + 1; break; }
-                    }
-                    if (baseIdx > 0) {
+                // factory detection using precomputed Block -> index map for O(1) lookup
+                if (t.build != null) {
+                    Block buildingBlock = t.build.block;
+                    Integer idx = (buildingBlock != null) ? factoryIndexMap.get(buildingBlock) : null;
+                    if (idx != null) {
+                        int fi = idx.intValue();
+                        int baseIdx = fi + 1;
                         boolean friendly = t.build.team == playerTeam;
-                        String keyBase = canonicalFactoryList[baseIdx-1];
+                        String keyBase = canonicalFactoryList[fi];
                         if (friendly) {
                             out[3] = baseIdx;
-                            String k = keyBase + " (friendly)";
-                            int prev = factoryRawCounts.getOrDefault(k, 0);
-                            factoryRawCounts.put(k, prev + 1);
-                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
-                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                            factoryFriendlyCounts[fi]++;
                         } else {
                             out[3] = baseIdx + canonicalFactoryList.length;
-                            String k = keyBase + " (enemy)";
-                            int prev = factoryRawCounts.getOrDefault(k, 0);
-                            factoryRawCounts.put(k, prev + 1);
-                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
-                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                            factoryEnemyCounts[fi]++;
                         }
                     }
                 }
-            }
         }
 
         if (out[2] > 0){
-            String oreKey = (out[2]-1) < canonicalOreList.length ? canonicalOreList[out[2]-1] : null;
-            if (oreKey != null && oreCounts.containsKey(oreKey)){
-                oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
-                List<Map<String,Integer>> samples = oreSamples.get(oreKey);
-                if (samples != null && samples.size() < 5) samples.add(coord(x,y));
+            int oi = out[2] - 1;
+            if (oi >= 0 && oi < oreCounts.length){
+                oreCounts[oi]++;
             }
         }
     }
@@ -432,16 +430,25 @@ public class TileDetection extends Mod {
         }
     }
 
-    private Map<String,Integer> normalizeFactoryCounts(Map<String,Integer> factoryRawCounts){
+    private Map<String,Integer> normalizeFactoryCounts(int[] friendlyCounts, int[] enemyCounts){
         Map<String,Integer> factoryCountsNormalized = new HashMap<>();
-        for (String f : canonicalFactoryList){
-            String fk = f + " (friendly)"; int rawF = factoryRawCounts.getOrDefault(fk,0); int size = hardcodedFactorySizes.getOrDefault(f,1); int normalized = Math.round((float)rawF / (size * size)); factoryCountsNormalized.put(fk, normalized);
-            String ek = f + " (enemy)"; int rawE = factoryRawCounts.getOrDefault(ek,0); int normalizedE = Math.round((float)rawE / (size * size)); factoryCountsNormalized.put(ek, normalizedE);
+        for (int i = 0; i < canonicalFactoryList.length; i++){
+            String f = canonicalFactoryList[i];
+            String fk = f + " (friendly)";
+            int rawF = (friendlyCounts != null && i < friendlyCounts.length) ? friendlyCounts[i] : 0;
+            int size = hardcodedFactorySizes.getOrDefault(f,1);
+            int normalized = Math.round((float)rawF / (size * size));
+            factoryCountsNormalized.put(fk, normalized);
+
+            String ek = f + " (enemy)";
+            int rawE = (enemyCounts != null && i < enemyCounts.length) ? enemyCounts[i] : 0;
+            int normalizedE = Math.round((float)rawE / (size * size));
+            factoryCountsNormalized.put(ek, normalizedE);
         }
         return factoryCountsNormalized;
     }
 
-    private String buildDebugJson(int width, int height, long scannedTiles, Map<String,Integer> oreCounts, Map<String,List<Map<String,Integer>>> oreSamples, int builtShardedCount, int builtCruxCount, Map<String,List<Map<String,Integer>>> factorySamples, Map<String,Integer> factoryCountsNormalized){
+    private String buildDebugJson(int width, int height, long scannedTiles, int[] oreCounts, int builtShardedCount, int builtCruxCount, Map<String,Integer> factoryCountsNormalized){
         StringBuilder dbg = new StringBuilder();
         dbg.append("{\n");
         dbg.append("  \"mapSize\": {\n    \"width\": " + width + ",\n    \"height\": " + height + "\n  },\n");
@@ -450,7 +457,10 @@ public class TileDetection extends Mod {
 
         dbg.append("  \"oreCounts\": {\n");
         for (int i=0;i<canonicalOreList.length;i++){
-            String k = canonicalOreList[i]; dbg.append("    \"" + k + "\": " + oreCounts.getOrDefault(k,0)); if (i < canonicalOreList.length-1) dbg.append(",\n"); else dbg.append("\n");
+            String k = canonicalOreList[i];
+            int cnt = (oreCounts != null && i < oreCounts.length) ? oreCounts[i] : 0;
+            dbg.append("    \"" + k + "\": " + cnt);
+            if (i < canonicalOreList.length-1) dbg.append(",\n"); else dbg.append("\n");
         }
         dbg.append("  },\n");
         dbg.append("  \"builtCounts\": {\n");
@@ -470,31 +480,9 @@ public class TileDetection extends Mod {
         dbg.append("  \"factoryCounts\": {\n");
         for (String f : canonicalFactoryList){ String fk = f + " (friendly)"; dbg.append("    \"" + fk + "\": " + factoryCountsNormalized.getOrDefault(fk,0) + ",\n"); }
         for (int i=0;i<canonicalFactoryList.length;i++){ String f = canonicalFactoryList[i]; String ek = f + " (enemy)"; dbg.append("    \"" + ek + "\": " + factoryCountsNormalized.getOrDefault(ek,0)); if (i < canonicalFactoryList.length-1) dbg.append(",\n"); else dbg.append("\n"); }
-        dbg.append("  },\n");
+        dbg.append("  }\n");
 
-        dbg.append("  \"oreSamples\": {\n");
-        for (int i=0;i<canonicalOreList.length;i++){
-            String k = canonicalOreList[i]; List<Map<String,Integer>> samples = oreSamples.getOrDefault(k, new ArrayList<>());
-            dbg.append("    \"" + k + "\": [\n");
-            for (int j=0;j<samples.size();j++){ Map<String,Integer> c = samples.get(j); dbg.append("      {\"x\": " + c.get("x") + ", \"y\": " + c.get("y") + "}"); if (j < samples.size()-1) dbg.append(",\n"); else dbg.append("\n"); }
-            dbg.append("    ]"); if (i < canonicalOreList.length-1) dbg.append(",\n"); else dbg.append("\n");
-        }
-        dbg.append("  },\n");
-
-        dbg.append("  \"factorySamples\": {\n");
-        for (int i=0;i<canonicalFactoryList.length;i++){
-            String k = canonicalFactoryList[i] + " (friendly)"; List<Map<String,Integer>> s = factorySamples.getOrDefault(k, new ArrayList<>());
-            dbg.append("    \"" + k + "\": [\n");
-            for (int j=0;j<s.size();j++){ Map<String,Integer> c = s.get(j); dbg.append("      {\"x\": " + c.get("x") + ", \"y\": " + c.get("y") + "}"); if (j < s.size()-1) dbg.append(",\n"); else dbg.append("\n"); }
-            dbg.append("    ],\n");
-        }
-        for (int i=0;i<canonicalFactoryList.length;i++){
-            String k = canonicalFactoryList[i] + " (enemy)"; List<Map<String,Integer>> s = factorySamples.getOrDefault(k, new ArrayList<>());
-            dbg.append("    \"" + k + "\": [\n");
-            for (int j=0;j<s.size();j++){ Map<String,Integer> c = s.get(j); dbg.append("      {\"x\": " + c.get("x") + ", \"y\": " + c.get("y") + "}"); if (j < s.size()-1) dbg.append(",\n"); else dbg.append("\n"); }
-            dbg.append("    ]"); if (i < canonicalFactoryList.length-1) dbg.append(",\n"); else dbg.append("\n");
-        }
-        dbg.append("  }\n}");
+        dbg.append("}\n");
 
         return dbg.toString();
     }
