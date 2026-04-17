@@ -9,6 +9,7 @@ import mindustry.game.EventType;
 import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.mod.Mod;
 import mindustry.world.Block;
+import mindustry.content.Items;
 import mindustry.world.Tile;
 
 import java.io.FileOutputStream;
@@ -62,6 +63,7 @@ public class TileDetection extends Mod {
     private final Map<String, String> blockNameToFactoryLower = new HashMap<>();
     private final Map<Block, Integer> blockToFactoryIndex = new HashMap<>();
     private final Map<Object, String> floorNameCache = new ConcurrentHashMap<>();
+    private final Map<String, Integer> overlayToOreIndex = new HashMap<>();
     private java.lang.reflect.Method tileOverlayMethod = null;
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "TileDetection-Worker"); t.setDaemon(true); return t; });
     private volatile Future<?> currentScanFuture = null;
@@ -80,6 +82,8 @@ public class TileDetection extends Mod {
 
         // build static caches (block name lookups, factory mapping, overlay accessor)
         buildStaticCaches();
+        // build overlay->ore index map once for O(1) ore detection
+        buildOverlayMap();
 
         // When a world is loaded start the scanning loop
         Events.on(WorldLoadEvent.class, e -> {
@@ -201,6 +205,13 @@ public class TileDetection extends Mod {
             } catch (NoSuchMethodException | SecurityException ignored2) {
                 // no overlay accessor available
             }
+        }
+    }
+
+    private void buildOverlayMap(){
+        overlayToOreIndex.clear();
+        for (int i = 0; i < canonicalOreList.length; i++){
+            overlayToOreIndex.put("ore-" + canonicalOreList[i], i + 1);
         }
     }
 
@@ -339,7 +350,7 @@ public class TileDetection extends Mod {
                 Tile t = Vars.world.tile(x,y);
                 if (t != null) {
                     Block block = t.block();
-                    Object floor = t.floor();
+                    Block floor = t.floor();
                     Block overlay = t.overlay();
                     String tstr = t.toString();
 
@@ -372,34 +383,12 @@ public class TileDetection extends Mod {
                         if (blockKey != null && terrainWalls.contains(blockKey)){
                             playable = 0; oreIndex = 0; factoryIndex = 0;
                         } else {
-                            // ore detection: check block name for ore-, overlay name, then floor
-                            if (blockKey != null && blockKey.contains("ore-")){
-                                String key = extractKeyFromName(blockKey);
-                                int ci = findCanonicalIndexForKey(key);
-                                if (ci >= 0) oreIndex = ci + 1;
-                            }
-
-                            if (oreIndex == 0 && overlay != null){
-                                String ovName = null;
-                                if (overlay instanceof Block) ovName = cachedBlockNameLower.get((Block)overlay);
-                                if (ovName == null) ovName = overlay.toString();
-                                if (ovName.contains("ore-")){
-                                    String key = extractKeyFromName(ovName);
-                                    int ci = findCanonicalIndexForKey(key);
-                                    if (ci >= 0) oreIndex = ci + 1;
-                                }
-                            }
-
-                            if (oreIndex == 0 && floor != null){
-                                String fn = floorNameCache.get(floor);
-                                if (fn == null){ fn = floor.toString(); floorNameCache.put(floor, fn); }
-                                if (fn.contains("ore-")){
-                                    String key = extractKeyFromName(fn);
-                                    int ci = findCanonicalIndexForKey(key);
-                                    if (ci >= 0) oreIndex = ci + 1;
-                                } else if (fn.contains("sand") && !fn.contains("water") && hasItemDrop(floor)){
-                                    // treat floors containing "sand" as sand only if their name does not include "water"
-                                    oreIndex = 4; // sand
+                            // ore detection: O(1) lookup using precomputed map based on overlay.name
+                            oreIndex = overlayToOreIndex.getOrDefault(overlay.name, 0);
+                            // strict fallback for sand: if overlay yields no ore, detect sand via floor.itemDrop
+                            if (oreIndex == 0) {
+                                if (floor.itemDrop != null && floor.itemDrop == Items.sand) {
+                                    oreIndex = 4; // canonicalOreList index for "sand" is 4 (1-based)
                                 }
                             }
 
