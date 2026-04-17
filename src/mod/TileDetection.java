@@ -57,7 +57,7 @@ public class TileDetection extends Mod {
     };
     private final Set<String> terrainWalls = new HashSet<>();
 
-    // known factory footprint sizes (from original heuristics)
+    // factory sizes
     private final Map<String, Integer> hardcodedFactorySizes = new HashMap<>();
 
     // worker
@@ -66,7 +66,7 @@ public class TileDetection extends Mod {
     private volatile Future<?> currentScanFuture = null;
 
     public TileDetection(){
-        // prepare terrain wall names (include large- variants)
+        // prepare terrain wall names (include large- variants. I'm lazy.)
         for (String s : terrainWallsBase){
             terrainWalls.add(s);
             terrainWalls.add("large-" + s);
@@ -74,11 +74,10 @@ public class TileDetection extends Mod {
 
         hardcodedFactorySizes.put("graphite-press",2); hardcodedFactorySizes.put("multi-press",3); hardcodedFactorySizes.put("silicon-smelter",2); hardcodedFactorySizes.put("silicon-crucible",3); hardcodedFactorySizes.put("kiln",2); hardcodedFactorySizes.put("plastanium-compressor",2); hardcodedFactorySizes.put("phase-weaver",2); hardcodedFactorySizes.put("surge-smelter",3); hardcodedFactorySizes.put("cryofluid-mixer",2); hardcodedFactorySizes.put("pyratite-mixer",2); hardcodedFactorySizes.put("blast-mixer",2); hardcodedFactorySizes.put("melter",1); hardcodedFactorySizes.put("separator",2); hardcodedFactorySizes.put("disassembler",3); hardcodedFactorySizes.put("spore-press",2); hardcodedFactorySizes.put("pulverizer",1); hardcodedFactorySizes.put("coal-centrifuge",2);
 
-        // attempt to write legend once (if file missing)
+        // attempt to write legend once
         writeLegendOnce();
 
         // initialize static resources
-        // kept as a no-op placeholder for compatibility with older versions
         buildStaticCaches();
         // build overlay->ore index map once for O(1) ore detection
         buildOverlayMap();
@@ -88,7 +87,7 @@ public class TileDetection extends Mod {
             try{ runInitialAndSchedule(); } catch(Exception t){ Log.err(t); }
         });
 
-        // If we return to menu, cancel periodic scans
+        // If player returns to menu, cancel periodic scans
         Events.on(EventType.StateChangeEvent.class, e -> {
             try {
                 if (e.to == mindustry.core.GameState.State.menu) cancelPeriodic("returned-to-menu");
@@ -101,7 +100,7 @@ public class TileDetection extends Mod {
 
     // --- File helpers ---------------------------------------------------
     private Path scriptsPath(){
-        // write files into the mod directory (same location as the mod .jar when deployed)
+        // write files into the mod directory
         return Paths.get(Vars.modDirectory.path());
     }
 
@@ -170,9 +169,7 @@ public class TileDetection extends Mod {
 
     // --- Static caches and helpers -----------------------------------
     private void buildStaticCaches(){
-        // No-op placeholder: current implementation does not require building
-        // reflection-based caches. The method remains to preserve the
-        // initialization order expected by older code paths.
+
     }
 
     private void buildOverlayMap(){
@@ -187,13 +184,6 @@ public class TileDetection extends Mod {
         if (b.name != null) return b.name;
         return b.toString();
     }
-
-    // Note: legacy name-parsing helpers removed; ore detection now uses
-    // the overlay->ore index map and explicit floor checks (see
-    // buildOverlayMap and processSingleTile). These helpers were private
-    // and unused after refactoring and were removed to reduce dead code.
-
-    
 
     // --- Scheduling -----------------------------------------------------
     private void runInitialAndSchedule(){
@@ -233,7 +223,7 @@ public class TileDetection extends Mod {
         if (width <= 0 || height <= 0) return;
         scanRunning = true;
 
-        // submit analysis to background thread - process tiles directly (no full-world snapshot arrays)
+        // submit analysis to background thread - process tiles directly
         currentScanFuture = scanExecutor.submit(() -> {
             try{
                 analyzeAndWrite(width, height);
@@ -262,7 +252,7 @@ public class TileDetection extends Mod {
         final long[] scannedTilesRef = new long[]{0};
         final int[] builtShardedRef = new int[]{0};
         final int[] builtCruxRef = new int[]{0};
-        // cache player team once per scan to avoid repeated lookups
+        // cache player team once per scan for efficiency
         final Object playerTeam = Vars.player.team();
 
         // write TileData.npy (NumPy v1.0, dtype '<u1', shape=(height, width, 4))
@@ -278,7 +268,7 @@ public class TileDetection extends Mod {
 
         for (int y=0;y<height;y++){
             for (int x=0;x<width;x++){
-                // flip Y axis for output: write to row (height-1-y)
+                // flip Y axis for output
                 int writeY = (height - 1) - y;
                 int writeIdx = writeY * width + x;
                 int basePos = writeIdx * 4;
@@ -371,7 +361,7 @@ public class TileDetection extends Mod {
                 }
             }
 
-            // factory detection: only consider actual buildings
+            // factory detection
             int baseIdx = 0;
             if (t.build != null) {
                 Block buildingBlock = t.build.block;
