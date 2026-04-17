@@ -27,9 +27,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tile inspector for mod development.
- * Reads TileCheckRequest.json or TileCheck.txt next to the mod JAR and writes TileChecks.json
- * Uses Arc Json serializer and direct API access (no reflection).
+ * Tile inspector used during mod development.
+ *
+ * Listens for world load events and file changes in the mod directory. When a
+ * TileCheck request file is present (either `TileCheckRequest.json` or
+ * `TileCheck.txt`) it reads coordinate requests, inspects the corresponding
+ * `mindustry.world.Tile` objects from the currently loaded world, and writes
+ * a `TileChecks.json` result file next to the mod JAR.
+ *
+ * Output is produced using Arc's `Json` serializer with strict JSON output
+ * and without prototype metadata so tools can parse the result.
  */
 public class CheckTiles extends Mod {
 
@@ -61,7 +68,7 @@ public class CheckTiles extends Mod {
 
     public CheckTiles(){
         Events.on(WorldLoadEvent.class, e -> {
-            try { runCheck(); } catch (Exception t) { Log.err("CheckTiles failed: " + t); }
+            try { performTileCheck(); } catch (Exception t) { Log.err("CheckTiles failed: " + t); }
         });
         Log.info("CheckTiles: initialized (listening for world loads)");
 
@@ -70,7 +77,7 @@ public class CheckTiles extends Mod {
             final Path dir = Paths.get(Vars.modDirectory.path());
             final WatchService watcher = dir.getFileSystem().newWatchService();
             dir.register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY, StandardWatchEventKinds.ENTRY_DELETE);
-            Thread t = new Thread(() -> {
+            Thread watcherThread = new Thread(() -> {
                 try {
                     while (true) {
                         WatchKey key = watcher.take();
@@ -81,7 +88,7 @@ public class CheckTiles extends Mod {
                             String name = changed.toString();
                             if ("TileCheck.txt".equalsIgnoreCase(name) || "TileCheckRequest.json".equalsIgnoreCase(name)) {
                                 Core.app.post(() -> {
-                                    if (Vars.world != null && Vars.world.width() > 0) runCheck();
+                                    if (Vars.world != null && Vars.world.width() > 0) performTileCheck();
                                 });
                             }
                         }
@@ -92,14 +99,14 @@ public class CheckTiles extends Mod {
                     Thread.currentThread().interrupt();
                 }
             }, "CheckTiles-Watcher");
-            t.setDaemon(true);
-            t.start();
+            watcherThread.setDaemon(true);
+            watcherThread.start();
         } catch (IOException ioe) {
             Log.err("CheckTiles: failed to start watcher: " + ioe);
         }
     }
 
-    private void runCheck() {
+    private void performTileCheck() {
         if (Vars.world == null || Vars.world.width() == 0) { Log.info("CheckTiles: world not loaded, skipping"); return; }
 
         Path dir = Paths.get(Vars.modDirectory.path());
@@ -107,7 +114,7 @@ public class CheckTiles extends Mod {
         Path reqTxt = dir.resolve("TileCheck.txt");
         if (!Files.exists(reqJson) && !Files.exists(reqTxt)) return;
 
-        List<int[]> coords = new ArrayList<>();
+        List<int[]> requestedCoordinates = new ArrayList<>();
         if (Files.exists(reqJson)) {
             String content = null;
             try {
@@ -123,22 +130,22 @@ public class CheckTiles extends Mod {
                 if (trimmed.startsWith("[[") || trimmed.contains("],[")) {
                     Matcher m = arr.matcher(content);
                     while (m.find()) {
-                        coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
+                        requestedCoordinates.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
                     }
                 } else if (trimmed.startsWith("[{") || trimmed.contains("\"x\"")) {
                     Matcher m = obj.matcher(content);
                     while (m.find()) {
-                        coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
+                        requestedCoordinates.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
                     }
                 } else if (trimmed.matches("^\\[\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\]$")) {
                     Matcher m = arr.matcher(content);
                     if (m.find()) {
-                        coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
+                        requestedCoordinates.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
                     }
                 } else {
                     Matcher m = arr.matcher(content);
                     while (m.find()) {
-                        coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
+                        requestedCoordinates.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
                     }
                 }
             }
@@ -159,16 +166,15 @@ public class CheckTiles extends Mod {
                     if (s.isEmpty()) continue;
                     Matcher m = pairLine.matcher(s);
                     if (m.matches()) {
-                        coords.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
+                        requestedCoordinates.add(new int[]{ Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) });
                     }
                 }
             }
         }
+        if (requestedCoordinates.isEmpty()) return;
 
-        if (coords.isEmpty()) return;
-
-        List<TileInfo> out = new ArrayList<>(coords.size());
-        for (int[] c : coords) {
+        List<TileInfo> out = new ArrayList<>(requestedCoordinates.size());
+        for (int[] c : requestedCoordinates) {
             int x = c[0], y = c[1];
             TileInfo info = new TileInfo();
             info.x = x; info.y = y;
@@ -187,17 +193,17 @@ public class CheckTiles extends Mod {
             }
 
 
-            // cache block/floor/overlay (trust the API)
-            Block blk = tile.block();
-            Block fl = tile.floor();
-            Block overlay = tile.overlay();
+            // capture block/floor/overlay details from the tile
+            Block block = tile.block();
+            Block floorBlock = tile.floor();
+            Block overlayBlock = tile.overlay();
 
-            info.block = (blk == null) ? "air" : blk.name;
-            info.floor = (fl == null) ? null : fl.name;
-            info.overlay = (overlay == null) ? null : overlay.name;
+            info.block = (block == null) ? "air" : block.name;
+            info.floor = (floorBlock == null) ? null : floorBlock.name;
+            info.overlay = (overlayBlock == null) ? null : overlayBlock.name;
 
-            if (blk != null && blk.itemDrop != null) info.blockItemDrop = blk.itemDrop.name;
-            if (fl != null && fl.itemDrop != null) info.floorItemDrop = fl.itemDrop.name;
+            if (block != null && block.itemDrop != null) info.blockItemDrop = block.itemDrop.name;
+            if (floorBlock != null && floorBlock.itemDrop != null) info.floorItemDrop = floorBlock.itemDrop.name;
 
             // tile state
             info.solid = tile.solid();
@@ -219,19 +225,19 @@ public class CheckTiles extends Mod {
 
         // write TileChecks.json using Arc Json serializer
         Path outPath = dir.resolve("TileChecks.json");
-        Path tmp = dir.resolve("TileChecks.json.tmp");
-        Json json = new Json();
+        Path tmpPath = dir.resolve("TileChecks.json.tmp");
+        Json serializer = new Json();
         // strict JSON output and no prototype/class metadata
-        json.setOutputType(JsonWriter.OutputType.json);
-        json.setUsePrototypes(false);
-        try { json.setTypeName(null); } catch (Exception ignored) { /* some Json versions may not support setTypeName */ }
-        String serialized = json.prettyPrint(out);
+        serializer.setOutputType(JsonWriter.OutputType.json);
+        serializer.setUsePrototypes(false);
+        try { serializer.setTypeName(null); } catch (Exception ignored) { /* some Json versions may not support setTypeName */ }
+        String serialized = serializer.prettyPrint(out);
         try {
-            Files.write(tmp, serialized.getBytes(StandardCharsets.UTF_8));
+            Files.write(tmpPath, serialized.getBytes(StandardCharsets.UTF_8));
             try {
-                Files.move(tmp, outPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException ex) {
-                Files.move(tmp, outPath, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING);
             }
             Log.info("CheckTiles: wrote TileChecks.json to " + dir.toString());
         } catch (IOException ioe) {

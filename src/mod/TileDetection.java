@@ -4,7 +4,6 @@ import arc.Core;
 import arc.Events;
 import arc.util.Log;
 import mindustry.Vars;
-import mindustry.content.Blocks;
 import mindustry.game.EventType;
 import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.mod.Mod;
@@ -35,7 +34,12 @@ import java.util.concurrent.Future;
 
 
 /**
- * Scans the world and writes TileData.json, TileData_debug.json and a single TileLegend.json.
+ * Scans the world and writes TileData.npy, TileData_debug.json and a single TileLegend.json.
+ *
+ * This class performs a single-pass tile scan of the loaded world and emits:
+ * - `TileData.npy` (binary NumPy array with per-tile bytes)
+ * - `TileData_debug.json` (human-readable summary and samples)
+ * - `TileLegend.json` (legend for ore & factory indices)
  */
 public class TileDetection extends Mod {
 
@@ -73,7 +77,8 @@ public class TileDetection extends Mod {
         // attempt to write legend once (if file missing)
         writeLegendOnce();
 
-        // build static caches (block name lookups, factory mapping, overlay accessor)
+        // initialize static resources
+        // kept as a no-op placeholder for compatibility with older versions
         buildStaticCaches();
         // build overlay->ore index map once for O(1) ore detection
         buildOverlayMap();
@@ -165,7 +170,9 @@ public class TileDetection extends Mod {
 
     // --- Static caches and helpers -----------------------------------
     private void buildStaticCaches(){
-        // Intentionally left empty: we do not build reflection-based caches.
+        // No-op placeholder: current implementation does not require building
+        // reflection-based caches. The method remains to preserve the
+        // initialization order expected by older code paths.
     }
 
     private void buildOverlayMap(){
@@ -181,22 +188,10 @@ public class TileDetection extends Mod {
         return b.toString();
     }
 
-    private String extractKeyFromName(String s){
-        if (s == null) return "";
-        String key = s;
-        if (key.startsWith("ore-")) key = key.substring(4);
-        if (key.endsWith("-ore")) key = key.substring(0, key.length()-4);
-        if (key.endsWith("-floor")) key = key.substring(0, key.length()-6);
-        if (key.contains("sand")) return "sand";
-        return key;
-    }
-
-    private int findCanonicalIndexForKey(String key){
-        if (key == null) return -1;
-        for (int i=0;i<canonicalOreList.length;i++) if (canonicalOreList[i].equals(key)) return i;
-        for (int i=0;i<canonicalOreList.length;i++) if (key.contains(canonicalOreList[i])) return i;
-        return -1;
-    }
+    // Note: legacy name-parsing helpers removed; ore detection now uses
+    // the overlay->ore index map and explicit floor checks (see
+    // buildOverlayMap and processSingleTile). These helpers were private
+    // and unused after refactoring and were removed to reduce dead code.
 
     
 
@@ -264,9 +259,9 @@ public class TileDetection extends Mod {
         Map<String,List<Map<String,Integer>>> factorySamples = new HashMap<>();
         for (String f : canonicalFactoryList){ factoryRawCounts.put(f + " (friendly)", 0); factoryRawCounts.put(f + " (enemy)", 0); factorySamples.put(f + " (friendly)", new ArrayList<>()); factorySamples.put(f + " (enemy)", new ArrayList<>()); }
 
-        long scannedTiles = 0;
-        int builtShardedCount = 0;
-        int builtCruxCount = 0;
+        final long[] scannedTilesRef = new long[]{0};
+        final int[] builtShardedRef = new int[]{0};
+        final int[] builtCruxRef = new int[]{0};
         // cache player team once per scan to avoid repeated lookups
         final Object playerTeam = Vars.player.team();
 
@@ -279,111 +274,146 @@ public class TileDetection extends Mod {
 
             int totalBytes = width * height * 4;
             byte[] buffer = new byte[totalBytes];
+            int[] tileOut = new int[4];
 
         for (int y=0;y<height;y++){
             for (int x=0;x<width;x++){
-                //int idx = y*width + x;
                 // flip Y axis for output: write to row (height-1-y)
                 int writeY = (height - 1) - y;
                 int writeIdx = writeY * width + x;
                 int basePos = writeIdx * 4;
-                int playable = 1;
-                int built = 0;
-                int oreIndex = 0;
-                int factoryIndex = 0;
 
                 Tile t = Vars.world.tile(x,y);
                 if (t != null) {
-                    Block block = t.block();
-                    Block floor = t.floor();
-                    Block overlay = t.overlay();
-                    String tstr = t.toString();
+                    // default per-tile values
+                    tileOut[0] = 1;
+                    tileOut[1] = 0;
+                    tileOut[2] = 0;
+                    tileOut[3] = 0;
 
-                    if (!(block == null && floor == null && overlay == null)){
-                        scannedTiles++;
-
-                        // compute built flag once per tile using the tile string
-                        if (tstr != null){
-                            if (tstr.contains(":sharded") || tstr.contains(":crux")){
-                                built = 1;
-                                if (tstr.contains(":sharded")) builtShardedCount++;
-                                if (tstr.contains(":crux")) builtCruxCount++;
-                            } else if (tstr.contains(":derelict")){
-                                if (!tstr.contains("null")) built = 1;
-                                else built = 0;
-                            }
-                        }
-
-                        // block name lookup (direct)
-                        String blockKey = null;
-                        if (block != null) {
-                            String bn = getBlockName(block);
-                            blockKey = (bn != null) ? bn : block.toString();
-                        }
-
-                        // terrain walls override: treat as non-playable / no-ore
-                        if (blockKey != null && terrainWalls.contains(blockKey)){
-                            playable = 0; oreIndex = 0; factoryIndex = 0;
-                        } else {
-                            // ore detection: O(1) lookup using precomputed map based on overlay.name
-                            oreIndex = overlayToOreIndex.getOrDefault(overlay.name, 0);
-                            // strict fallback for sand: if overlay yields no ore, detect sand via floor.itemDrop
-                            if (oreIndex == 0) {
-                                if (floor.itemDrop != null && floor.itemDrop == Items.sand) {
-                                    oreIndex = 4; // canonicalOreList index for "sand" is 4 (1-based)
-                                }
-                            }
-
-                            // factory detection: only consider actual buildings
-                            int baseIdx = 0;
-                            if (t.build != null) {
-                                Block buildingBlock = t.build.block;
-                                String buildingName = (buildingBlock != null) ? buildingBlock.name : null;
-                                if (buildingName != null) {
-                                    for (int fi = 0; fi < canonicalFactoryList.length; fi++){
-                                        if (canonicalFactoryList[fi].equals(buildingName)) { baseIdx = fi + 1; break; }
-                                    }
-                                    if (baseIdx > 0) {
-                                        boolean friendly = t.build.team == playerTeam;
-                                        String keyBase = canonicalFactoryList[baseIdx-1];
-                                        if (friendly) {
-                                            factoryIndex = baseIdx;
-                                            String k = keyBase + " (friendly)";
-                                            int prev = factoryRawCounts.getOrDefault(k, 0);
-                                            factoryRawCounts.put(k, prev + 1);
-                                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
-                                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
-                                        } else {
-                                            factoryIndex = baseIdx + canonicalFactoryList.length;
-                                            String k = keyBase + " (enemy)";
-                                            int prev = factoryRawCounts.getOrDefault(k, 0);
-                                            factoryRawCounts.put(k, prev + 1);
-                                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
-                                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (oreIndex > 0){
-                            String oreKey = (oreIndex-1) < canonicalOreList.length ? canonicalOreList[oreIndex-1] : null;
-                            if (oreKey != null && oreCounts.containsKey(oreKey)){
-                                oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
-                                List<Map<String,Integer>> samples = oreSamples.get(oreKey);
-                                if (samples != null && samples.size() < 5) samples.add(coord(x,y));
-                            }
-                        }
+                    if (!(t.block() == null && t.floor() == null && t.overlay() == null)){
+                        // process tile and update shared maps/counters
+                        processSingleTile(t, x, y, tileOut, oreCounts, oreSamples, factoryRawCounts, factorySamples, builtShardedRef, builtCruxRef, scannedTilesRef, playerTeam);
                     }
                 }
 
-                buffer[basePos] = (byte) playable;
-                buffer[basePos+1] = (byte) built;
-                buffer[basePos+2] = (byte) oreIndex;
-                buffer[basePos+3] = (byte) factoryIndex;
+                buffer[basePos] = (byte) tileOut[0];
+                buffer[basePos+1] = (byte) tileOut[1];
+                buffer[basePos+2] = (byte) tileOut[2];
+                buffer[basePos+3] = (byte) tileOut[3];
             }
         }
 
+            // delegate .npy serialization and atomic move to helper
+            writeNpyFile(tdTmp, tdPath, buffer, height, width);
+        } catch (IOException ioe) {
+            Log.err("TileDetection: I/O error while writing TileData.npy: " + ioe);
+        }
+        // compute normalized factory counts and write debug file
+        Map<String,Integer> factoryCountsNormalized = normalizeFactoryCounts(factoryRawCounts);
+
+        // build debug JSON and write
+        String dbg = buildDebugJson(width, height, scannedTilesRef[0], oreCounts, oreSamples, builtShardedRef[0], builtCruxRef[0], factorySamples, factoryCountsNormalized);
+
+        safeWrite("TileData_debug.json", dbg);
+
+        Log.info("TileDetection: scan completed in " + (System.currentTimeMillis()-start) + "ms");
+    }
+
+    private Map<String,Integer> coord(int x, int y){ Map<String,Integer> m = new HashMap<>(); m.put("x", x); m.put("y", y); return m; }
+
+    // --- Extracted helpers -------------------------------------------------
+    private void processSingleTile(Tile t, int x, int y, int[] out,
+                                   Map<String,Integer> oreCounts,
+                                   Map<String,List<Map<String,Integer>>> oreSamples,
+                                   Map<String,Integer> factoryRawCounts,
+                                   Map<String,List<Map<String,Integer>>> factorySamples,
+                                   int[] builtShardedRef,
+                                   int[] builtCruxRef,
+                                   long[] scannedTilesRef,
+                                   final Object playerTeam){
+        Block block = t.block();
+        Block floor = t.floor();
+        Block overlay = t.overlay();
+        String tstr = t.toString();
+
+        scannedTilesRef[0]++;
+
+        // compute built flag once per tile using the tile string
+        if (tstr != null){
+            if (tstr.contains(":sharded") || tstr.contains(":crux")){
+                out[1] = 1;
+                if (tstr.contains(":sharded")) builtShardedRef[0]++;
+                if (tstr.contains(":crux")) builtCruxRef[0]++;
+            } else if (tstr.contains(":derelict")){
+                if (!tstr.contains("null")) out[1] = 1;
+                else out[1] = 0;
+            }
+        }
+
+        // block name lookup (direct)
+        String blockKey = null;
+        if (block != null) {
+            String bn = getBlockName(block);
+            blockKey = (bn != null) ? bn : block.toString();
+        }
+
+        // terrain walls override: treat as non-playable / no-ore
+        if (blockKey != null && terrainWalls.contains(blockKey)){
+            out[0] = 0; out[2] = 0; out[3] = 0;
+        } else {
+            // ore detection: O(1) lookup using precomputed map based on overlay.name
+            out[2] = overlayToOreIndex.getOrDefault(overlay.name, 0);
+            // strict fallback for sand: if overlay yields no ore, detect sand via floor.itemDrop
+            if (out[2] == 0) {
+                if (floor.itemDrop != null && floor.itemDrop == Items.sand) {
+                    out[2] = 4; // canonicalOreList index for "sand" is 4 (1-based)
+                }
+            }
+
+            // factory detection: only consider actual buildings
+            int baseIdx = 0;
+            if (t.build != null) {
+                Block buildingBlock = t.build.block;
+                String buildingName = (buildingBlock != null) ? buildingBlock.name : null;
+                if (buildingName != null) {
+                    for (int fi = 0; fi < canonicalFactoryList.length; fi++){
+                        if (canonicalFactoryList[fi].equals(buildingName)) { baseIdx = fi + 1; break; }
+                    }
+                    if (baseIdx > 0) {
+                        boolean friendly = t.build.team == playerTeam;
+                        String keyBase = canonicalFactoryList[baseIdx-1];
+                        if (friendly) {
+                            out[3] = baseIdx;
+                            String k = keyBase + " (friendly)";
+                            int prev = factoryRawCounts.getOrDefault(k, 0);
+                            factoryRawCounts.put(k, prev + 1);
+                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
+                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                        } else {
+                            out[3] = baseIdx + canonicalFactoryList.length;
+                            String k = keyBase + " (enemy)";
+                            int prev = factoryRawCounts.getOrDefault(k, 0);
+                            factoryRawCounts.put(k, prev + 1);
+                            List<Map<String,Integer>> samplesList = factorySamples.get(k);
+                            if (samplesList != null && samplesList.size() < 5) samplesList.add(coord(x,y));
+                        }
+                    }
+                }
+            }
+        }
+
+        if (out[2] > 0){
+            String oreKey = (out[2]-1) < canonicalOreList.length ? canonicalOreList[out[2]-1] : null;
+            if (oreKey != null && oreCounts.containsKey(oreKey)){
+                oreCounts.put(oreKey, oreCounts.get(oreKey) + 1);
+                List<Map<String,Integer>> samples = oreSamples.get(oreKey);
+                if (samples != null && samples.size() < 5) samples.add(coord(x,y));
+            }
+        }
+    }
+
+    private void writeNpyFile(Path tdTmp, Path tdPath, byte[] buffer, int height, int width) throws IOException{
         // build numpy header (v1.0)
         String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 4) }";
         byte[] dictBytes = dict.getBytes(StandardCharsets.US_ASCII);
@@ -396,37 +426,37 @@ public class TileDetection extends Mod {
         byte[] headerBytes = headerBuilder.toString().getBytes(StandardCharsets.US_ASCII);
         int headerLen = headerBytes.length;
 
-            try (FileOutputStream fos = new FileOutputStream(tdTmp.toFile())){
-                // magic string
-                fos.write(new byte[] {(byte)0x93, 'N','U','M','P','Y'});
-                // version 1.0
-                fos.write((byte)1); fos.write((byte)0);
-                // header length little-endian uint16
-                fos.write((byte)(headerLen & 0xFF));
-                fos.write((byte)((headerLen >> 8) & 0xFF));
-                // header
-                fos.write(headerBytes);
-                // data
-                fos.write(buffer);
-            }
-
-            try {
-                Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ex) {
-                Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException ioe) {
-            Log.err("TileDetection: I/O error while writing TileData.npy: " + ioe);
+        try (FileOutputStream fos = new FileOutputStream(tdTmp.toFile())){
+            // magic string
+            fos.write(new byte[] {(byte)0x93, 'N','U','M','P','Y'});
+            // version 1.0
+            fos.write((byte)1); fos.write((byte)0);
+            // header length little-endian uint16
+            fos.write((byte)(headerLen & 0xFF));
+            fos.write((byte)((headerLen >> 8) & 0xFF));
+            // header
+            fos.write(headerBytes);
+            // data
+            fos.write(buffer);
         }
 
-        // compute normalized factory counts and write debug file
+        try {
+            Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ex) {
+            Files.move(tdTmp, tdPath, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private Map<String,Integer> normalizeFactoryCounts(Map<String,Integer> factoryRawCounts){
         Map<String,Integer> factoryCountsNormalized = new HashMap<>();
         for (String f : canonicalFactoryList){
             String fk = f + " (friendly)"; int rawF = factoryRawCounts.getOrDefault(fk,0); int size = hardcodedFactorySizes.getOrDefault(f,1); int normalized = Math.round((float)rawF / (size * size)); factoryCountsNormalized.put(fk, normalized);
             String ek = f + " (enemy)"; int rawE = factoryRawCounts.getOrDefault(ek,0); int normalizedE = Math.round((float)rawE / (size * size)); factoryCountsNormalized.put(ek, normalizedE);
         }
+        return factoryCountsNormalized;
+    }
 
-        // build debug JSON
+    private String buildDebugJson(int width, int height, long scannedTiles, Map<String,Integer> oreCounts, Map<String,List<Map<String,Integer>>> oreSamples, int builtShardedCount, int builtCruxCount, Map<String,List<Map<String,Integer>>> factorySamples, Map<String,Integer> factoryCountsNormalized){
         StringBuilder dbg = new StringBuilder();
         dbg.append("{\n");
         dbg.append("  \"mapSize\": {\n    \"width\": " + width + ",\n    \"height\": " + height + "\n  },\n");
@@ -481,11 +511,6 @@ public class TileDetection extends Mod {
         }
         dbg.append("  }\n}");
 
-        safeWrite("TileData_debug.json", dbg.toString());
-
-        Log.info("TileDetection: scan completed in " + (System.currentTimeMillis()-start) + "ms");
+        return dbg.toString();
     }
-
-    private Map<String,Integer> coord(int x, int y){ Map<String,Integer> m = new HashMap<>(); m.put("x", x); m.put("y", y); return m; }
-
 }
