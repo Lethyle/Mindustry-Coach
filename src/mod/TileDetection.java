@@ -36,6 +36,12 @@ import java.util.concurrent.Future;
 /**
  * Scans the world and writes TileData.npy, TileData_debug.json and a single TileLegend.json.
  *
+ * Channel order in output arrays (`TileData.npy`, shape=(height, width, 4), dtype uint8):
+ * - Channel 0: Playable flag — 1 = playable tile, 0 = non-playable / wall / none
+ * - Channel 1: Built flag — 1 = building present on tile, 0 = no building
+ * - Channel 2: Ore index — 0 = none, 1..N = canonical ores (1=copper, 2=lead, ...)
+ * - Channel 3: Factory index — 0 = none; 1..M = friendly factory indices; M+1..2M = enemy factory indices
+ *
  * This class performs a single-pass tile scan of the loaded world and emits:
  * - `TileData.npy` (binary NumPy array with per-tile bytes)
  * - `TileData_debug.json` (human-readable summary and samples)
@@ -281,6 +287,8 @@ public class TileDetection extends Mod {
             byte[] buffer = new byte[totalBytes];
             int[] tileOut = new int[4];
 
+        final long coreStart = System.currentTimeMillis();
+
         for (int y=0;y<height;y++){
             for (int x=0;x<width;x++){
                 // flip Y axis for output
@@ -309,6 +317,9 @@ public class TileDetection extends Mod {
             }
         }
 
+        final long coreEnd = System.currentTimeMillis();
+        Log.info("TileDetection: Core loop completed in " + (coreEnd - coreStart) + "ms");
+
             // delegate .npy serialization and atomic move to helper
             writeNpyFile(tdTmp, tdPath, buffer, height, width);
         } catch (IOException ioe) {
@@ -322,7 +333,7 @@ public class TileDetection extends Mod {
 
         safeWrite("TileData_debug.json", dbg);
 
-        Log.info("TileDetection: scan completed in " + (System.currentTimeMillis()-start) + "ms");
+        Log.info("TileDetection: Scan + file output completed in " + (System.currentTimeMillis()-start) + "ms");
     }
 
     // --- Extracted helpers -------------------------------------------------
@@ -376,7 +387,6 @@ public class TileDetection extends Mod {
                         int fi = idx.intValue();
                         int baseIdx = fi + 1;
                         boolean friendly = t.build.team == playerTeam;
-                        String keyBase = canonicalFactoryList[fi];
                         if (friendly) {
                             out[3] = baseIdx;
                             factoryFriendlyCounts[fi]++;
