@@ -35,13 +35,22 @@ import java.util.concurrent.Future;
 /**
  * Scans the world and writes TileData.npy, TileData_debug.json and TileLegend.json (once).
  *
- * Channel order in output arrays (`TileData.npy`, shape=(height, width, 6), dtype uint8):
+ * Channel order in output arrays (`TileData.npy`, shape=(height, width, 15), dtype uint8):
  * - Channel 0: Playable flag — 1 = playable tile, 0 = non-playable / wall / none
- * - Channel 1: Friendly core — 0 = none, 1 = friendly core present (detected via instanceof CoreBlock and team)
- * - Channel 2: Enemy core — 0 = none, 1 = enemy core present (detected via instanceof CoreBlock and team)
- * - Channel 3: Ore index — 0 = none, 1..N = canonical ores (1=copper, 2=lead, ...)
- * - Channel 4: Built flag — 1 = building present on tile, 0 = no building
- * - Channel 5: Factory index — 0 = none; 1..M = friendly factory indices; M+1..2M = enemy factory indices
+ * - Channel 1: Ore index — 0 = none, 1..N = canonical ores (1=copper, 2=lead, …)
+ * - Channel 2: Liquid index — placeholder
+ * - Channel 3: Friendly core — 0 = none, 1 = friendly core present
+ * - Channel 4: Enemy core — 0 = none, 1 = enemy core present
+ * - Channel 5: Built flag — 1 = building present, 0 = none
+ * - Channel 6: Turret index — placeholder
+ * - Channel 7: Wall index — placeholder
+ * - Channel 8: Drill index — placeholder
+ * - Channel 9: Conveyor index — placeholder
+ * - Channel 10: Pipes index — placeholder
+ * - Channel 11: Power index — placeholder
+ * - Channel 12: Factory index — 0 = none; 1..M = friendly factories; M+1..2M = enemy factories
+ * - Channel 13: Unit Factories index — placeholder
+ * - Channel 14: Extras index — placeholder
  *
  * This class performs a single-pass tile scan of the loaded world and emits:
  * - `TileData.npy` (binary NumPy array with per-tile bytes)
@@ -243,9 +252,9 @@ public class TileDetection extends Mod {
         try {
             if (!Files.exists(scriptsPath())) Files.createDirectories(scriptsPath());
 
-            int totalBytes = width * height * 6;
+            int totalBytes = width * height * 15;
             byte[] buffer = new byte[totalBytes];
-            int[] tileOut = new int[6];
+            int[] tileOut = new int[15];
 
         final long coreStart = System.currentTimeMillis();
 
@@ -254,18 +263,27 @@ public class TileDetection extends Mod {
                 // flip Y axis for output
                 int writeY = (height - 1) - y;
                 int writeIdx = writeY * width + x;
-                int basePos = writeIdx * 6;
+                int basePos = writeIdx * 15;
 
                 Tile t = Vars.world.tile(x,y);
                 if (t != null) {
 
-                            // default per-tile values (channels: playable, friendly-core, enemy-core, ore, built, factory)
-                    tileOut[0] = 1;
-                    tileOut[1] = 0;
-                    tileOut[2] = 0;
-                    tileOut[3] = 0;
-                    tileOut[4] = 0;
-                    tileOut[5] = 0;
+                            // default per-tile values (15 channels; see class header for order)
+                            tileOut[0] = 1;
+                            tileOut[1] = 0;
+                            tileOut[2] = 0;
+                            tileOut[3] = 0;
+                            tileOut[4] = 0;
+                            tileOut[5] = 0;
+                            tileOut[6] = 0;
+                            tileOut[7] = 0;
+                            tileOut[8] = 0;
+                            tileOut[9] = 0;
+                            tileOut[10] = 0;
+                            tileOut[11] = 0;
+                            tileOut[12] = 0;
+                            tileOut[13] = 0;
+                            tileOut[14] = 0;
 
                     if (!(t.block() == null && t.floor() == null && t.overlay() == null)){
                         // process tile and update shared maps/counters (core counts passed through)
@@ -279,6 +297,15 @@ public class TileDetection extends Mod {
                 buffer[basePos+3] = (byte) tileOut[3];
                 buffer[basePos+4] = (byte) tileOut[4];
                 buffer[basePos+5] = (byte) tileOut[5];
+                buffer[basePos+6] = (byte) tileOut[6];
+                buffer[basePos+7] = (byte) tileOut[7];
+                buffer[basePos+8] = (byte) tileOut[8];
+                buffer[basePos+9] = (byte) tileOut[9];
+                buffer[basePos+10] = (byte) tileOut[10];
+                buffer[basePos+11] = (byte) tileOut[11];
+                buffer[basePos+12] = (byte) tileOut[12];
+                buffer[basePos+13] = (byte) tileOut[13];
+                buffer[basePos+14] = (byte) tileOut[14];
             }
         }
 
@@ -334,31 +361,30 @@ public class TileDetection extends Mod {
 
         scannedTilesRef[0]++;
 
-        // Core detection: only consider tiles with an existing build object.
-        // If the building block is a CoreBlock, mark friendly/enemy core channels accordingly.
+        // Core detection: mark friendly/enemy core channels (channels 3 and 4)
         if (t.build != null && t.build.block instanceof CoreBlock) {
             boolean friendlyCore = t.build.team == playerTeam;
             Block buildingBlock = t.build.block;
             String coreName = (buildingBlock != null && buildingBlock.name != null) ? buildingBlock.name : getBlockName(buildingBlock);
             if (friendlyCore) {
-                out[1] = 1; out[2] = 0;
+                out[3] = 1; out[4] = 0;
                 coreFriendlyTileCounts.put(coreName, coreFriendlyTileCounts.getOrDefault(coreName, 0) + 1);
             } else {
-                out[1] = 0; out[2] = 1;
+                out[3] = 0; out[4] = 1;
                 coreEnemyTileCounts.put(coreName, coreEnemyTileCounts.getOrDefault(coreName, 0) + 1);
             }
         } else {
-            out[1] = 0; out[2] = 0;
+            out[3] = 0; out[4] = 0;
         }
 
-        // Built detection
+        // Built detection (channel 5)
         if (t.build != null) {
-            out[4] = 1;
+            out[5] = 1;
             boolean friendlyBuilt = t.build.team == playerTeam;
             if (friendlyBuilt) builtFriendlyRef[0]++;
             else builtEnemyRef[0]++;
         } else {
-            out[4] = 0;
+            out[5] = 0;
         }
 
         // block name lookup (direct)
@@ -368,21 +394,21 @@ public class TileDetection extends Mod {
             blockKey = (bn != null) ? bn : block.toString();
         }
 
-        // terrain walls override: treat as non-playable / no-ore (preserve built/core behavior)
+        // terrain walls override: treat as non-playable / no-ore / no-factory (preserve built/core behavior)
         if (blockKey != null && terrainWalls.contains(blockKey)){
-            out[0] = 0; out[3] = 0; out[5] = 0;
+            out[0] = 0; out[1] = 0; out[12] = 0;
         } else {
-            // ore detection: O(1) lookup using precomputed map based on overlay.name
+            // ore detection: channel 1 (O(1) via overlay map)
             String overlayName = (overlay != null && overlay.name != null) ? overlay.name : null;
-            out[3] = overlayToOreIndex.getOrDefault(overlayName, 0);
+            out[1] = overlayToOreIndex.getOrDefault(overlayName, 0);
             // strict fallback for sand: if overlay yields no ore, detect sand via floor.itemDrop
-            if (out[3] == 0) {
+            if (out[1] == 0) {
                 if (floor.itemDrop != null && floor.itemDrop == Items.sand) {
-                    out[3] = 4; // canonicalOreList index for "sand" is 4 (1-based)
+                    out[1] = 4; // canonicalOreList index for "sand" is 4 (1-based)
                 }
             }
 
-            // factory detection using precomputed Block -> index map for O(1) lookup
+            // factory detection using precomputed Block -> index map for O(1) lookup (channel 12)
             if (t.build != null) {
                 Block buildingBlock = t.build.block;
                 Integer idx = (buildingBlock != null) ? factoryIndexMap.get(buildingBlock) : null;
@@ -391,18 +417,19 @@ public class TileDetection extends Mod {
                     int baseIdx = fi + 1;
                     boolean friendly = t.build.team == playerTeam;
                     if (friendly) {
-                        out[5] = baseIdx;
+                        out[12] = baseIdx;
                         factoryFriendlyCounts[fi]++;
                     } else {
-                        out[5] = baseIdx + canonicalFactoryList.length;
+                        out[12] = baseIdx + canonicalFactoryList.length;
                         factoryEnemyCounts[fi]++;
                     }
                 }
             }
         }
 
-        if (out[3] > 0){
-            int oi = out[3] - 1;
+        // increment ore counters (channel 1)
+        if (out[1] > 0){
+            int oi = out[1] - 1;
             if (oi >= 0 && oi < oreCounts.length){
                 oreCounts[oi]++;
             }
@@ -411,7 +438,7 @@ public class TileDetection extends Mod {
 
     private void writeNpyFile(Path tdTmp, Path tdPath, byte[] buffer, int height, int width) throws IOException{
         // build numpy header (v1.0)
-        String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 6) }";
+        String dict = "{'descr': '<u1', 'fortran_order': False, 'shape': (" + height + ", " + width + ", 15) }";
         byte[] dictBytes = dict.getBytes(StandardCharsets.US_ASCII);
         int initial = dictBytes.length;
         int pad = (16 - ((10 + initial + 1) % 16)) % 16; // ensure (10 + header_len) % 16 == 0, header_len includes newline
