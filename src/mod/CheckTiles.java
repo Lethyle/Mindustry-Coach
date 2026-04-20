@@ -9,6 +9,7 @@ import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.mod.Mod;
 import mindustry.world.Block;
 import mindustry.world.Tile;
+import mindustry.world.blocks.storage.CoreBlock;
 import arc.util.serialization.JsonWriter;
 
 import java.nio.charset.StandardCharsets;
@@ -42,27 +43,42 @@ public class CheckTiles extends Mod {
 
     private static class TileInfo {
         // Basic
+        @SuppressWarnings("unused")
         public int x;
+        @SuppressWarnings("unused")
         public int y;
         public String block;
+        @SuppressWarnings("unused")
         public String floor;
+        @SuppressWarnings("unused")
         public String overlay;
 
         // Drops
+        @SuppressWarnings("unused")
         public String blockItemDrop;
+        @SuppressWarnings("unused")
         public String floorItemDrop;
 
         // Tile state
         public boolean solid;
+        @SuppressWarnings("unused")
         public boolean passable;
 
         // Building data
+        @SuppressWarnings("unused")
         public boolean hasBuilding;
+        @SuppressWarnings("unused")
         public String buildingBlock;
+        @SuppressWarnings("unused")
         public float buildingHealth;
 
+        @SuppressWarnings("unused")
         public String team;
 
+        @SuppressWarnings("unused")
+        public boolean isCore;
+
+        @SuppressWarnings("unused")
         public String note;
     }
 
@@ -219,6 +235,9 @@ public class CheckTiles extends Mod {
                 info.hasBuilding = false;
                 info.team = null;
             }
+
+            // detect core blocks: either the tile's block or its building block is a CoreBlock
+            info.isCore = (block instanceof CoreBlock);
 
             out.add(info);
         }
