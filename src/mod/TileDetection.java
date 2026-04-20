@@ -91,14 +91,13 @@ public class TileDetection extends Mod {
 
         // When a world is loaded start the scanning loop
         Events.on(WorldLoadEvent.class, e -> {
-            try{ runInitialAndSchedule(); } catch(Exception t){ Log.err(t); }
+            runInitialAndSchedule();
+            buildStaticCaches();
         });
 
         // If player returns to menu, cancel periodic scans
         Events.on(EventType.StateChangeEvent.class, e -> {
-            try {
-                if (e.to == mindustry.core.GameState.State.menu) cancelPeriodic("returned-to-menu");
-            } catch(Exception ignored){}
+            if (e.to == mindustry.core.GameState.State.menu) cancelPeriodic("returned-to-menu");
         });
 
         // instantiate helper that handles TileCheck requests (reads files and writes TileChecks.json)
@@ -179,19 +178,15 @@ public class TileDetection extends Mod {
 
         // Build a mapping from Block -> canonical factory index (0-based)
         factoryIndexMap.clear();
-        try {
-            // name -> index map for quick lookup
-            Map<String,Integer> nameToIndex = new HashMap<>();
-            for (int i = 0; i < canonicalFactoryList.length; i++) nameToIndex.put(canonicalFactoryList[i], i);
+        // name -> index map for quick lookup
+        Map<String,Integer> nameToIndex = new HashMap<>();
+        for (int i = 0; i < canonicalFactoryList.length; i++) nameToIndex.put(canonicalFactoryList[i], i);
 
-            // iterate all registered blocks and map matching names
-            for (Block b : Vars.content.blocks()){
-                if (b == null || b.name == null) continue;
-                Integer idx = nameToIndex.get(b.name);
-                if (idx != null) factoryIndexMap.put(b, idx);
-            }
-        } catch (Throwable ignored){
-            // best-effort cache population; if unavailable, leave map empty
+        // iterate all registered blocks and map matching names
+        for (Block b : Vars.content.blocks()){
+            if (b == null || b.name == null) continue;
+            Integer idx = nameToIndex.get(b.name);
+            if (idx != null) factoryIndexMap.put(b, idx);
         }
     }
 
