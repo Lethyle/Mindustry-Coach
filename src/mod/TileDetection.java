@@ -20,10 +20,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.Timer;
@@ -41,18 +39,16 @@ import java.util.concurrent.Future;
  * - Channel 0: Playable flag — 1 = playable tile, 0 = non-playable / wall / none
  * - Channel 1: Friendly core — 0 = none, 1 = friendly core present (detected via instanceof CoreBlock and team)
  * - Channel 2: Enemy core — 0 = none, 1 = enemy core present (detected via instanceof CoreBlock and team)
- * - Channel 3: Built flag — 1 = building present on tile, 0 = no building
- * - Channel 4: Ore index — 0 = none, 1..N = canonical ores (1=copper, 2=lead, ...)
+ * - Channel 3: Ore index — 0 = none, 1..N = canonical ores (1=copper, 2=lead, ...)
+ * - Channel 4: Built flag — 1 = building present on tile, 0 = no building
  * - Channel 5: Factory index — 0 = none; 1..M = friendly factory indices; M+1..2M = enemy factory indices
  *
  * This class performs a single-pass tile scan of the loaded world and emits:
  * - `TileData.npy` (binary NumPy array with per-tile bytes)
  * - `TileData_debug.json` (human-readable summary and samples)
- * - `TileLegend.json` (legend for ore & factory indices)
  */
 public class TileDetection extends Mod {
 
-    private volatile boolean legendWritten = false;
     private volatile boolean scanRunning = false;
     private Timer timerRef = null;
     private int noWorldMisses = 0;
@@ -93,9 +89,6 @@ public class TileDetection extends Mod {
         coreSizeMap.put("core-bastion", 3);
         coreSizeMap.put("core-citadel", 4);
         coreSizeMap.put("core-acropolis", 5);
-
-        // attempt to write legend once
-        writeLegendOnce();
 
         // initialize static resources
         buildStaticCaches();
@@ -141,49 +134,6 @@ public class TileDetection extends Mod {
             Log.err("safeWrite failed for " + filename + ": " + ioe);
             return false;
         }
-    }
-
-    // --- Legend (written once) -----------------------------------------
-    private void writeLegendOnce(){
-        if (legendWritten) return;
-        Path target = scriptsPath().resolve("TileLegend.json");
-        if (Files.exists(target)) { legendWritten = true; return; }
-
-        List<String> oreIndices = new ArrayList<>();
-        oreIndices.add("0 = none");
-        for (int i=0;i<canonicalOreList.length;i++) oreIndices.add((i+1) + " = " + canonicalOreList[i]);
-
-        List<String> factoryIndexKeys = new ArrayList<>();
-        factoryIndexKeys.add("0 = none");
-        for (int i=0;i<canonicalFactoryList.length;i++) factoryIndexKeys.add((i+1) + " = " + canonicalFactoryList[i] + " (friendly)");
-        for (int i=0;i<canonicalFactoryList.length;i++) factoryIndexKeys.add((i+1+canonicalFactoryList.length) + " = " + canonicalFactoryList[i] + " (enemy)");
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("{");
-        sb.append("\n  \"oreIndices\":");
-        sb.append(listToJsonArray(oreIndices));
-        sb.append(",\n  \"factoryIndices\":");
-        sb.append(listToJsonArray(factoryIndexKeys));
-        sb.append("\n}");
-
-        safeWrite("TileLegend.json", sb.toString());
-        legendWritten = true;
-    }
-
-    private String listToJsonArray(List<String> items){
-        StringBuilder sb = new StringBuilder();
-        sb.append("[\n    ");
-        for (int i=0;i<items.size();i++){
-            if (i>0) sb.append(",\n    ");
-            sb.append(jsonString(items.get(i)));
-        }
-        sb.append("\n  ]");
-        return sb.toString();
-    }
-
-    private String jsonString(String s){
-        String esc = s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r");
-        return "\"" + esc + "\"";
     }
 
     // --- Static caches and helpers -----------------------------------
@@ -281,8 +231,8 @@ public class TileDetection extends Mod {
         final long[] scannedTilesRef = new long[]{0};
         final Map<String,Integer> coreFriendlyTileCounts = new HashMap<>();
         final Map<String,Integer> coreEnemyTileCounts = new HashMap<>();
-        final int[] builtShardedRef = new int[]{0};
-        final int[] builtCruxRef = new int[]{0};
+        final int[] builtFriendlyRef = new int[]{0};
+        final int[] builtEnemyRef = new int[]{0};
         // cache player team once per scan for efficiency
         final Object playerTeam = Vars.player.team();
 
@@ -309,7 +259,7 @@ public class TileDetection extends Mod {
                 Tile t = Vars.world.tile(x,y);
                 if (t != null) {
 
-                    // default per-tile values (channels: playable, friendly-core, enemy-core, built, ore, factory)
+                            // default per-tile values (channels: playable, friendly-core, enemy-core, ore, built, factory)
                     tileOut[0] = 1;
                     tileOut[1] = 0;
                     tileOut[2] = 0;
@@ -319,7 +269,7 @@ public class TileDetection extends Mod {
 
                     if (!(t.block() == null && t.floor() == null && t.overlay() == null)){
                         // process tile and update shared maps/counters (core counts passed through)
-                        processSingleTile(t, x, y, tileOut, oreCounts, factoryFriendlyCounts, factoryEnemyCounts, builtShardedRef, builtCruxRef, scannedTilesRef, coreFriendlyTileCounts, coreEnemyTileCounts, playerTeam);
+                        processSingleTile(t, x, y, tileOut, oreCounts, factoryFriendlyCounts, factoryEnemyCounts, builtFriendlyRef, builtEnemyRef, scannedTilesRef, coreFriendlyTileCounts, coreEnemyTileCounts, playerTeam);
                     }
                 }
 
@@ -360,7 +310,7 @@ public class TileDetection extends Mod {
         }
 
         // build debug JSON and write (samples removed)
-        String dbg = buildDebugJson(width, height, scannedTilesRef[0], normalizedFriendlyCores, normalizedEnemyCores, oreCounts, builtShardedRef[0], builtCruxRef[0], factoryCountsNormalized);
+        String dbg = buildDebugJson(width, height, scannedTilesRef[0], normalizedFriendlyCores, normalizedEnemyCores, oreCounts, builtFriendlyRef[0], builtEnemyRef[0], factoryCountsNormalized);
 
         safeWrite("TileData_debug.json", dbg);
 
@@ -372,8 +322,8 @@ public class TileDetection extends Mod {
                                    int[] oreCounts,
                                    int[] factoryFriendlyCounts,
                                    int[] factoryEnemyCounts,
-                                   int[] builtShardedRef,
-                                   int[] builtCruxRef,
+                                   int[] builtFriendlyRef,
+                                   int[] builtEnemyRef,
                                    long[] scannedTilesRef,
                                    Map<String,Integer> coreFriendlyTileCounts,
                                    Map<String,Integer> coreEnemyTileCounts,
@@ -401,11 +351,14 @@ public class TileDetection extends Mod {
             out[1] = 0; out[2] = 0;
         }
 
-        // Built detection moved to channel 3 (was channel 2 previously)
+        // Built detection
         if (t.build != null) {
-            out[3] = 1;
+            out[4] = 1;
+            boolean friendlyBuilt = t.build.team == playerTeam;
+            if (friendlyBuilt) builtFriendlyRef[0]++;
+            else builtEnemyRef[0]++;
         } else {
-            out[3] = 0;
+            out[4] = 0;
         }
 
         // block name lookup (direct)
@@ -417,15 +370,15 @@ public class TileDetection extends Mod {
 
         // terrain walls override: treat as non-playable / no-ore (preserve built/core behavior)
         if (blockKey != null && terrainWalls.contains(blockKey)){
-            out[0] = 0; out[4] = 0; out[5] = 0;
+            out[0] = 0; out[3] = 0; out[5] = 0;
         } else {
             // ore detection: O(1) lookup using precomputed map based on overlay.name
             String overlayName = (overlay != null && overlay.name != null) ? overlay.name : null;
-            out[4] = overlayToOreIndex.getOrDefault(overlayName, 0);
+            out[3] = overlayToOreIndex.getOrDefault(overlayName, 0);
             // strict fallback for sand: if overlay yields no ore, detect sand via floor.itemDrop
-            if (out[4] == 0) {
+            if (out[3] == 0) {
                 if (floor.itemDrop != null && floor.itemDrop == Items.sand) {
-                    out[4] = 4; // canonicalOreList index for "sand" is 4 (1-based)
+                    out[3] = 4; // canonicalOreList index for "sand" is 4 (1-based)
                 }
             }
 
@@ -448,8 +401,8 @@ public class TileDetection extends Mod {
             }
         }
 
-        if (out[4] > 0){
-            int oi = out[4] - 1;
+        if (out[3] > 0){
+            int oi = out[3] - 1;
             if (oi >= 0 && oi < oreCounts.length){
                 oreCounts[oi]++;
             }
@@ -508,7 +461,7 @@ public class TileDetection extends Mod {
         return factoryCountsNormalized;
     }
 
-    private String buildDebugJson(int width, int height, long scannedTiles, int coreFriendlyCount, int coreEnemyCount, int[] oreCounts, int builtShardedCount, int builtCruxCount, Map<String,Integer> factoryCountsNormalized){
+    private String buildDebugJson(int width, int height, long scannedTiles, int coreFriendlyCount, int coreEnemyCount, int[] oreCounts, int builtFriendlyCount, int builtEnemyCount, Map<String,Integer> factoryCountsNormalized){
         StringBuilder dbg = new StringBuilder();
         dbg.append("{\n");
         dbg.append("  \"mapSize\": {\n    \"width\": " + width + ",\n    \"height\": " + height + "\n  },\n");
@@ -525,8 +478,9 @@ public class TileDetection extends Mod {
         }
         dbg.append("  },\n");
         dbg.append("  \"builtCounts\": {\n");
-        dbg.append("    \"sharded\": " + builtShardedCount + ",\n");
-        dbg.append("    \"crux\": " + builtCruxCount + "\n");
+        dbg.append("    \"friendly\": " + builtFriendlyCount + ",\n");
+        dbg.append("    \"enemy\": " + builtEnemyCount + ",\n");
+        dbg.append("    \"total\": " + (builtFriendlyCount + builtEnemyCount) + "\n");
         dbg.append("  },\n");
         // compute total friendly/enemy factories (normalized)
         int totalFriendlyFactories = 0;

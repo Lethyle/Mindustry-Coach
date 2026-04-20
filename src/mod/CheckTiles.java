@@ -79,13 +79,23 @@ public class CheckTiles extends Mod {
         public boolean isCore;
 
         @SuppressWarnings("unused")
+        public Integer rotation;
+
+        @SuppressWarnings("unused")
         public String note;
     }
 
+    /**
+     * Detects the build orientation for a tile using `tile.build.rotation`.
+     * Returns null when the tile or its building is absent.
+     */
+    public static Integer detectOrientation(Tile tile){
+        if (tile == null || tile.build == null) return null;
+        return tile.build.rotation;
+    }
+
     public CheckTiles(){
-        Events.on(WorldLoadEvent.class, e -> {
-            try { performTileCheck(); } catch (Exception t) { Log.err("CheckTiles failed: " + t); }
-        });
+        Events.on(WorldLoadEvent.class, e -> performTileCheck());
         Log.info("CheckTiles: initialized (listening for world loads)");
 
         // watch for changes to TileCheck files and trigger a check when modified
@@ -94,25 +104,26 @@ public class CheckTiles extends Mod {
             final WatchService watcher = dir.getFileSystem().newWatchService();
             dir.register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY, StandardWatchEventKinds.ENTRY_DELETE);
             Thread watcherThread = new Thread(() -> {
-                try {
-                    while (true) {
-                        WatchKey key = watcher.take();
-                        for (WatchEvent<?> ev : key.pollEvents()) {
-                            Object ctx = ev.context();
-                            if (!(ctx instanceof Path)) continue;
-                            Path changed = (Path) ctx;
-                            String name = changed.toString();
-                            if ("TileCheck.txt".equalsIgnoreCase(name) || "TileCheckRequest.json".equalsIgnoreCase(name)) {
-                                Core.app.post(() -> {
-                                    if (Vars.world != null && Vars.world.width() > 0) performTileCheck();
-                                });
-                            }
-                        }
-                        boolean valid = key.reset();
-                        if (!valid) break;
+                while (true) {
+                    WatchKey key;
+                    try {
+                        key = watcher.take();
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
                     }
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
+                    for (WatchEvent<?> ev : key.pollEvents()) {
+                        Object ctx = ev.context();
+                        if (!(ctx instanceof Path)) continue;
+                        Path changed = (Path) ctx;
+                        String name = changed.toString();
+                        if ("TileCheck.txt".equalsIgnoreCase(name) || "TileCheckRequest.json".equalsIgnoreCase(name)) {
+                            Core.app.post(() -> {
+                                if (Vars.world != null && Vars.world.width() > 0) performTileCheck();
+                            });
+                        }
+                    }
+                    if (!key.reset()) break;
                 }
             }, "CheckTiles-Watcher");
             watcherThread.setDaemon(true);
@@ -131,14 +142,9 @@ public class CheckTiles extends Mod {
         if (!Files.exists(reqJson) && !Files.exists(reqTxt)) return;
 
         List<int[]> requestedCoordinates = new ArrayList<>();
-        if (Files.exists(reqJson)) {
-            String content = null;
-            try {
-                content = new String(Files.readAllBytes(reqJson), StandardCharsets.UTF_8);
-            } catch (IOException ioe) {
-                Log.err("CheckTiles: failed to read TileCheckRequest.json: " + ioe);
-            }
-            if (content != null) {
+        try {
+            if (Files.exists(reqJson)) {
+                String content = new String(Files.readAllBytes(reqJson), StandardCharsets.UTF_8);
                 String trimmed = content.trim();
                 Pattern obj = Pattern.compile("\\{[^}]*\\\"x\\\"\\s*:\\s*(-?\\d+)\\s*,[^}]*\\\"y\\\"\\s*:\\s*(-?\\d+)[^}]*\\}", Pattern.CASE_INSENSITIVE);
                 Pattern arr = Pattern.compile("\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]");
@@ -165,16 +171,9 @@ public class CheckTiles extends Mod {
                     }
                 }
             }
-        }
 
-        if (Files.exists(reqTxt)) {
-            List<String> lines = null;
-            try {
-                lines = Files.readAllLines(reqTxt, StandardCharsets.UTF_8);
-            } catch (IOException ioe) {
-                Log.err("CheckTiles: failed to read TileCheck.txt: " + ioe);
-            }
-            if (lines != null) {
+            if (Files.exists(reqTxt)) {
+                List<String> lines = Files.readAllLines(reqTxt, StandardCharsets.UTF_8);
                 Pattern pairLine = Pattern.compile("^\\s*\\[?\\s*(-?\\d+)\\s*[, ]\\s*(-?\\d+)\\s*\\]?\\s*$");
                 for (String line : lines) {
                     if (line == null) continue;
@@ -186,7 +185,11 @@ public class CheckTiles extends Mod {
                     }
                 }
             }
+        } catch (IOException ioe) {
+            Log.err("CheckTiles: failed to read request files: " + ioe);
+            return;
         }
+
         if (requestedCoordinates.isEmpty()) return;
 
         List<TileInfo> out = new ArrayList<>(requestedCoordinates.size());
@@ -208,8 +211,6 @@ public class CheckTiles extends Mod {
                 continue;
             }
 
-
-            // capture block/floor/overlay details from the tile
             Block block = tile.block();
             Block floorBlock = tile.floor();
             Block overlayBlock = tile.overlay();
@@ -221,43 +222,37 @@ public class CheckTiles extends Mod {
             if (block != null && block.itemDrop != null) info.blockItemDrop = block.itemDrop.name;
             if (floorBlock != null && floorBlock.itemDrop != null) info.floorItemDrop = floorBlock.itemDrop.name;
 
-            // tile state
             info.solid = tile.solid();
             info.passable = !info.solid;
 
-            // building data and team
             if (tile.build != null) {
                 info.hasBuilding = true;
                 info.buildingBlock = (tile.build.block != null) ? tile.build.block.name : info.block;
                 info.buildingHealth = tile.build.health;
                 info.team = (tile.build.team != null) ? tile.build.team.name : null;
+                info.rotation = tile.build.rotation;
             } else {
                 info.hasBuilding = false;
                 info.team = null;
+                info.rotation = null;
             }
 
-            // detect core blocks: either the tile's block or its building block is a CoreBlock
             info.isCore = (block instanceof CoreBlock);
 
             out.add(info);
         }
 
-        // write TileChecks.json using Arc Json serializer
-        Path outPath = dir.resolve("TileChecks.json");
-        Path tmpPath = dir.resolve("TileChecks.json.tmp");
         Json serializer = new Json();
-        // strict JSON output and no prototype/class metadata
         serializer.setOutputType(JsonWriter.OutputType.json);
         serializer.setUsePrototypes(false);
-        try { serializer.setTypeName(null); } catch (Exception ignored) { /* some Json versions may not support setTypeName */ }
+        serializer.setTypeName(null);
         String serialized = serializer.prettyPrint(out);
+
+        Path outPath = dir.resolve("TileChecks.json");
+        Path tmpPath = dir.resolve("TileChecks.json.tmp");
         try {
             Files.write(tmpPath, serialized.getBytes(StandardCharsets.UTF_8));
-            try {
-                Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ex) {
-                Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING);
-            }
+            Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             Log.info("CheckTiles: wrote TileChecks.json to " + dir.toString());
         } catch (IOException ioe) {
             Log.err("CheckTiles: failed to write TileChecks.json: " + ioe);
