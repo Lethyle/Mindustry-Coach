@@ -54,7 +54,7 @@ import java.util.concurrent.Future;
  *
  * This class performs a single-pass tile scan of the loaded world and emits:
  * - `TileData.npy` (binary NumPy array with per-tile bytes)
- * - `TileData_debug.json` (human-readable summary and samples)
+ * - `TileData_debug.json` (human-readable summary for debugging)
  */
 public class TileDetection extends Mod {
 
@@ -117,8 +117,9 @@ public class TileDetection extends Mod {
 
         // instantiate helper that handles TileCheck requests (reads files and writes TileChecks.json)
         new CheckTiles();
-        // instantiate menu GUI to show a dialog when returning to the menu
+        // instantiate menu and game GUIs
         new MenuGUI();
+        new GameGUI();
     }
 
     // --- File helpers ---------------------------------------------------
