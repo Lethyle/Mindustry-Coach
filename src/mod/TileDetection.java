@@ -117,6 +117,8 @@ public class TileDetection extends Mod {
 
         // instantiate helper that handles TileCheck requests (reads files and writes TileChecks.json)
         new CheckTiles();
+        // instantiate menu GUI to show a dialog when returning to the menu
+        new MenuGUI();
     }
 
     // --- File helpers ---------------------------------------------------
