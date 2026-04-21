@@ -223,8 +223,8 @@ public class TileDetection extends Mod {
             } finally {
                 scanRunning = false;
                 currentScanFuture = null;
-                // schedule next run 1s after finish
-                if (timerRef != null) timerRef.schedule(new TimerTask(){ public void run(){ Core.app.post(() -> runScheduledScan()); } }, 1000L);
+                // schedule next run 0.8s after finish
+                if (timerRef != null) timerRef.schedule(new TimerTask(){ public void run(){ Core.app.post(() -> runScheduledScan()); } }, 800L);
             }
         });
     }
@@ -317,6 +317,12 @@ public class TileDetection extends Mod {
 
             // delegate .npy serialization and atomic move to helper
             writeNpyFile(tdTmp, tdPath, buffer, height, width);
+            // update heatmap immediately after producing the .npy file
+            try {
+                HeatmapGenerator.generateAndLabel();
+            } catch (Throwable t) {
+                Log.err("TileDetection: HeatmapGenerator failed", t);
+            }
         } catch (IOException ioe) {
             Log.err("TileDetection: I/O error while writing TileData.npy: " + ioe);
         }

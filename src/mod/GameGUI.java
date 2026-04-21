@@ -3,10 +3,15 @@ package mod;
 import arc.Core;
 import arc.Events;
 import arc.scene.ui.layout.Table;
+import arc.graphics.Color;
+import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Fill;
+import arc.graphics.g2d.Lines;
+import mindustry.Vars;
+import mindustry.game.EventType;
 import mindustry.game.EventType.StateChangeEvent;
 import mindustry.game.EventType.WorldLoadEvent;
-import mindustry.ui.dialogs.BaseDialog;
-
+import arc.util.Log;
 /**
  * In-game GUI elements shown only when a world/map is loaded.
  * Responsible for the persistent bottom-left Scan button.
@@ -15,6 +20,25 @@ public class GameGUI {
     private Table scanTable = null;
 
     public GameGUI(){
+        // persistent render hook for highlight
+        Events.run(EventType.Trigger.draw, () -> {
+            if (!HeatmapGenerator.hasResult) return;
+            Draw.color(1f, 1f, 0f, 0.25f);
+            Lines.stroke(1f);
+            synchronized (HeatmapGenerator.placements) {
+                for (int[] p : HeatmapGenerator.placements) {
+                    if (p == null || p.length < 2) continue;
+                    float wx = (p[0] + 0.5f) * Vars.tilesize;
+                    float wy = (p[1] + 0.5f) * Vars.tilesize;
+                    Fill.square(wx, wy, Vars.tilesize);
+                    Draw.color(Color.yellow);
+                    Lines.square(wx, wy, Vars.tilesize);
+                    Draw.color(1f,1f,0f,0.25f);
+                }
+            }
+            Draw.reset();
+        });
+
         // Add Scan button when world loads
         Events.on(WorldLoadEvent.class, e -> Core.app.post(() -> {
             if (scanTable != null) return;
@@ -23,10 +47,9 @@ public class GameGUI {
             // position a little inset from bottom-left
             scanTable.setPosition(8f, 8f);
             scanTable.button("Scan", () -> {
-                BaseDialog dlg = new BaseDialog("Scan");
-                dlg.cont.add("Placeholder: scan action").row();
-                dlg.cont.button("Close", dlg::hide).size(120f,50f);
-                dlg.show();
+                Log.info("GameGUI: Scan button pressed");
+                // compute heatmap from latest TileData.npy and label the suggestion
+                HeatmapGenerator.generateAndLabel();
             }).size(120f,50f);
             Core.scene.add(scanTable);
         }));
