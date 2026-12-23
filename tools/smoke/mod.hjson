@@ -1,0 +1,5 @@
+name: coachprobe
+main: Probe
+java: true
+minGameVersion: 160
+dependencies: [mindustry-coach]
