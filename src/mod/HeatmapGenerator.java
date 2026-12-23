@@ -13,6 +13,16 @@ import mod.mining.*;
 import mod.world.WorldSnapshot;
 
 public final class HeatmapGenerator {
+    public static final mod.planning.PlanCatalog catalog = new mod.planning.PlanCatalog();
+
+    public static void refreshSelection() {
+        revision.incrementAndGet();
+        MiningLayout pending = new MiningLayout();
+        pending.status = "Planning...";
+        publish(pending);
+        arc.Events.fire(new PlanningEvents.ScanRequested());
+    }
+
     private static final MiningPlanner planner = new MiningPlanner();
     public static volatile MiningLayout layout = new MiningLayout();
     public static volatile List<int[]> placements = Collections.emptyList();
@@ -51,6 +61,7 @@ public final class HeatmapGenerator {
     }
 
     public static void reset() {
+        catalog.reset();
         selected = null;
         revision.incrementAndGet();
         publish(new MiningLayout());
@@ -74,7 +85,8 @@ public final class HeatmapGenerator {
         MiningLayout prior = completed == version && width == mapWidth ? layout : null;
         try {
             Drill drill = selected;
-            MiningLayout next = planner.plan(snapshot, prior, drill);
+            var query = mod.planning.PlanRecovery.onGameThread(catalog::query);
+            MiningLayout next = planner.plan(snapshot, prior, drill, query);
             if (next == prior)
                 return;
             if (version != revision.get() || generation != changes)
@@ -82,8 +94,10 @@ public final class HeatmapGenerator {
             width = mapWidth;
             completed = version;
             Core.app.post(() -> {
-                if (version == revision.get() && generation == changes)
+                if (version == revision.get() && generation == changes) {
+                    catalog.publish(query);
                     publish(next);
+                }
             });
         } catch (java.util.concurrent.CancellationException obsolete) {
             // A newer scanner generation is already pending.

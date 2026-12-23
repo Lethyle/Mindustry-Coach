@@ -17,6 +17,7 @@ public class GameGUI {
 
     public GameGUI() {
         PlacementRenderer renderer = new PlacementRenderer();
+        PlanBrowser browser = new PlanBrowser(renderer);
         // Add Scan button when world loads
         Events.on(WorldLoadEvent.class, e -> Core.app.post(() -> {
             if (scanTable != null)
@@ -37,6 +38,9 @@ public class GameGUI {
                 if (!text.contentEquals(toggle.getText()))
                     toggle.setText(text);
             });
+            scanTable.row();
+            scanTable.table(browser::controls).colspan(2).left();
+            scanTable.row();
             scanTable.label(() -> {
                 if (!renderer.visible())
                     return "";
@@ -53,7 +57,7 @@ public class GameGUI {
                     return progress.finished + " / " + total + " built   Scan to refresh";
                 }
                 return plan.summary;
-            }).padLeft(10f);
+            }).colspan(2).left().padLeft(10f);
             Core.scene.add(scanTable);
         }));
 

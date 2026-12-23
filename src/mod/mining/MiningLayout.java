@@ -11,6 +11,11 @@ public final class MiningLayout {
     public final List<int[]> links = new ArrayList<>();
     public mindustry.world.blocks.production.Drill drill;
     OreVein vein;
+
+    public String key() {
+        return vein == null ? null : vein.key();
+    }
+
     public String status = "";
 
     public MiningLayout() {

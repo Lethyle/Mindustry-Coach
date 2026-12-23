@@ -1,0 +1,46 @@
+package mod.planning;
+
+import java.util.*;
+import mindustry.Vars;
+import arc.math.geom.Rect;
+import mindustry.world.Build;
+
+/** One-shot append. Never manage a player's queue after submission. */
+public final class NativeQueue {
+    public static String submit(BuildPlan plan) {
+        var unit = Vars.player.unit();
+        if (unit == null || Vars.player.dead() || !unit.canBuild())
+            return "Select a builder first";
+        var progress = new PlanProgress();
+        if (plan == null || !progress.fits(plan))
+            return "Plan changed. Scan again";
+        List<PlanStep> pending = new ArrayList<>();
+        for (int i = 0; i < plan.steps.size(); i++)
+            if (progress.state(i) == PlanStep.State.OPEN)
+                pending.add(plan.steps.get(i));
+        pending.sort(Comparator.comparing(s -> s.role));
+        var batch = new ArrayList<mindustry.entities.units.BuildPlan>();
+        Rect a = new Rect(), b = new Rect();
+        outer: for (PlanStep step : pending) {
+            var next = new mindustry.entities.units.BuildPlan(step.x, step.y, step.rotation, step.block, step.config);
+            next.bounds(a);
+            for (var old : unit.plans()) {
+                if (!old.breaking && old.x == step.x && old.y == step.y && old.block == step.block
+                        && old.rotation == step.rotation && Objects.equals(old.config, step.config))
+                    continue outer;
+                if (old.bounds(b).overlaps(a))
+                    return "Overlaps your queue at " + step.x + ", " + step.y;
+            }
+            if (!step.block.unlockedNowHost() || step.block.isBanned()
+                    || !Build.validPlace(step.block, unit.team, step.x, step.y, step.rotation))
+                return "Cannot place " + step.block.localizedName + " at " + step.x + ", " + step.y;
+            batch.add(next);
+        }
+        if (batch.isEmpty())
+            return "Already built or queued";
+        int before = unit.plans().size;
+        for (var next : batch)
+            unit.addBuild(next);
+        return "Queued " + (unit.plans().size - before) + " of " + batch.size() + " blocks";
+    }
+}

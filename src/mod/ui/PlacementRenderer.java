@@ -26,12 +26,25 @@ final class PlacementRenderer {
 
     private static final String visibilityKey = "mindustry-coach-show-suggestions";
 
+    private mindustry.gen.Unit nativePreview;
+
+    void handOff() {
+        nativePreview = Vars.player.unit();
+    }
+
     boolean visible() {
+        if (nativePreview != null) {
+            if (Vars.player != null && Vars.player.unit() == nativePreview && nativePreview.plans().size > 0)
+                return false;
+            nativePreview = null;
+        }
         return arc.Core.settings.getBool(visibilityKey, true);
     }
 
     void toggle() {
-        arc.Core.settings.put(visibilityKey, !visible());
+        boolean show = !visible();
+        nativePreview = null;
+        arc.Core.settings.put(visibilityKey, show);
     }
 
     final PlanProgress progress = new PlanProgress();
@@ -42,6 +55,7 @@ final class PlacementRenderer {
     private long checkedVersion;
 
     PlacementRenderer() {
+        Events.on(EventType.WorldLoadEvent.class, e -> nativePreview = null);
         Events.run(EventType.Trigger.drawOver, this::render);
     }
 

@@ -30,6 +30,13 @@ public final class PlanStep {
         }
     }
 
+    public enum Role {
+        PRIMARY, PROTECTION, CONNECTION, TRANSPORT
+    }
+
+    public final Role role;
+    public final int rotation;
+    public final Object config;
     public final Output output;
     public final Block block;
     public final int x, y;
@@ -44,6 +51,14 @@ public final class PlanStep {
     }
 
     public PlanStep(Block block, int x, int y, Function<Building, State> configuration, Output output) {
+        this(block, x, y, configuration, output, Role.PRIMARY, 0, null);
+    }
+
+    public PlanStep(Block block, int x, int y, Function<Building, State> configuration, Output output, Role role,
+            int rotation, Object config) {
+        this.role = role;
+        this.rotation = rotation;
+        this.config = config;
         this.output = output;
         this.block = Objects.requireNonNull(block);
         this.x = x;
@@ -56,7 +71,8 @@ public final class PlanStep {
     }
 
     public static PlanStep rotated(Block block, int x, int y, int rotation, Output output) {
-        return new PlanStep(block, x, y, b -> b.rotation == rotation ? State.DONE : State.CONFLICT, output);
+        return new PlanStep(block, x, y, b -> b.rotation == rotation ? State.DONE : State.CONFLICT, output,
+                Role.PRIMARY, rotation, null);
     }
 
     public static Block blockOf(Building b) {

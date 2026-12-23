@@ -69,9 +69,11 @@ public final class ItemRoutes {
             PlanStep.Output output = new PlanStep.Output(p[2], p[3], p[5] == 1, p[4] == 1);
             if (p[5] == 3) {
                 steps.add(new PlanStep(Blocks.itemBridge, p[0], p[1],
-                        b -> ((ItemBridgeBuild) b).link == -1 ? State.DONE : State.CONFLICT, output));
+                        b -> ((ItemBridgeBuild) b).link == -1 ? State.DONE : State.CONFLICT, output,
+                        PlanStep.Role.CONNECTION, 0, null));
             } else if (p[5] == 2) {
-                steps.add(new PlanStep(Blocks.junction, p[0], p[1], b -> State.DONE, output));
+                steps.add(new PlanStep(Blocks.junction, p[0], p[1], b -> State.DONE, output, PlanStep.Role.PROTECTION,
+                        0, null));
             } else if (p[5] == 1) {
                 steps.add(new PlanStep(Blocks.itemBridge, p[0], p[1], b -> {
                     int link = ((ItemBridgeBuild) b).link;
@@ -80,11 +82,14 @@ public final class ItemRoutes {
                     if (link == -1)
                         return State.OPEN;
                     return link == Vars.world.tile(p[2], p[3]).pos() ? State.DONE : State.CONFLICT;
-                }, output));
+                }, output, PlanStep.Role.CONNECTION, 0,
+                        p[4] == 1 ? null : new arc.math.geom.Point2(p[2] - p[0], p[3] - p[1])));
             } else {
                 int dir = p[2] > p[0] ? 0 : p[3] > p[1] ? 1 : p[2] < p[0] ? 2 : 3;
-                steps.add(new PlanStep(Blocks.conveyor, p[0], p[1], b -> b.rotation == dir ? State.DONE
-                        : TransportNetwork.looseEnd(b) ? State.OPEN : State.CONFLICT, output));
+                steps.add(new PlanStep(Blocks.conveyor, p[0], p[1],
+                        b -> b.rotation == dir ? State.DONE
+                                : TransportNetwork.looseEnd(b) ? State.OPEN : State.CONFLICT,
+                        output, PlanStep.Role.TRANSPORT, dir, null));
             }
         }
     }

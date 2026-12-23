@@ -1,6 +1,6 @@
 package mod.mining;
 
-import arc.Core;
+import mod.planning.PlanCatalog;
 import mindustry.world.blocks.production.Drill;
 import mod.planning.layout.LayoutSearch;
 import mod.planning.layout.CollectionRoutes;
@@ -20,18 +20,24 @@ public final class MiningPlanner {
 
     public MiningLayout plan(WorldSnapshot map, boolean live, MiningLayout prior) throws Exception {
         if (!live)
-            return search(map, false, null, null);
+            return search(map, false, null, null, null);
         return plan(() -> map, prior, (Drill) mindustry.content.Blocks.mechanicalDrill);
     }
 
     public MiningLayout plan(Callable<WorldSnapshot> snapshot, MiningLayout prior, Drill drill) throws Exception {
+        return plan(snapshot, prior, drill, null);
+    }
+
+    public MiningLayout plan(Callable<WorldSnapshot> snapshot, MiningLayout prior, Drill drill, PlanCatalog.Query query)
+            throws Exception {
         if (prior == null)
             resolver = new mod.planning.PlanResolver<>(layout -> layout.plan);
         return resolver.resolve(prior != null && (drill == null || prior.drill == drill) ? prior : null,
-                () -> search(snapshot.call(), true, prior, drill));
+                () -> search(snapshot.call(), true, prior, drill, query));
     }
 
-    private MiningLayout search(WorldSnapshot map, boolean live, MiningLayout prior, Drill drill) throws Exception {
+    private MiningLayout search(WorldSnapshot map, boolean live, MiningLayout prior, Drill drill,
+            PlanCatalog.Query query) throws Exception {
         int w = map.width, h = map.height;
         byte[] ore = new byte[w * h], blocked = new byte[w * h];
         boolean[] cores = new boolean[w * h];
@@ -61,6 +67,24 @@ public final class MiningPlanner {
                 return new MiningLayout("No eligible construction ore");
         }
         veins.sort(Comparator.comparingDouble(v -> distance(v, nearest(v, homes, w), w)));
+        boolean explicit = query != null && query.target != null;
+        if (query != null) {
+            veins.sort(Comparator.comparingInt(demand::priority));
+            for (OreVein v : veins) {
+                var item = MiningDemand.item(v.oreType);
+                if (item.hardness > (drill != null ? drill : (Drill) mindustry.content.Blocks.mechanicalDrill).tier)
+                    continue;
+                query.found.add(new PlanCatalog.Entry(v.key(), item.localizedName, (int) v.centroidX, (int) v.centroidY,
+                        demand.priority(v)));
+            }
+            Set<String> eligible = new HashSet<>();
+            for (var entry : query.found)
+                if (query.includes(entry.key))
+                    eligible.add(entry.key);
+            veins.removeIf(v -> !eligible.contains(v.key()));
+            if (veins.isEmpty())
+                return new MiningLayout(explicit ? "Site unavailable" : "No more recommendations");
+        }
         boolean sameVein = false;
         if (prior != null && prior.vein != null && prior.plan != null && !prior.plan.steps.isEmpty()
                 && !PlanRecovery.onGameThread(() -> PlanRecovery.complete(prior.plan))) {
@@ -82,7 +106,7 @@ public final class MiningPlanner {
                 ? PlanRecovery.started(w, veins, v -> v.tiles, Drill.class, drill)
                 : Collections.emptyMap();
         // An existing supply is not an invitation to repair every remote outpost.
-        int lastPhase = !live ? 0 : sameVein ? 2 : 1;
+        int lastPhase = !live ? 0 : (sameVein || explicit) ? 2 : 1;
         for (int phase = 0; phase <= lastPhase; phase++) {
             for (Map.Entry<OreVein, List<Drill>> entry : started.entrySet()) {
                 OreVein vein = entry.getKey();
@@ -95,7 +119,7 @@ public final class MiningPlanner {
                         site.captureRules(demand.network);
                         return null;
                     });
-                    if (site.fixed.isEmpty() || site.fullyServed())
+                    if (site.fixed.isEmpty() || (!explicit && site.fullyServed()))
                         continue;
                     MiningLayout recovered = solve(site, vein, type, w, blocked, true);
                     if (!recovered.drills.isEmpty())
@@ -112,7 +136,7 @@ public final class MiningPlanner {
                     continue;
                 if (started.containsKey(vein) || (!live && vein.oreType > 5))
                     continue;
-                if (++inspected > 8)
+                if (query == null && ++inspected > 8)
                     break;
                 MiningSite site = MiningSite.create(w, h, vein, nearest(vein, homes, w), blocked, cores, ore, type,
                         live ? type.size : 2, live ? type.sizeOffset : 0);
@@ -128,8 +152,8 @@ public final class MiningPlanner {
                     return result;
             }
         }
-        return new MiningLayout(
-                live && veins.stream().allMatch(v -> demand.priority(v) == 2) ? "Core supply routes detected"
+        return new MiningLayout(explicit ? "No feasible layout here"
+                : live && veins.stream().allMatch(v -> demand.priority(v) == 2) ? "Core supply routes detected"
                         : "No suitable mining plan");
     }
 
