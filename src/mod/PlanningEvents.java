@@ -1,0 +1,75 @@
+package mod;
+
+import arc.Core;
+import arc.Events;
+import arc.input.InputProcessor;
+import arc.input.KeyCode;
+import mindustry.game.EventType.*;
+
+/**
+ * Mindustry 160.9 exposes construction events but no selected palette block
+ * event.
+ */
+final class PlanningEvents implements InputProcessor {
+    static final class ScanRequested {
+    }
+
+    static final class RebuildRequested {
+    }
+
+    private boolean inputPending;
+
+    PlanningEvents(java.util.function.Consumer<mindustry.world.Tile> mark, Runnable changed, Runnable rebuild) {
+        Events.on(TilePreChangeEvent.class, e -> mark.accept(e.tile));
+        Events.on(TileChangeEvent.class, e -> mark.accept(e.tile));
+        Events.on(TileFloorChangeEvent.class, e -> mark.accept(e.tile));
+        Events.on(TileOverlayChangeEvent.class, e -> mark.accept(e.tile));
+        Events.on(BlockBuildBeginEvent.class, e -> mark.accept(e.tile));
+        Events.on(BlockBuildEndEvent.class, e -> mark.accept(e.tile));
+        Events.on(BlockDestroyEvent.class, e -> mark.accept(e.tile));
+        Events.on(BuildTeamChangeEvent.class, e -> mark.accept(e.build == null ? null : e.build.tile));
+        Events.on(BuildRotateEvent.class, e -> changed.run());
+        Events.on(ConfigEvent.class, e -> changed.run());
+        Events.on(CoreChangeEvent.class, e -> mark.accept(e.core == null ? null : e.core.tile));
+        Events.on(UnitChangeEvent.class, e -> {
+            if (e.player == mindustry.Vars.player)
+                changed.run();
+        });
+        Events.on(RebuildRequested.class, e -> rebuild.run());
+        Events.on(UnlockEvent.class, e -> changed.run());
+        Events.on(ScanRequested.class, e -> changed.run());
+        Events.on(ClientLoadEvent.class, e -> Core.input.getInputMultiplexer().addProcessor(0, this));
+    }
+
+    // Let Mindustry handle the input first. Never consume a player's input.
+    private boolean selectionInput() {
+        if (!inputPending) {
+            inputPending = true;
+            Core.app.post(() -> {
+                inputPending = false;
+                HeatmapGenerator.observeSelection();
+            });
+        }
+        return false;
+    }
+
+    public boolean touchUp(int x, int y, int pointer, KeyCode button) {
+        return selectionInput();
+    }
+
+    public boolean touchDown(int x, int y, int pointer, KeyCode button) {
+        return selectionInput();
+    }
+
+    public boolean keyUp(KeyCode key) {
+        return selectionInput();
+    }
+
+    public boolean keyDown(KeyCode key) {
+        return selectionInput();
+    }
+
+    public boolean scrolled(float x, float y) {
+        return selectionInput();
+    }
+}

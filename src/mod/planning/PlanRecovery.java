@@ -1,0 +1,79 @@
+package mod.planning;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Predicate;
+import java.util.function.Function;
+import arc.Core;
+import mindustry.Vars;
+import mindustry.world.Block;
+
+/**
+ * Discover existing objectives from friendly footprints. No save metadata or
+ * mod history required.
+ */
+public final class PlanRecovery {
+    private PlanRecovery() {
+    }
+
+    public static <T> T onGameThread(Callable<T> read) throws Exception {
+        FutureTask<T> task = new FutureTask<>(read);
+        Core.app.post(task);
+        try {
+            return task.get(2, TimeUnit.SECONDS);
+        } finally {
+            task.cancel(false);
+        }
+    }
+
+    /** Snapshot only the requested building types, keyed by occupied world tile. */
+    public static Map<Integer, Block> footprints(int width, Predicate<Block> include) throws Exception {
+        return onGameThread(() -> {
+            Map<Integer, Block> result = new HashMap<>();
+            for (mindustry.gen.Building building : Vars.player.team().data().buildings) {
+                Block block = PlanStep.blockOf(building);
+                if (block == null || !include.test(block))
+                    continue;
+                int first = (building.tileY() + block.sizeOffset) * width + building.tileX() + block.sizeOffset;
+                for (int y = 0; y < block.size; y++)
+                    for (int x = 0; x < block.size; x++)
+                        result.put(first + y * width + x, block);
+            }
+            return result;
+        });
+    }
+
+    /**
+     * Join candidate areas to installed blocks in the caller's deterministic
+     * priority order.
+     */
+    public static <A, B extends Block> Map<A, List<B>> started(int width, List<A> areas,
+            Function<A, List<Integer>> tiles, Class<B> family, B selected) throws Exception {
+        Map<Integer, Block> existing = footprints(width,
+                b -> family.isInstance(b) && (selected == null || selected == b));
+        Map<A, List<B>> matches = new LinkedHashMap<>();
+        if (existing.isEmpty())
+            return matches;
+        for (A area : areas)
+            for (int p : tiles.apply(area)) {
+                Block block = existing.get(p);
+                if (block == null)
+                    continue;
+                List<B> types = matches.computeIfAbsent(area, k -> new ArrayList<>());
+                if (!types.contains(block))
+                    types.add(family.cast(block));
+            }
+        return matches;
+    }
+
+    /**
+     * A refresh may advance only when every required step, including configuration,
+     * is done.
+     */
+    public static boolean complete(BuildPlan plan) {
+        if (plan == null || plan.steps.isEmpty())
+            return false;
+        PlanProgress state = new PlanProgress();
+        return state.fits(plan) && state.finished == plan.steps.size();
+    }
+}

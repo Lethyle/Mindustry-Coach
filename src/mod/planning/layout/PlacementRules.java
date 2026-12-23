@@ -1,0 +1,112 @@
+package mod.planning.layout;
+
+import arc.struct.Seq;
+import mindustry.Vars;
+import mindustry.content.Blocks;
+import mindustry.entities.units.BuildPlan;
+import mindustry.game.Team;
+import mindustry.gen.Building;
+import mindustry.type.Item;
+import mindustry.world.Build;
+import mindustry.world.blocks.distribution.Conveyor;
+import mindustry.world.blocks.distribution.Junction;
+
+/**
+ * Game-thread dry runs only. Never submit the preview to the player's queue.
+ */
+final class PlacementRules {
+    private static Seq<BuildPlan> line(int x, int y, int dx, int dy, int count) {
+        Seq<BuildPlan> plans = new Seq<>();
+        int rotation = dx == 1 ? 0 : dy == 1 ? 1 : dx == -1 ? 2 : 3;
+        for (int i = 0; i < count; i++)
+            plans.add(new BuildPlan(x + i * dx, y + i * dy, rotation, Blocks.conveyor));
+        return plans;
+    }
+
+    static void capture(LayoutGrid g, Team team, Item item) {
+        boolean cross = Blocks.junction.unlockedNowHost() && !Blocks.junction.isBanned();
+        int[] dirs = { 1, g.width, -1, -g.width };
+        for (int y = 1; y < g.height - 1; y++)
+            for (int x = 1; x < g.width - 1; x++) {
+                int p = y * g.width + x, wx = g.x(p), wy = g.y(p);
+                Building b = Vars.world.build(wx, wy);
+                if (b != null && b.team == team && b.block instanceof Conveyor && !g.free[p] && g.residual[p] == 0
+                        && cross) {
+                    int dx = b.rotation % 2, dy = 1 - dx;
+                    // Don't cut a corner or a side feed on the original line.
+                    var back = b.back();
+                    if (back == null || !(back.block instanceof Conveyor) || back.front() != b || b.front() == null)
+                        continue;
+                    boolean side = false;
+                    for (int sign : new int[] { -1, 1 })
+                        if (TransportNetwork.emits(Vars.world.build(wx + dx * sign, wy + dy * sign), wx, wy, null))
+                            side = true;
+                    if (side)
+                        continue;
+                    var plans = line(wx - dx, wy - dy, dx, dy, 3);
+                    if (Blocks.conveyor.getReplacement(plans.get(1), plans) == Blocks.junction
+                            && Build.validPlace(Blocks.junction, team, wx, wy, 0)) {
+                        g.axis[p] = dx + dy * g.width;
+                        g.requiredTarget[p] = 0;
+                        g.free[p] = g.junction[p] = true;
+                    }
+                    continue;
+                }
+                if (b != null && b.team == team && b.block instanceof Junction) {
+                    // Only an unused perpendicular channel may be borrowed.
+                    int mask = 0;
+                    for (int d : dirs)
+                        if (TransportNetwork.emits(Vars.world.build(g.x(p + d), g.y(p + d)), wx, wy, null))
+                            mask |= Math.abs(d) == 1 ? 1 : 2;
+                    if (mask == 1 || mask == 2) {
+                        g.axis[p] = mask == 1 ? g.width : 1;
+                        g.free[p] = g.junction[p] = true;
+                    }
+                    continue;
+                }
+                if (b != null || !g.free[p])
+                    continue;
+                for (int d : dirs) {
+                    var from = Vars.world.build(g.x(p + d), g.y(p + d));
+                    if (from == null || from.team != team || !TransportNetwork.emits(from, wx, wy, item))
+                        continue;
+                    g.bridgeFree[p] = false;
+                    int axis = Math.abs(d) == 1 ? g.width : 1;
+                    if (!cross || g.axis[p] != 0 && g.axis[p] != axis
+                            || !Build.validPlace(Blocks.junction, team, wx, wy, 0)) {
+                        g.free[p] = false;
+                        break;
+                    }
+                    g.axis[p] = axis;
+                    g.junction[p] = true;
+                }
+            }
+        if (g.bridgeRange > 1)
+            captureSpans(g);
+        g.localBridges = true;
+    }
+
+    private static void captureSpans(LayoutGrid g) {
+        for (int p = 0; p < g.size; p++)
+            if (g.free[p] && g.bridgeFree[p] && g.axis[p] == 0)
+                for (int d : new int[] { 1, g.width }) {
+                    int end = p + d;
+                    if (g.free[end])
+                        continue;
+                    while (end < g.size && end - p <= d * g.bridgeRange && !g.free[end] && end % g.width != 0
+                            && end % g.width != g.width - 1 && !g.destination[end])
+                        end += d;
+                    if (end >= g.size || end - p > d * g.bridgeRange || !g.free[end] || !g.bridgeFree[end]
+                            || g.axis[end] != 0)
+                        continue;
+                    var plans = line(g.x(p), g.y(p), d == 1 ? 1 : 0, d == 1 ? 0 : 1, 1 + (end - p) / d);
+                    Blocks.conveyor.handlePlacementLine(plans);
+                    if (plans.size == 2 && plans.first().block == Blocks.itemBridge
+                            && plans.peek().block == Blocks.itemBridge) {
+                        g.hasSpans = true;
+                        g.spans[p * 4 + (d == 1 ? 0 : 1)] = end;
+                        g.spans[end * 4 + (d == 1 ? 2 : 3)] = p;
+                    }
+                }
+    }
+}

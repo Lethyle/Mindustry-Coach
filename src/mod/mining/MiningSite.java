@@ -1,0 +1,113 @@
+package mod.mining;
+
+import mindustry.Vars;
+import mindustry.game.Team;
+import mindustry.world.*;
+import mindustry.world.blocks.production.Drill;
+
+/**
+ * Small, bounded planning window. Only captureRules touches live game objects.
+ */
+final class MiningSite extends mod.planning.layout.LayoutGrid {
+    final boolean[] ore;
+    private final Drill drill;
+    private final int oreId;
+    public String resource;
+    mod.planning.layout.RouteContext context;
+
+    public boolean fullyServed() {
+        return fixed.stream().allMatch(p -> connected[p]);
+    }
+
+    final java.util.List<Integer> obstacles = new java.util.ArrayList<>();
+
+    static MiningSite create(int w, int h, OreVein vein, int home, byte[] blocked, boolean[] cores, byte[] resources,
+            Drill drill, int side, int offset) {
+        int x = home % w, y = home / w;
+        int minX = x, maxX = x, minY = y, maxY = y;
+        for (int p : vein.tiles) {
+            minX = Math.min(minX, p % w);
+            maxX = Math.max(maxX, p % w);
+            minY = Math.min(minY, p / w);
+            maxY = Math.max(maxY, p / w);
+        }
+        // One sentinel ring keeps every neighbor access inside the arrays.
+        int pad = Math.max(5, side);
+        int left = Math.max(0, minX - pad) - 1, bottom = Math.max(0, minY - pad) - 1;
+        return new MiningSite(left, bottom, Math.min(w, maxX + pad + 1) - left + 1,
+                Math.min(h, maxY + pad + 1) - bottom + 1, w, vein, blocked, cores, resources, drill, side, offset);
+    }
+
+    private MiningSite(int left, int bottom, int width, int height, int w, OreVein vein, byte[] blocked,
+            boolean[] cores, byte[] resources, Drill drill, int side, int offset) {
+        super(left, bottom, width, height, side, offset);
+        this.drill = drill;
+        oreId = vein.oreType;
+        ore = target;
+        for (int p : vein.tiles)
+            ore[(p / w - bottom) * width + p % w - left] = true;
+        for (int j = 1; j < height - 1; j++)
+            for (int i = 1; i < width - 1; i++) {
+                int p = j * width + i, world = (j + bottom) * w + i + left;
+                destination[p] = cores[world];
+                protectedTiles[p] = resources[world] != 0;
+                free[p] = blocked[world] == 0;
+            }
+        // Score once. The packing loop only reads the cached score.
+        for (int y = 1; y + side < height; y++)
+            for (int x = 1; x + side < width; x++) {
+                int p = y * width + x;
+                for (int cell : cells)
+                    if (ore[p + cell])
+                        score[p]++;
+                if (score[p] > 0 && clear(p))
+                    candidates.add(p);
+            }
+    }
+
+    void captureRules(mod.planning.layout.TransportNetwork network) {
+        long version = mod.HeatmapGenerator.changeVersion();
+        cancelled = () -> version != mod.HeatmapGenerator.changeVersion();
+        Team team = Vars.player.team();
+        context = new mod.planning.layout.RouteContext(this, team, Vars.world.width());
+        if (!drill.unlockedNowHost()) {
+            candidates.clear();
+            return;
+        }
+        candidates.removeIf(p -> !Build.validPlace(drill, team, anchorX(p), anchorY(p), 0) || !canMine(p, drill));
+        for (int p = 0; p < size; p++) {
+            if (!free[p] && p % width != 0 && p % width != width - 1 && p >= width && p < size - width
+                    && Vars.world.build(x(p), y(p)) != null)
+                obstacles.add(y(p) * Vars.world.width() + x(p));
+            if (ore[p]) {
+                mindustry.gen.Building b = Vars.world.build(x(p), y(p));
+                if (b != null && b.team == team && mod.planning.PlanStep.blockOf(b) == drill) {
+                    retain(b.tileX(), b.tileY());
+                }
+            }
+        }
+        var item = MiningDemand.item(oreId);
+        resource = item.localizedName;
+        for (int p : fixed)
+            connected[p] = network.served(Vars.world.build(anchorX(p), anchorY(p)));
+        unitRate = 60f / drill.getDrillTime(item);
+        mod.planning.layout.ItemRoutes.capture(this, team, network, item);
+    }
+
+    private boolean canMine(int p, Drill drill) {
+        boolean found = false;
+        for (int cell : cells) {
+            int t = p + cell;
+            Tile tile = Vars.world.tile(x(t), y(t));
+            if (tile == null || tile.build != null)
+                return false;
+            if (drill.canMine(tile)) {
+                if (ore[t])
+                    found = true;
+                else if (tile.drop() != mindustry.content.Items.sand)
+                    return false;
+            }
+        }
+        return found;
+    }
+}
