@@ -11,10 +11,14 @@ final class OreVein {
         return tiles.size() > mod.planning.layout.LayoutSearch.ordinaryLimit;
     }
 
+    boolean sand() {
+        String[] names = mod.world.BlockRegistry.canonicalOreList;
+        return oreType > 0 && oreType <= names.length && "sand".equals(names[oreType - 1]);
+    }
+
     // Only the routing mask changes. Drill targeting uses the original deposit.
     boolean protectsRoutingSpace() {
-        String[] names = mod.world.BlockRegistry.canonicalOreList;
-        return !extensive() || oreType <= 0 || oreType > names.length || !"sand".equals(names[oreType - 1]);
+        return !extensive() || !sand();
     }
 
     String key() {

@@ -58,7 +58,8 @@ public final class PlanningQueue {
         FutureTask<WorldSnapshot> copy = new FutureTask<>(() -> {
             if (token != session)
                 throw new CancellationException();
-            return new WorldSnapshot(map.width, map.height, map.channels, map.bytes.clone(), map.offset);
+            return new WorldSnapshot(map.width, map.height, map.channels, map.bytes.clone(), map.offset,
+                    map.floorDrops == null ? null : map.floorDrops.clone());
         });
         Core.app.post(copy);
         try {

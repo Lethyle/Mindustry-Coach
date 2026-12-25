@@ -25,6 +25,23 @@ SandTester baseline on Mindustry 160.9, 25 December 2026. All 19 default selecti
 
 Expose producers, the local collection network, and delivery routes as separately editable parts of one graph. Output ports carry resource, position, direction, estimated supply, capacity and upstream dependencies. A port does not require placing an extra block. Keep alternative collection layouts so delivery distance can influence port placement. Use one mechanics evaluator across all three parts. Verify that changing a destination preserves fixed producers and that a collection-only build exposes usable outputs.
 
+The first implementation exposes an immutable ProductionGraph from each mining option on demand. RouteQuality supplies producer contacts, capped flow and dependencies. A delivery replacement reuses fixed collection geometry. BuildPlan can retain producers and collection steps with their original bridge configuration. Interactive editing and support for changing individual exits are still pending.
+
+SandTester copper 7441 beside sand 6935, three runs per policy on 160.9. All returned seven drills, 20/21 coverage, zero junctions, no estimated overload and 1.846 copper/s. Median elapsed times include graph and partial plan construction. Startup and concurrent workload affect timings.
+
+| Speculative neighbor policy | Median ms | Collection links | Delivery links | Bridge blocks | Open 2×2 sand squares |
+|---|---:|---:|---:|---:|---:|
+| Full independent plan | 5947 | 30 | 17 | 2 | 27 |
+| Ignore sand | 184 | 14 | 17 | 3 | 19 |
+| Resource only | 191 | 30 | 14 | 2 | 27 |
+| Local collection to open perimeter | 335 | 30 | 17 | 2 | 27 |
+
+Squares can overlap. They measure remaining placement opportunities, not simultaneous throughput. Keep full planning as the control until the floor policy is chosen. Resource protection is promising here. Test whether a separate, scarce floor patch or a player-selected operation warrants stronger protection. The experiment selects neighbors by resource ID and makes no inference about hidden floor types.
+
+Ground Zero A/C follow-up. Full coordination remains the default for ordinary deposits. On explicit ore selection only, skip speculative sand patches touching the selected overlay on the same mineable sand floor. Preserve separate sand and real infrastructure. Live snapshots carry floor drops separately from the tensor. Legacy snapshots without floor data retain full protection.
+
+On the isolated Ground Zero fork, 24 independent requests reproduced the same geometry per configuration. With bridges, the resource-only lead approach conflicted with copper on three tiles. Building lead first then planning copper required two junctions. Full coordination and the revised default preserved both routes in either order. The revised SandTester selection matched the ignore-sand control at 31 links and 20/21 coverage in 226 and 275 ms, versus 47 links in 4534 and 4678 ms with full protection.
+
 ### Phase C - Flow visualization
 
 Show estimated per-stream rates on proposed belts, with horizontal or rotated labels on long runs and external labels on short segments where space permits. Prioritize merges, branches, exits and warnings as the camera zooms out. Cache flow results between edits. Keep existing infrastructure clear outside debug mode. Distinguish extraction potential, supplied flow and estimated delivery.

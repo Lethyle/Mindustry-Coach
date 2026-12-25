@@ -12,6 +12,20 @@ import mod.world.WorldSnapshot;
 import static mod.world.TileChannels.*;
 
 public final class MiningPlanner {
+    enum Protection {
+        FULL, IGNORE, RESOURCE, LOCAL
+    }
+
+    private final java.util.function.IntFunction<Protection> protection;
+
+    public MiningPlanner() {
+        this(null);
+    }
+
+    MiningPlanner(java.util.function.IntFunction<Protection> protection) {
+        this.protection = protection;
+    }
+
     private mod.planning.PlanResolver<MiningLayout> resolver = new mod.planning.PlanResolver<>(layout -> layout.plan);
 
     public MiningLayout plan(WorldSnapshot map, boolean live) throws Exception {
@@ -72,7 +86,8 @@ public final class MiningPlanner {
         // only routing reads it. Overlay ore never belongs to the sand deposit.
         for (OreVein vein : veins)
             if (!vein.protectsRoutingSpace())
-                for (int tile : vein.tiles) ore[tile] = 0;
+                for (int tile : vein.tiles)
+                    ore[tile] = 0;
         // Keep even currently locked deposits available to the route index.
         List<OreVein> deposits = new ArrayList<>(veins);
         deposits.removeIf(OreVein::extensive);
@@ -97,7 +112,7 @@ public final class MiningPlanner {
                 var item = MiningDemand.item(v.oreType);
                 query.found.add(new PlanCatalog.Entry(v.key(), item.localizedName, (int) v.centroidX, (int) v.centroidY,
                         demand.priority(v), v.tiles));
-                query.found.get(query.found.size()-1).ore = v.oreType;
+                query.found.get(query.found.size() - 1).ore = v.oreType;
             }
             Set<String> eligible = new HashSet<>();
             for (var entry : query.found)
@@ -110,30 +125,49 @@ public final class MiningPlanner {
         if (explicit)
             drill = demand.choose(veins.get(0).oreType, drill);
         if (query != null && !PlanRecovery.onGameThread(() -> MiningDemand.available(query.belt)
-                && (query.delivery == null || query.delivery.valid(MiningDemand.item(veins.get(0).oreType), query.belt))))
+                && (query.delivery == null
+                        || query.delivery.valid(MiningDemand.item(veins.get(0).oreType), query.belt))))
             return new MiningLayout("Destination or conveyor unavailable");
-        nearby.removeIf(OreVein::extensive);
+        // Speculative production only. Existing buildings and network capacity
+        // always come from the unmodified snapshot.
+        Set<OreVein> underlying = explicit && protection == null
+                ? OreVeinDetector.underlyingSand(veins.get(0), deposits, w, h, map.floorDrops)
+                : Collections.emptySet();
+        java.util.function.Function<OreVein, Protection> policy = protection != null
+                ? v -> protection.apply(v.oreType)
+                : v -> underlying.contains(v) ? Protection.IGNORE : Protection.FULL;
+        nearby.removeIf(v -> v.extensive() || policy.apply(v) != Protection.FULL);
+        for (var v : deposits)
+            if (policy.apply(v) == Protection.IGNORE)
+                for (int tile : v.tiles)
+                    ore[tile] = 0;
+        deposits.removeIf(v -> policy.apply(v) == Protection.IGNORE);
         RouteNeighbors routes = live && coreAvailable
                 ? new RouteNeighbors(map, deposits, cores == worldCores ? destinations
                         : new DestinationField(w, worldCores, worldBlocked), worldBlocked, worldCores, ore, demand,
-                        query == null ? null : query.forNeighbor()) : null;
+                        query == null ? null : query.forNeighbor(), policy)
+                : null;
         if (explicit && veins.get(0).extensive()) {
             query.modular = true;
-            MiningLayout module = MiningModules.plan(map, veins.get(0), query, query.queued == null ? drill : query.queued.drill,
+            MiningLayout module = MiningModules.plan(map, veins.get(0), query,
+                    query.queued == null ? drill : query.queued.drill,
                     destinations, blocked, cores, ore, demand, routes);
             // Preserve explicit lane counts and previously queued paired rows.
             if (module.plan != null || query.lanes > 1 || query.queued != null && query.queued.lanes > 0
-                    || veins.get(0).tiles.size() > 2 * LayoutSearch.ordinaryLimit) return module;
+                    || veins.get(0).tiles.size() > 2 * LayoutSearch.ordinaryLimit)
+                return module;
             query.modular = false;
         }
-        if (!explicit) veins.removeIf(OreVein::extensive);
+        if (!explicit)
+            veins.removeIf(OreVein::extensive);
         if (query != null && query.queued != null) {
             var chosen = query.queued;
             var vein = veins.get(0);
             var type = chosen.drill;
             if (demand.choose(vein.oreType, type) != type)
                 return new MiningLayout("Selected drill unavailable");
-            var site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size, type.sizeOffset);
+            var site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
+                    type.sizeOffset);
             boolean valid = PlanRecovery.onGameThread(() -> {
                 site.configure(query, demand.network);
                 for (var step : chosen.plan.drillsOnly().steps)
@@ -149,10 +183,13 @@ public final class MiningPlanner {
             if (!query.bridges)
                 MiningVariants.noBridges(site);
             site.requireBridge = query.bridges;
-            MiningLayout seed = query.delivery == null && chosen.input != null && chosen.input.belt == query.belt && query.bridges == chosen.bridges
+            MiningLayout seed = query.delivery == null && chosen.input != null && chosen.input.belt == query.belt
+                    && query.bridges == chosen.bridges
                     && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(chosen.plan))
-                    ? chosen.transportPreview() : null;
-            if (routes != null) site.discover = routes.forSite(vein, type);
+                            ? chosen.transportPreview()
+                            : null;
+            if (routes != null)
+                site.discover = routes.forSite(vein, type);
             MiningLayout transport = MiningVariants.routes(chosen, seed, site,
                     grid -> describe(site, grid, vein, type, map, blocked, true));
             site.discover = null;
@@ -194,7 +231,8 @@ public final class MiningPlanner {
                     });
                     if (site.fixed.isEmpty() || (!explicit && site.fullyServed()))
                         continue;
-                    if (routes != null) site.discover = routes.forSite(vein, type);
+                    if (routes != null)
+                        site.discover = routes.forSite(vein, type);
                     MiningLayout recovered = solve(site, vein, type, map, blocked, true, query);
                     if (explicit || !recovered.drills.isEmpty())
                         return recovered;
@@ -223,7 +261,8 @@ public final class MiningPlanner {
                         site.configure(query, demand.network);
                         return null;
                     });
-                if (live && (query == null || query.delivery == null) && site.fixed.isEmpty() && !site.candidates.isEmpty()) {
+                if (live && (query == null || query.delivery == null) && site.fixed.isEmpty()
+                        && !site.candidates.isEmpty()) {
 
                     OreVein paired = partner(vein, nearby, destinations, approach, type);
                     List<OreVein> neighbors = new ArrayList<>();
@@ -250,7 +289,8 @@ public final class MiningPlanner {
                         }
                     }
                 }
-                if (routes != null) site.discover = routes.forSite(vein, type);
+                if (routes != null)
+                    site.discover = routes.forSite(vein, type);
                 MiningLayout result = solve(site, vein, type, map, blocked, live, query);
                 if (sameVein || explicit || !result.drills.isEmpty())
                     return result;
@@ -269,7 +309,8 @@ public final class MiningPlanner {
         MiningLayout primary = describe(site, site, vein, type, snapshot, blocked, live);
         if (primary.drills.isEmpty()) {
             primary.plan = null;
-            if (primary.status.isEmpty()) primary.status = "No feasible route";
+            if (primary.status.isEmpty())
+                primary.status = "No feasible route";
         }
         if (live && query != null && query.explore && !primary.drills.isEmpty())
             MiningVariants.collect(primary, site, grid -> describe(site, grid, vein, type, snapshot, blocked, true));

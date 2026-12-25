@@ -14,7 +14,7 @@ import static mod.world.BlockRegistry.*;
 public final class WorldScanner {
     private final BlockRegistry registry = new BlockRegistry();
     private final BitSet dirty = new BitSet();
-    private byte[] buffer, ownership;
+    private byte[] buffer, ownership, floorDrops;
     private final Map<Integer, String> coreNames = new HashMap<>();
     private int width, height, touched;
     private Team team;
@@ -75,6 +75,7 @@ public final class WorldScanner {
             if (buffer == null || buffer.length != w * h * COUNT) {
                 buffer = new byte[w * h * COUNT];
                 ownership = new byte[w * h];
+                floorDrops = new byte[w * h];
             }
             for (int y = 0; y < h; y++) {
                 int base = (h - 1 - y) * w * COUNT;
@@ -92,11 +93,13 @@ public final class WorldScanner {
         }
         dirty.clear();
         rebuild = false;
-        return new WorldSnapshot(w, h, COUNT, buffer, 0);
+        return new WorldSnapshot(w, h, COUNT, buffer, 0, floorDrops);
     }
 
     private void write(int x, int y, int p, int base) {
         Tile tile = Vars.world.tile(x, y);
+        floorDrops[p] = tile == null || tile.floor() == null ? 0
+                : registry.drops.getOrDefault(tile.floor().itemDrop, 0).byteValue();
         if (tile == null) {
             Arrays.fill(buffer, base, base + COUNT, (byte) 0);
             ownership[p] = 0;

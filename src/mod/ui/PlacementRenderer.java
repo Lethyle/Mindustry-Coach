@@ -23,8 +23,8 @@ final class PlacementRenderer {
     private static final Color spanColor = Color.valueOf("c667cb");
     private static final Color outlet = Color.valueOf("39bd79");
 
-    private static final String visibilityKey = "mindustry-coach-show-suggestions";
-
+    private boolean showSuggestions = true;
+    private boolean planRequested;
     private mindustry.gen.Unit nativePreview;
 
     void handOff() {
@@ -37,13 +37,22 @@ final class PlacementRenderer {
                 return false;
             nativePreview = null;
         }
-        return arc.Core.settings.getBool(visibilityKey, true);
+        return showSuggestions;
     }
 
     void toggle() {
-        boolean show = !visible();
+        showSuggestions = !visible();
         nativePreview = null;
-        arc.Core.settings.put(visibilityKey, show);
+    }
+
+    boolean planRequested() {
+        return planRequested;
+    }
+
+    void requestPreview() {
+        planRequested = true;
+        if (!visible())
+            toggle();
     }
 
     final PlanProgress progress = new PlanProgress();
@@ -57,6 +66,8 @@ final class PlacementRenderer {
 
     PlacementRenderer() {
         Events.on(EventType.WorldLoadEvent.class, e -> {
+            showSuggestions = true;
+            planRequested = false;
             nativePreview = null;
             debug.reset();
         });
@@ -87,7 +98,7 @@ final class PlacementRenderer {
         }
         boolean diagnostic = debug.active();
         BuildPlan plan = diagnostic ? debug.preview : HeatmapGenerator.activePlan();
-        if (!visible() || Vars.state.isMenu() || plan == null || plan.steps.isEmpty())
+        if (!planRequested || !visible() || Vars.state.isMenu() || plan == null || plan.steps.isEmpty())
             return;
         long version = HeatmapGenerator.changeVersion();
         if (shown != plan || checkedVersion != version) {

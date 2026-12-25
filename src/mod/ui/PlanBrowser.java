@@ -16,13 +16,12 @@ final class PlanBrowser {
     }
 
     void showOverlay() {
-        if (!renderer.visible())
-            renderer.toggle();
+        renderer.requestPreview();
     }
 
     boolean queue(boolean drills) {
         var plan = HeatmapGenerator.activePlan();
-        if (plan == null || !renderer.visible())
+        if (!renderer.planRequested() || plan == null || !renderer.visible())
             return false;
         String result = NativeQueue.submit(drills ? plan.drillsOnly() : plan);
         if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked "))

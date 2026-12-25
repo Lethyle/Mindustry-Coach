@@ -43,6 +43,15 @@ public class ModuleTest {
             LayoutResult result = MiningModules.rows(g,legal,10+10*g.width,0,7,lanes);
             if (result.placements.size()!=14*lanes || !MiningModules.route(g,result,0,14,lanes))
                 throw new AssertionError("Missing rows");
+            g.beltRate = 5;
+            g.unitRate = .1f;
+            ProductionGraph graph = ProductionGraph.analyze(g, result, 4);
+            if (graph.outputs.size() != lanes || graph.collection.size() != lanes * 14
+                    || graph.delivery.size() + graph.collection.size() != result.links.size())
+                throw new AssertionError("Wrong collection boundary");
+            for (var output : graph.outputs)
+                if (output.upstream.size() != 14 || output.exit.flow != 5)
+                    throw new AssertionError("Incorrect port dependencies or saturation");
             Set<Integer> cells = new HashSet<>();
             int exits = 0;
             for (int[] link : result.links) {

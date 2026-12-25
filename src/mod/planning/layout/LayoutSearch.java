@@ -19,6 +19,33 @@ public final class LayoutSearch {
         Collections.sort(site.fixed);
     }
 
+    /** Use a private, disposable grid. Leave room for one collecting belt
+     * outside every candidate footprint, then discharge to open ground.
+     * Virtual outlets are planning boundaries and never construction steps. */
+    public LayoutResult collect(int total) {
+        if (site.candidates.isEmpty()) return new LayoutResult();
+        int left = site.width, bottom = site.height, right = 0, top = 0;
+        for (int p : site.candidates) {
+            int x = p % site.width, y = p / site.width;
+            left = Math.min(left, x - 2);
+            bottom = Math.min(bottom, y - 2);
+            right = Math.max(right, x + site.side + 1);
+            top = Math.max(top, y + site.side + 1);
+        }
+        for (int p = 0; p < site.size; p++) {
+            int x = p % site.width, y = p / site.width;
+            if (x < left || x > right || y < bottom || y > top) {
+                site.free[p] = site.bridgeFree[p] = site.destination[p] = false;
+            } else if (x == left || x == right || y == bottom || y == top) {
+                if (site.free[p] && !site.installedPath[p]) {
+                    site.destination[p] = true;
+                    site.free[p] = site.bridgeFree[p] = false;
+                }
+            }
+        }
+        return solve(total);
+    }
+
     /** Weighted grids without target masks (including offline replay). */
     private LayoutResult weighted() {
         var result = new LayoutResult();

@@ -43,6 +43,18 @@ public final class MiningLayout {
         bridges = bridgeCount > 0;
     }
 
+    /** Analyze only published options requested by the editor. Pinned exits
+     * append a physical belt on the virtual destination after validation. */
+    public mod.planning.layout.ProductionGraph network() {
+        var route = new mod.planning.layout.LayoutResult();
+        route.placements.addAll(drills);
+        for (var link : links) {
+            int p = (link[1] - input.bottom) * input.width + link[0] - input.left;
+            if (!input.destination[p]) route.links.add(link);
+        }
+        return mod.planning.layout.ProductionGraph.analyze(input, route, vein.oreType);
+    }
+
     public int lanes;
     public boolean transport;
 

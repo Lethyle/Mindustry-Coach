@@ -103,6 +103,10 @@ final class RouteQuality {
     }
 
     boolean assess(LayoutResult r) {
+        return assess(r, null);
+    }
+
+    boolean assess(LayoutResult r, ProductionGraph.Builder graph) {
         failure = null;
         Arrays.fill(next, 0);
         Arrays.fill(kind, 0);
@@ -133,7 +137,7 @@ final class RouteQuality {
             } else if (kind[p] == 3 && blockedDischarge(r, p, q)) {
                 return reject("Discharge toward incoming bridge");
             } else if (kind[q] == 3 || kind[q] == 1 && direction(next[q] - q) == p - q) {
-                if (kind[p] != 0 || g.installedPath[p] || !repair(r, a, p))
+                if (graph != null || kind[p] != 0 || g.installedPath[p] || !repair(r, a, p))
                     return reject("Invalid bridge input");
             }
         }
@@ -167,6 +171,7 @@ final class RouteQuality {
         Map<Integer, Float> reused = new HashMap<>();
         for (int[] a : r.placements) {
             int p = pos(a[0] + g.offset, a[1] + g.offset);
+            if (graph != null) graph.producer(p);
             if (g.connected[p])
                 continue;
             int count = 0;
@@ -179,9 +184,15 @@ final class RouteQuality {
                 return reject("Producer has no outlet at " + a[0] + "," + a[1]);
             for (int i = 0; i < g.rim.length; i++) {
                 int q = p + g.rim[i];
-                if (!contact(q, g.outward[i]))
-                    continue;
                 float portion = g.unitRate * g.score[p] / count;
+                if (!contact(q, g.outward[i])) {
+                    if (graph != null && g.destination[q]) graph.direct(p, q, portion);
+                    continue;
+                }
+                if (graph != null) {
+                    if (next[q] == 0) graph.direct(p, q, portion);
+                    else graph.contact(p, q);
+                }
                 if (next[q] == 0) {
                     if (reused.merge(g.suffix[q], portion, Float::sum) > g.residual[q] + .00001f)
                         return reject("Existing route overloaded");
@@ -205,6 +216,7 @@ final class RouteQuality {
             if (g.residual[p] > 0 && rate[p] > cap + .00001f)
                 return reject("Existing conveyor overloaded "+kind[p]+" at "+g.x(p)+","+g.y(p));
             float flow = Math.min(rate[p], cap);
+            if (graph != null) graph.link(p, q, kind[p], flow, cap, next[q] != 0);
             overload += rate[p] - flow;
             // Side entry requires more free space than rear entry. Treat
             // contention as a ranking signal, never reserve belt capacity.

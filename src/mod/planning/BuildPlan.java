@@ -28,6 +28,18 @@ public final class BuildPlan {
         });
     }
 
+    /** Keep native ordering, bridge configuration and snapshot validation. */
+    public BuildPlan collectionOnly(mod.planning.layout.ProductionGraph graph) {
+        Set<Long> local = new HashSet<>();
+        for (var link : graph.collection)
+            local.add(((long) link.x << 32) | (link.y & 0xffffffffL));
+        List<PlanStep> selected = new ArrayList<>();
+        for (var step : steps)
+            if (step.role == PlanStep.Role.PRIMARY || local.contains(((long) step.x << 32) | (step.y & 0xffffffffL)))
+                selected.add(step);
+        return new BuildPlan(selected, validContext);
+    }
+
     public BuildPlan drillsOnly() {
         List<PlanStep> drills = new ArrayList<>();
         for (var s : steps)

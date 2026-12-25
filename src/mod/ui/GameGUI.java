@@ -24,23 +24,25 @@ public class GameGUI implements InputProcessor {
     // Copy native styles once, leaving foreground and hover feedback untouched.
     private static arc.scene.style.Drawable soften(arc.scene.style.Drawable background) {
         var tint = new arc.graphics.Color(1f, 1f, 1f, .8f);
-        if (background instanceof arc.scene.style.NinePatchDrawable patch) return patch.tint(tint);
-        if (background instanceof TextureRegionDrawable image) return image.tint(tint);
+        if (background instanceof arc.scene.style.NinePatchDrawable patch)
+            return patch.tint(tint);
+        if (background instanceof TextureRegionDrawable image)
+            return image.tint(tint);
         return background;
     }
 
     private static class Buttons {
-        static final arc.scene.ui.ImageButton.ImageButtonStyle icon =
-                new arc.scene.ui.ImageButton.ImageButtonStyle(Styles.defaulti);
-        static final arc.scene.ui.TextButton.TextButtonStyle text =
-                new arc.scene.ui.TextButton.TextButtonStyle(Styles.defaultt);
+        static final arc.scene.ui.ImageButton.ImageButtonStyle icon = new arc.scene.ui.ImageButton.ImageButtonStyle(
+                Styles.defaulti);
+        static final arc.scene.ui.TextButton.TextButtonStyle text = new arc.scene.ui.TextButton.TextButtonStyle(
+                Styles.defaultt);
         static final arc.scene.ui.ImageButton.ImageButtonStyle toggle;
         static {
             icon.up = soften(icon.up);
             text.up = soften(text.up);
             toggle = new arc.scene.ui.ImageButton.ImageButtonStyle(icon);
             toggle.checked = soften(mindustry.gen.Tex.buttonDown);
-            toggle.imageCheckedColor = Pal.accent;
+            toggle.imageCheckedColor = null;
         }
     }
 
@@ -53,12 +55,15 @@ public class GameGUI implements InputProcessor {
     private String anchor;
     private float worldX, worldY, slide, headerY = .7f;
     private boolean moved;
+    private boolean draggingToolbar;
+    private float dragCenterX, dragCenterY;
     private boolean palette, belts, aiming;
     private int rotation;
     private arc.Graphics.Cursor activeCursor;
 
     private mindustry.world.blocks.distribution.Conveyor belt() {
-        return catalog.belt == null ? (mindustry.world.blocks.distribution.Conveyor)mindustry.content.Blocks.conveyor : catalog.belt;
+        return catalog.belt == null ? (mindustry.world.blocks.distribution.Conveyor) mindustry.content.Blocks.conveyor
+                : catalog.belt;
     }
 
     private void aim(boolean on) {
@@ -71,38 +76,43 @@ public class GameGUI implements InputProcessor {
 
     private void preview(int x, int y) {
         renderer.hover = null;
-        var pt = Core.input.mouseWorld(x,y);
-        var tile = Vars.world.tileWorld(pt.x,pt.y);
-        if (tile == null) return;
+        var pt = Core.input.mouseWorld(x, y);
+        var tile = Vars.world.tileWorld(pt.x, pt.y);
+        if (tile == null)
+            return;
         var b = tile.build;
         int u = tile.x, v = tile.y, dir = rotation;
         if (b != null) {
-            float dx = (pt.x-b.x)/Vars.tilesize, dy = (pt.y-b.y)/Vars.tilesize;
-            float radius = Math.max(Math.abs(dx),Math.abs(dy));
-            if (radius < Math.min(.5f,b.block.size*.2f)) dir = -1;
+            float dx = (pt.x - b.x) / Vars.tilesize, dy = (pt.y - b.y) / Vars.tilesize;
+            float radius = Math.max(Math.abs(dx), Math.abs(dy));
+            if (radius < Math.min(.5f, b.block.size * .2f))
+                dir = -1;
             else if (Math.abs(dx) >= Math.abs(dy)) {
                 dir = dx > 0 ? 2 : 0;
-                u = b.tileX()+b.block.sizeOffset+(dx > 0 ? b.block.size : -1);
+                u = b.tileX() + b.block.sizeOffset + (dx > 0 ? b.block.size : -1);
             } else {
                 dir = dy > 0 ? 3 : 1;
-                v = b.tileY()+b.block.sizeOffset+(dy > 0 ? b.block.size : -1);
+                v = b.tileY() + b.block.sizeOffset + (dy > 0 ? b.block.size : -1);
             }
         }
-        renderer.hover = new mod.planning.Delivery(b,u,v,dir);
+        renderer.hover = new mod.planning.Delivery(b, u, v, dir);
         renderer.legal = false;
-        for (var entry : catalog.entries()) if (entry.key.equals(anchor)) {
-            renderer.legal = renderer.hover.valid(mod.mining.MiningDemand.item(entry.ore),belt());
-            break;
-        }
+        for (var entry : catalog.entries())
+            if (entry.key.equals(anchor)) {
+                renderer.legal = renderer.hover.valid(mod.mining.MiningDemand.item(entry.ore), belt());
+                break;
+            }
     }
 
     @Override
     public boolean scrolled(float x, float y) {
         if (!aiming || y == 0 || !Core.input.ctrl() || !available() || Core.scene.hasMouse()
-                || renderer.hover == null || renderer.hover.building != null) return false;
-        rotation = Math.floorMod(rotation - (int)Math.signum(y), 4);
+                || renderer.hover == null || renderer.hover.building != null)
+            return false;
+        rotation = Math.floorMod(rotation - (int) Math.signum(y), 4);
         return true;
     }
+
     private long version;
     private boolean expanded, picking, held, clicked;
     private Object last;
@@ -143,7 +153,7 @@ public class GameGUI implements InputProcessor {
         toolbar.touchable = Touchable.enabled;
         draggable(toolbar);
         root.addChild(toolbar);
-        drillMenu = new Table(Styles.black3);
+        drillMenu = new Table();
         drillMenu.visible = false;
         root.addChild(tab);
         root.addChild(panel);
@@ -191,11 +201,21 @@ public class GameGUI implements InputProcessor {
                 if (control == tab) {
                     headerY = Mathf.clamp((originY + dy) / sh);
                 } else {
-                    var point = Core.camera.unproject(originX + dx, originY + dy);
-                    worldX = point.x;
-                    worldY = point.y;
-                    moved = true;
+                    draggingToolbar = true;
+                    dragCenterX = originX + dx;
+                    dragCenterY = originY + dy;
                 }
+            }
+
+            @Override
+            public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                if (control != toolbar || !draggingToolbar || pointer != 0 || button != KeyCode.mouseLeft)
+                    return;
+                draggingToolbar = false;
+                var point = Core.camera.unproject(dragCenterX, dragCenterY);
+                worldX = point.x;
+                worldY = point.y;
+                moved = true;
             }
         });
     }
@@ -203,6 +223,7 @@ public class GameGUI implements InputProcessor {
     private void remove() {
         if (root == null)
             return;
+        draggingToolbar = false;
         setMiningCursor(false);
         if (pickaxe != null) {
             pickaxe.dispose();
@@ -233,9 +254,21 @@ public class GameGUI implements InputProcessor {
             setMiningCursor(false);
     }
 
+    private boolean movementInput(KeyCode key) {
+        for (var binding : new arc.input.KeyBind[]{mindustry.input.Binding.mouseMove, mindustry.input.Binding.pan,
+                mindustry.input.Binding.moveX, mindustry.input.Binding.moveY, mindustry.input.Binding.detachCamera}) {
+            var axis = binding.value;
+            if (axis != null && (key == axis.key || key == axis.min || key == axis.max))
+                return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean keyDown(KeyCode key) {
         if (!available())
+            return false;
+        if (aiming && movementInput(key))
             return false;
         if (aiming && key == KeyCode.escape) {
             aim(false);
@@ -270,16 +303,22 @@ public class GameGUI implements InputProcessor {
         if ((!picking && anchor == null) || !available() || Core.scene.hasMouse(x, y))
             return false;
         if (aiming) {
-            if (button == KeyCode.mouseRight) aim(false);
+            // Preserve movement bindings even when they use a mouse button.
+            if (movementInput(button) && !(button == KeyCode.mouseLeft && Core.input.alt()))
+                return false;
+            if (button == KeyCode.mouseRight)
+                aim(false);
             else if (button == KeyCode.mouseLeft) {
                 clicked = true;
-                preview(x,y);
+                preview(x, y);
                 if (renderer.hover != null && renderer.legal) {
                     catalog.delivery = renderer.hover;
                     aim(false);
                     HeatmapGenerator.refreshSelection();
-                } else Vars.ui.showInfoToast("Choose a clear output tile or compatible input", 2f);
-            }
+                } else
+                    Vars.ui.showInfoToast("Choose a clear output tile or compatible input", 2f);
+            } else
+                return false;
             return true;
         }
         if (button == KeyCode.mouseRight) {
@@ -306,7 +345,7 @@ public class GameGUI implements InputProcessor {
                 picking = false;
                 setMiningCursor(false);
                 browser.showOverlay();
-                catalog.selectAt(entry.key,id);
+                catalog.selectAt(entry.key, id);
                 return true;
             }
         }
@@ -335,8 +374,9 @@ public class GameGUI implements InputProcessor {
                 supplied += g.score[p];
         }
         float rate = Math.max(0, layout.coverage - supplied) * g.unitRate;
-        if (layout.lanes > 0) return "[lightgray]Potential " + arc.util.Strings.fixed(rate,2)
-                + "/s   [green]Belt cap " + arc.util.Strings.fixed(g.beltRate * layout.lanes,2) + "/s";
+        if (layout.lanes > 0)
+            return "[lightgray]Potential " + arc.util.Strings.fixed(rate, 2)
+                    + "/s   [green]Belt cap " + arc.util.Strings.fixed(g.beltRate * layout.lanes, 2) + "/s";
         rate = Math.max(0, rate - layout.overload);
         return "[lightgray]Est. [green]+" + arc.util.Strings.fixed(rate, 2) + "[]/s[]";
     }
@@ -361,7 +401,8 @@ public class GameGUI implements InputProcessor {
         for (var entry : catalog.entries())
             if (entry.key.equals(layout.key()))
                 text.append("[accent]").append(entry.name).append("[]    ")
-                        .append(anchor == null ? layout.coverage + "/" + layout.total + " ore" : layout.drill.localizedName)
+                        .append(anchor == null ? layout.coverage + "/" + layout.total + " ore"
+                                : layout.drill.localizedName)
                         .append("\n");
         if (anchor == null && !layout.transport)
             text.append(drills).append(" drills  ");
@@ -404,11 +445,12 @@ public class GameGUI implements InputProcessor {
         var layout = HeatmapGenerator.layout;
         var drill = layout.drill == null ? HeatmapGenerator.drillType() : layout.drill;
         if (palette && belts) {
-            for (var b : new mindustry.world.Block[]{mindustry.content.Blocks.conveyor, mindustry.content.Blocks.titaniumConveyor})
+            for (var b : new mindustry.world.Block[] { mindustry.content.Blocks.conveyor,
+                    mindustry.content.Blocks.titaniumConveyor })
                 if (mod.mining.MiningDemand.available(b))
                     drillMenu.button(new TextureRegionDrawable(b.uiIcon), Buttons.toggle, 26, () -> {
                         palette = false;
-                        catalog.belt = (mindustry.world.blocks.distribution.Conveyor)b;
+                        catalog.belt = (mindustry.world.blocks.distribution.Conveyor) b;
                         HeatmapGenerator.refreshSelection();
                     }).checked(b == belt()).size(46).tooltip(b.localizedName);
         } else if (palette && !layout.transport) {
@@ -432,14 +474,23 @@ public class GameGUI implements InputProcessor {
         }
         t.table(row -> {
             row.defaults().pad(2).height(42);
-            drillButton = row.button(new TextureRegionDrawable(drill.uiIcon), Buttons.icon, 26, () -> { palette = !palette || belts; belts = false; state = -1; }).width(44)
+            drillButton = row.button(new TextureRegionDrawable(drill.uiIcon), Buttons.icon, 26, () -> {
+                palette = !palette || belts;
+                belts = false;
+                state = -1;
+            }).width(44)
                     .disabled(b -> layout.transport)
                     .tooltip(layout.transport ? "Drills fixed" : "Change drill").get();
             if (floating) {
                 var button = row.button(new TextureRegionDrawable(belt().uiIcon), Buttons.icon, 26,
-                        () -> { palette = !palette || !belts; belts = true; state = -1; })
+                        () -> {
+                            palette = !palette || !belts;
+                            belts = true;
+                            state = -1;
+                        })
                         .width(44).tooltip("Change conveyor").get();
-                if (belts) drillButton = button;
+                if (belts)
+                    drillButton = button;
             }
             arrow(row, Icon.leftOpen, -1);
             row.table(Styles.black3,
@@ -460,7 +511,8 @@ public class GameGUI implements InputProcessor {
             if (floating)
                 row.button(Icon.right, Buttons.toggle, 23, () -> {
                     aim(true);
-                    Vars.ui.showInfoToast("Pick destination   Ctrl+Scroll to rotate   Esc to cancel", 3f);
+                    String click = movementInput(KeyCode.mouseLeft) ? "Alt+Click" : "Click";
+                    Vars.ui.showInfoToast(click + " to pick destination   Ctrl+Scroll to rotate   Esc to cancel", 3f);
                 }).checked(catalog.delivery != null).width(44).tooltip("Choose destination");
             if (floating)
                 row.button(Icon.cancel, Buttons.icon, 16, () -> {
@@ -470,43 +522,53 @@ public class GameGUI implements InputProcessor {
         }).row();
         if (floating && catalog.modular)
             t.table(row -> {
-                row.button("-", Buttons.text, () -> { catalog.lanes--; HeatmapGenerator.refreshSelection(); })
+                row.button("-", Buttons.text, () -> {
+                    catalog.lanes--;
+                    HeatmapGenerator.refreshSelection();
+                })
                         .size(36).disabled(b -> catalog.lanes <= 1 || layout.transport);
-                row.add(catalog.lanes + (catalog.lanes == 1 ? " full belt" : " full belts")).width(210).labelAlign(arc.util.Align.center);
-                row.button("+", Buttons.text, () -> { catalog.lanes++; HeatmapGenerator.refreshSelection(); })
+                row.add(catalog.lanes + (catalog.lanes == 1 ? " full belt" : " full belts")).width(210)
+                        .labelAlign(arc.util.Align.center);
+                row.button("+", Buttons.text, () -> {
+                    catalog.lanes++;
+                    HeatmapGenerator.refreshSelection();
+                })
                         .size(36).disabled(b -> layout.transport || catalog.lanes >= 4);
             }).row();
-        if (floating)
+        if (floating) {
             t.table(Styles.black3, info -> info.add(layout.plan == null ? layout.status
                     : layout.transport ? "Transport   " + layout.drills.size() + " fixed drills"
-                    : (layout.lanes > 0 ? layout.coverage + " ore" : layout.coverage + "/" + layout.total + " ore") + "   [lightgray]" + layout.drills.size() + " drills")
-                    .pad(5).center().ellipsis(true)).width(floating ? 388 : 296).pad(2).row();
-        if (floating && layout.plan != null)
-            t.add(increase(layout)).pad(2).row();
-        if (floating && !costs.isEmpty()) {
-            t.table(Styles.black3, row -> {
-                row.margin(5);
+                            : (layout.lanes > 0 ? layout.coverage + " ore"
+                                    : layout.coverage + "/" + layout.total + " ore") + "   [lightgray]"
+                                    + layout.drills.size() + " drills")
+                    .pad(5).center().ellipsis(true)).width(388).height(30).pad(2).row();
+            t.add(layout.plan == null ? "" : increase(layout)).height(22).pad(2).row();
+            t.table(costs.isEmpty() ? null : Styles.black3, cost -> {
+                if (costs.isEmpty())
+                    return;
+                var row = new Table();
                 row.add("[lightgray]Cost").padRight(8);
-                int i = 0;
                 for (var entry : costs.entrySet()) {
-                    if (i++ % 3 == 0 && i > 1) {
-                        row.row();
-                        row.add();
-                    }
                     var item = entry.getKey();
                     row.image(item.uiIcon).size(18).tooltip(item.localizedName);
                     row.add(String.valueOf(entry.getValue())).padLeft(3).padRight(7);
                 }
-            }).width(floating ? 388 : 296).pad(2).row();
+                if (row.getPrefWidth() > Scl.scl(388))
+                    cost.pane(row).grow().get().setScrollingDisabled(false, true);
+                else
+                    cost.add(row);
+            }).width(388).height(30).pad(2).row();
         }
         t.table(actions -> {
             actions.defaults().pad(2);
             if (layout.transport) {
                 actions.button("[accent]Queue transport", Buttons.text, () -> queue(false))
-                        .height(46).width(floating ? 388 : 296).disabled(b -> layout.plan == null || !renderer.visible() || picking);
+                        .height(46).width(floating ? 388 : 296)
+                        .disabled(b -> layout.plan == null || !renderer.visible() || picking);
                 return;
             }
-            actions.button("[accent]Queue plan", Buttons.text, () -> queue(false)).height(46).width(floating ? 192 : 146)
+            actions.button("[accent]Queue plan", Buttons.text, () -> queue(false)).height(46)
+                    .width(floating ? 192 : 146)
                     .disabled(b -> layout.plan == null || !renderer.visible() || picking);
             actions.button("Drills only", Buttons.text, () -> queue(true)).height(46).width(floating ? 192 : 146)
                     .disabled(b -> layout.plan == null || !renderer.visible() || picking);
@@ -515,7 +577,7 @@ public class GameGUI implements InputProcessor {
 
     private static final int caseRowHeight = 46 + 2 * 6;
 
-    private void buildPanel(int w, int h, String summary) {
+    private void buildPanel(int w, int h, String summary, boolean showPlan) {
         panel.clearChildren();
         panel.margin(8);
         panel.table(header -> {
@@ -554,16 +616,20 @@ public class GameGUI implements InputProcessor {
                 t.button(picking ? "[accent]Click a vein   []Esc to cancel" : "Select vein   [lightgray]Ctrl+P",
                         Icon.hammerSmall, Buttons.text, this::pick).growX().height(40).row();
                 var layout = HeatmapGenerator.layout;
-                if (picking && layout.plan != null) {
+                if (picking) {
                     t.add("[lightgray]Select ore on the map").left().pad(5).row();
-                } else if (layout.plan != null && !layout.plan.steps.isEmpty()) {
-                    t.table(Styles.black3, label -> label.add("[lightgray]" + layout.strategy + "[]" + (anchor == null ? "   " + increase(layout) : "")).pad(5).left().growX())
-                            .growX().row();
-                    t.table(Styles.black3, info -> info.add(summary).wrap().width(w - 32).pad(8).left()).growX().row();
-                } else
-                    t.table(Styles.black3, info -> info.add(layout.status).pad(4)).left().row();
-                if (anchor == null && !picking)
-                    controls(t, false);
+                } else if (showPlan) {
+                    if (layout.plan != null && !layout.plan.steps.isEmpty()) {
+                        t.table(Styles.black3,
+                                label -> label.add("[lightgray]" + layout.strategy + "[]"
+                                        + (anchor == null ? "   " + increase(layout) : "")).pad(5).left().growX())
+                                .growX().row();
+                        t.table(Styles.black3, info -> info.add(summary).wrap().width(w - 32).pad(8).left()).growX().row();
+                    } else
+                        t.table(Styles.black3, info -> info.add(layout.status).pad(4)).left().row();
+                    if (anchor == null)
+                        controls(t, false);
+                }
             }
         }).height(h - 112 - (renderer.debug.paired() ? caseRowHeight : 0)).growX().get();
         body.setClip(true);
@@ -583,7 +649,8 @@ public class GameGUI implements InputProcessor {
                     .tooltip("Toggle overlay").size(40);
             row.button(Icon.refreshSmall, Buttons.icon, HeatmapGenerator::generateAndLabel).tooltip("Scan").size(40);
             renderer.debug.toggleButton(row);
-            row.button("Dismiss", Buttons.text, () -> catalog.dismiss(catalog.current())).height(40).growX();
+            row.button("Dismiss", Buttons.text, () -> catalog.dismiss(catalog.current()))
+                    .disabled(b -> !showPlan).height(40).growX();
         }).growX().row();
         panel.setSize(Scl.scl(w), Scl.scl(h));
         panel.invalidateHierarchy();
@@ -593,17 +660,22 @@ public class GameGUI implements InputProcessor {
         renderer.debug.updateTooltip();
         float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
         int w = Math.min(336, (int) (sw / Scl.scl()) - 8);
-        int preferred = (renderer.debug.active() ? 486 : 414) + (renderer.debug.paired() ? caseRowHeight : 0);
+        boolean showPlan = renderer.planRequested();
+        boolean showOverlay = renderer.visible();
+        int preferred = renderer.debug.active() ? 486 : 414;
+        if (renderer.debug.paired())
+            preferred += caseRowHeight;
         int h = Math.min(preferred, (int) (sh / Scl.scl()) - 12);
         var layout = HeatmapGenerator.layout;
-        if (anchor != null && (!anchor.equals(catalog.current()) || !renderer.visible())) {
+        if (anchor != null && (!anchor.equals(catalog.current()) || !showOverlay)) {
             anchor = null;
             palette = false;
         }
-        if (aiming && (anchor == null || renderer.debug.active())) aim(false);
-        int mode = ((w * 10000 + h) * 64) + (picking ? 1 : 0) + (palette ? 2 : 0) + (anchor != null ? 4 : 0)
+        if (aiming && (anchor == null || renderer.debug.active()))
+            aim(false);
+        int mode = ((w * 10000 + h) * 128) + (picking ? 1 : 0) + (palette ? 2 : 0) + (anchor != null ? 4 : 0)
                 + (renderer.debug.active() ? 8 : 0) + (renderer.debug.paired() ? 16 : 0)
-                + (renderer.visible() ? 32 : 0);
+                + (showPlan ? 32 : 0) + (showOverlay ? 64 : 0);
         if (last != layout || mode != state || version != HeatmapGenerator.changeVersion()) {
             last = layout;
             state = mode;
@@ -611,8 +683,8 @@ public class GameGUI implements InputProcessor {
             costs.clear();
             drillMenu.clearChildren();
             drillButton = null;
-            String summary = layout.plan == null ? "" : details(layout);
-            buildPanel(w, h, summary);
+            String summary = showPlan && layout.plan != null ? details(layout) : "";
+            buildPanel(w, h, summary, showPlan);
             toolbar.clearChildren();
             if (anchor != null) {
                 controls(toolbar, true);
@@ -630,8 +702,9 @@ public class GameGUI implements InputProcessor {
         toolbar.visible = anchor != null && !aiming && !renderer.debug.active();
         if (toolbar.visible) {
             var pt = Core.camera.project(worldX, worldY);
-            float x = pt.x - toolbar.getWidth() / 2;
-            float y = pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
+            float x = (draggingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
+            float y = draggingToolbar ? dragCenterY - toolbar.getHeight() / 2
+                    : pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
             toolbar.setPosition(x, y);
             toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;
         }
@@ -656,7 +729,8 @@ public class GameGUI implements InputProcessor {
         }
         if (aiming) {
             renderer.hover = null;
-            if (available() && !Core.scene.hasMouse()) preview(Core.input.mouseX(), Core.input.mouseY());
+            if (available() && !Core.scene.hasMouse())
+                preview(Core.input.mouseX(), Core.input.mouseY());
         }
         setMiningCursor(hover || renderer.hover != null);
     }

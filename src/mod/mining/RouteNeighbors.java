@@ -6,9 +6,11 @@ import mindustry.world.blocks.production.Drill;
 import mod.planning.*;
 import mod.planning.layout.*;
 import mod.world.WorldSnapshot;
+import mod.mining.MiningPlanner.Protection;
 
 /** One spatial index and one independent solve per encountered deposit per request. */
 final class RouteNeighbors {
+    private final java.util.function.Function<OreVein, Protection> protection;
     private final WorldSnapshot map;
     private final RouteIndex<OreVein> index;
     private final DestinationField destinations;
@@ -19,7 +21,9 @@ final class RouteNeighbors {
 
 
     RouteNeighbors(WorldSnapshot map, List<OreVein> sites, DestinationField destinations, byte[] blocked,
-            boolean[] cores, byte[] ore, MiningDemand demand, PlanCatalog.Query query) {
+            boolean[] cores, byte[] ore, MiningDemand demand, PlanCatalog.Query query,
+            java.util.function.Function<OreVein, Protection> protection) {
+        this.protection = protection;
         this.map = map;
         this.destinations = destinations;
         this.blocked = blocked;
@@ -42,6 +46,10 @@ final class RouteNeighbors {
         }
         // No speculative reservations or recursive neighbor discovery in this solve.
         if (!peer.fixed.isEmpty() || peer.candidates.isEmpty()) return new MiningLayout();
+        if (protection.apply(vein) == Protection.LOCAL) {
+            if (query != null && !query.bridges) MiningVariants.noBridges(peer);
+            return new MiningLayout(new LayoutSearch(peer).collect(vein.tiles.size()), drill);
+        }
         return MiningPlanner.solve(peer, vein, drill, map, blocked, true, query);
     }
 
@@ -55,10 +63,11 @@ final class RouteNeighbors {
         // Discovery radius only. A drill can extend size-1 tiles beyond its ore and feed one more.
         return index.discover(source, reach, Comparator.comparingInt(v -> v.tiles.get(0)), (g, other) -> {
             reserveDeposit(g, other, map.width);
+            if (protection.apply(other) == Protection.RESOURCE) return;
             var tool = demand.choose(other.oreType, preferred);
             if (tool == null) return;
             var peer = plans.computeIfAbsent(other, v -> independent(v, tool));
-            if (peer.plan == null || peer.links.isEmpty()) return;
+            if (peer.links.isEmpty() || peer.plan == null && protection.apply(other) != Protection.LOCAL) return;
             String key = other.key() + " " + peer.coverage + "/" + peer.total;
             if (!g.interactions.contains(key)) g.interactions += key + " ";
             for (int[] d : peer.drills) {

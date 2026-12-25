@@ -60,7 +60,7 @@ final class PlanDebug {
             return;
         }
         var layout = HeatmapGenerator.layout;
-        if (layout.input == null || layout.plan == null) {
+        if (!renderer.planRequested() || layout.input == null || layout.plan == null) {
             Vars.ui.showInfoToast("Preview a plan first", 3f);
             return;
         }
