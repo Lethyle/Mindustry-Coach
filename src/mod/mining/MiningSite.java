@@ -13,6 +13,18 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
     private final Drill drill;
     private final int oreId;
     public String resource;
+    java.util.function.BiConsumer<mod.planning.layout.LayoutGrid, mod.planning.layout.LayoutResult> discover;
+    mod.planning.Delivery delivery;
+
+    void configure(mod.planning.PlanCatalog.Query q, mod.planning.layout.TransportNetwork network) {
+        if (q != null) {
+            belt = q.belt;
+            delivery = q.delivery;
+        }
+        if (belt == null) belt = mindustry.content.Blocks.conveyor;
+        captureRules(network);
+        if (delivery != null) delivery.restrict(this);
+    }
     mod.planning.layout.RouteContext context;
 
     public boolean fullyServed() {
@@ -21,16 +33,10 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
 
     final java.util.List<Integer> obstacles = new java.util.ArrayList<>();
 
-    static MiningSite create(int w, int h, OreVein vein, int home, byte[] blocked, boolean[] cores, byte[] resources,
-            Drill drill, int side, int offset) {
-        int x = home % w, y = home / w;
-        int minX = x, maxX = x, minY = y, maxY = y;
-        for (int p : vein.tiles) {
-            minX = Math.min(minX, p % w);
-            maxX = Math.max(maxX, p % w);
-            minY = Math.min(minY, p / w);
-            maxY = Math.max(maxY, p / w);
-        }
+    static MiningSite create(int w, int h, OreVein vein, mod.planning.layout.DestinationField field, byte[] blocked,
+            boolean[] cores, byte[] resources, Drill drill, int side, int offset) {
+        int[] bounds = field.window(vein.tiles);
+        int minX = bounds[0], minY = bounds[1], maxX = bounds[2], maxY = bounds[3];
         // One sentinel ring keeps every neighbor access inside the arrays.
         int pad = Math.max(5, side);
         int left = Math.max(0, minX - pad) - 1, bottom = Math.max(0, minY - pad) - 1;
@@ -50,7 +56,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
             for (int i = 1; i < width - 1; i++) {
                 int p = j * width + i, world = (j + bottom) * w + i + left;
                 destination[p] = cores[world];
-                protectedTiles[p] = resources[world] != 0;
+                protectedTiles[p] = ore[p] || resources[world] != 0;
                 free[p] = blocked[world] == 0;
             }
         // Score once. The packing loop only reads the cached score.
@@ -70,7 +76,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
         cancelled = () -> version != mod.HeatmapGenerator.changeVersion();
         Team team = Vars.player.team();
         context = new mod.planning.layout.RouteContext(this, team, Vars.world.width());
-        if (!drill.unlockedNowHost()) {
+        if (!MiningDemand.available(drill) || !MiningDemand.compatible(drill, oreId)) {
             candidates.clear();
             return;
         }
@@ -102,7 +108,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
             if (tile == null || tile.build != null)
                 return false;
             if (drill.canMine(tile)) {
-                if (ore[t])
+                if (ore[t] && drill.getDrop(tile) == MiningDemand.item(oreId))
                     found = true;
                 else if (tile.drop() != mindustry.content.Items.sand)
                     return false;

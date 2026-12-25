@@ -37,6 +37,11 @@ public final class RouteContext {
     }
 
     private long state(Building b) {
+        // A reserved drill changes from ConstructBuild to DrillBuild while
+        // transport is being compared. Track the intended producer throughout.
+        var block = mod.planning.PlanStep.blockOf(b);
+        if (block instanceof mindustry.world.blocks.production.Drill)
+            return ((long) block.id << 8) | (b.enabled ? 4L : 0L);
         int link = b instanceof ItemBridgeBuild bridge ? bridge.link : -1;
         return ((long) link << 32) | ((long) b.block.id << 8) | (b.rotation & 3) | (b.enabled ? 4L : 0L);
     }

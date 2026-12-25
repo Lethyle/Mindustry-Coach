@@ -28,6 +28,15 @@ final class CoverageSearch {
         taken = new boolean[g.size];
         omitted = new boolean[g.size];
         targets = subset;
+        optionsForBound = new boolean[g.size];
+        for (int q : subset) optionsForBound[q] = true;
+        if (grid.bridgeRange == 0 && subset.length > 0) {
+            double cx = Arrays.stream(subset).map(g::x).average().getAsDouble();
+            double cy = Arrays.stream(subset).map(g::y).average().getAsDouble();
+            int[] sorted = Arrays.stream(subset).boxed().sorted(Comparator.comparingDouble(p ->
+                    Math.abs(g.x(p)-cx)+Math.abs(g.y(p)-cy))).mapToInt(Integer::intValue).toArray();
+            System.arraycopy(sorted,0,targets,0,targets.length);
+        }
         int n = targets.length + 1;
         pivot = new int[n];
         cursor = new int[n];
@@ -69,6 +78,134 @@ final class CoverageSearch {
         for (int d : g.cells)
             if (taken[p + d] || omitted[p + d])
                 return false;
+        return true;
+    }
+
+    // When dense packings trap the interior, leave one belt lane per
+    // double row of drills. Try every offset on each axis deterministically.
+    void laneSeed(int axis, int phase, TransportOptimizer optimizer) {
+        if (finished)
+            return;
+        // The fallback reuses this workspace for each independent seed.
+        if (!g.fixed.isEmpty()) throw new IllegalStateException("Lane seeds require an empty site");
+        count = 0;
+        Arrays.fill(taken, false);
+        int period = 2 * g.side + 1;
+        int shift = phase / period;
+        int n = g.candidates.size();
+        outer: for (int index = 0; index < n; index++) {
+            int p = g.candidates.get((index + shift * Math.max(1, n / 9)) % n);
+            if (!fits(p))
+                continue;
+            for (int d : g.cells) {
+                int coordinate = axis == 0 ? g.x(p + d) : g.y(p + d);
+                if (Math.floorMod(coordinate, period) == phase % period)
+                    continue outer;
+            }
+            place(p);
+            if (!accessible() || !openLanes(true)) {
+                count--;
+                for (int d : g.cells)
+                    taken[p + d] = false;
+            }
+        }
+        for (int p : g.candidates) {
+            if (!fits(p))
+                continue;
+            place(p);
+            if (!accessible() || !openLanes(true)) {
+                count--;
+                for (int d : g.cells)
+                    taken[p + d] = false;
+            }
+        }
+        int coverage = 0;
+        for (int i = 0; i < count; i++)
+            coverage += g.score[chosen[i]];
+        // A slightly smaller packing can deliver more when the best one stalls.
+        if (count > 0 && (optimizer.best == null ||
+                (optimizer.best.coverage - coverage) * g.unitRate <= optimizer.best.overload + .00001f))
+            optimizer.evaluate(this, coverage);
+    }
+
+    private int[] reached, workQueue;
+    private int stamp;
+
+    // A free rim cell can be a sealed pocket. Flood from the outside of
+    // the drill cluster and from any existing sinks inside it.
+    private boolean openLanes() {
+        return openLanes(false);
+    }
+
+    // Row seeds must keep their service lanes open even when later routing
+    // can bridge a gap. Exact search can still explore enclosed collectors.
+    private boolean openLanes(boolean rowSeed) {
+        if ((!rowSeed && g.bridgeRange > 0) || !g.requireRoute)
+            return true;
+        if (reached == null) {
+            reached = new int[g.size];
+            workQueue = new int[g.size];
+        }
+        stamp++;
+        int left = g.width, right = 0, bottom = g.height, top = 0;
+        for (int i = 0; i < count; i++) {
+            int p = chosen[i];
+            left = Math.min(left, p % g.width - 1);
+            right = Math.max(right, p % g.width + g.side);
+            bottom = Math.min(bottom, p / g.width - 1);
+            top = Math.max(top, p / g.width + g.side);
+        }
+        int n = 0;
+        for (int y = bottom; y <= top; y++)
+            for (int x = left; x <= right; x++) {
+                int p = y * g.width + x;
+                if (g.destination[p] || g.residual[p] > 0
+                        || ((x == left || x == right || y == bottom || y == top) && g.free[p])) {
+                    workQueue[n++] = p;
+                    reached[p] = stamp;
+                }
+            }
+        for (int j = 0; j < n; j++) {
+            int p = workQueue[j];
+            for (int d = 0; d < 4; d++) {
+                int q = p + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? g.width : -g.width);
+                if (q < 0 || q >= g.size || reached[q] == stamp || taken[q] || !g.free[q] || q % g.width < left
+                        || q % g.width > right || q / g.width < bottom || q / g.width > top)
+                    continue;
+                reached[q] = stamp;
+                workQueue[n++] = q;
+            }
+        }
+        outer: for (int i = 0; i < count; i++) {
+            if (g.connected[chosen[i]])
+                continue;
+            for (int d : g.rim)
+                if (reached[chosen[i] + d] == stamp)
+                    continue outer;
+            return false;
+        }
+        return true;
+    }
+
+    private final boolean[] optionsForBound;
+    private int[] claimed;
+    private int generation;
+
+    // Each disjoint set of ore-only outlets costs at least one uncovered tile.
+    private boolean outletBudget(int remaining) {
+        if (claimed == null) claimed = new int[g.size];
+        generation++;
+        outer: for (int i = 0; i < count; i++) {
+            int p = chosen[i];
+            if (g.connected[p]) continue;
+            for (int d : g.rim) {
+                int q = p + d;
+                if (!taken[q] && (!optionsForBound[q] || omitted[q] || claimed[q] == generation))
+                    continue outer;
+            }
+            if (--remaining < 0) return false;
+            for (int d : g.rim) claimed[p + d] = generation;
+        }
         return true;
     }
 
@@ -142,7 +279,7 @@ final class CoverageSearch {
                 }
                 if (k < 0) {
                     pivot[depth] = -2;
-                    if (loss[depth] == 0 && count > 0)
+                    if (loss[depth] == 0 && count > 0 && openLanes())
                         return true;
                     continue;
                 }
@@ -171,7 +308,7 @@ final class CoverageSearch {
             move[depth] = p;
             pivot[depth] = -1;
             loss[depth] = loss[depth - 1] - (p < 0 ? 1 : 0);
-            if (p > 0 && !accessible())
+            if (p > 0 && (!accessible() || !outletBudget(loss[depth]) || count % 4 == 0 && !openLanes()))
                 back();
         }
         return false;

@@ -15,7 +15,7 @@ final class MiningPlanAdapter {
         BitSet planned = new BitSet();
         for (int[] p : layout.drills)
             steps.add(new PlanStep(layout.drill, p[0], p[1]));
-        mod.planning.layout.ItemRoutes.appendSteps(layout.links, steps);
+        mod.planning.layout.ItemRoutes.appendSteps(layout.links, steps, site.belt);
         for (PlanStep s : steps) {
             int start = (s.y + s.block.sizeOffset) * width + s.x + s.block.sizeOffset;
             for (int i = 0; i < s.block.size; i++, start += width)
@@ -34,12 +34,14 @@ final class MiningPlanAdapter {
                 + layout.drill.localizedName + "  [cyan]" + (layout.links.size() - layout.bridgeCount - junctions)
                 + " belts  "
                 + (junctions == 0 ? "" : "[orange]" + junctions + (junctions == 1 ? " junction  " : " junctions  "))
-                + "[magenta]" + layout.bridgeCount + " bridges  [green]Core[]"
+                + "[magenta]" + layout.bridgeCount + " bridges  [green]" + (site.delivery == null ? "Core" : "Selected destination") + "[]"
                 + (layout.sacrificed == 0 ? "" : "  [orange]" + layout.sacrificed + " ore under transport[]");
         return new BuildPlan(steps, () -> {
             if (Vars.world.width() != width || !unchanged.getAsBoolean())
                 return false;
-            for (int[] p : layout.links)
+            if (site.delivery != null && !site.delivery.valid(MiningDemand.item(layout.vein.oreType), site.belt))
+                return false;
+            if (site.delivery == null) for (int[] p : layout.links)
                 if (p[4] == 1) {
                     Building b = Vars.world.build(p[2], p[3]);
                     if (b == null || b.team != Vars.player.team() || !(b.block instanceof CoreBlock))

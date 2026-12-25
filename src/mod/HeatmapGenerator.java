@@ -15,6 +15,14 @@ import mod.world.WorldSnapshot;
 public final class HeatmapGenerator {
     public static final mod.planning.PlanCatalog catalog = new mod.planning.PlanCatalog();
 
+    public static void planTransport() {
+        revision.incrementAndGet();
+        catalog.transport(layout);
+        selected = layout.drill;
+        publish(layout.transportPreview());
+        arc.Events.fire(new PlanningEvents.ScanRequested());
+    }
+
     public static void refreshSelection() {
         revision.incrementAndGet();
         MiningLayout pending = new MiningLayout();
@@ -46,9 +54,23 @@ public final class HeatmapGenerator {
 
     private static volatile Drill selected;
 
+    public static Drill drillType() {
+        return selected == null ? (Drill) Blocks.mechanicalDrill : selected;
+    }
+
+    public static void chooseDrill(Drill drill) {
+        selected = drill;
+        refreshSelection();
+    }
+
+    public static void variant(int i) {
+        if (i >= 0 && i < layout.options.size())
+            publish(layout.options.get(i));
+    }
+
     // Keep the last drill when switching to transport blocks during construction.
     public static void observeSelection() {
-        if (Vars.state.isMenu() || Vars.control == null || Vars.control.input == null)
+        if (layout.transport || Vars.state.isMenu() || Vars.control == null || Vars.control.input == null)
             return;
         mindustry.world.Block block = Vars.control.input.block;
         if (block instanceof Drill && block != (selected != null ? selected

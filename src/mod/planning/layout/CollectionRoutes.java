@@ -14,7 +14,7 @@ public final class CollectionRoutes {
     private int seedCount, range;
     private boolean protect, installedOnly;
     boolean jumpOccupied;
-    float reuseDemand;
+    float reuseDemand, requiredCapacity;
 
     private boolean reuse(int p) {
         return reuseDemand > 0 && site.residual[p] >= reuseDemand && site.installedPath[p];
@@ -24,7 +24,8 @@ public final class CollectionRoutes {
     int linkCount, sacrificed;
 
     private boolean open(int p) {
-        return (!installedOnly || site.installedPath[p]) && (!protect || !site.protectedTiles[p])
+        return (site.residual[p] <= 0 || site.residual[p] + .00001f >= requiredCapacity)
+                && (!installedOnly || site.installedPath[p]) && (!protect || !site.protectedTiles[p])
                 && (range > 1 ? site.bridgeFree[p] : site.free[p]);
     }
 
@@ -56,12 +57,53 @@ public final class CollectionRoutes {
             }
     }
 
+    // A capacity group shares one exit. Prefer the closest available port to its
+    // first producer.
+    int singleExit = -1;
+
+    int nearestExit(int source, boolean[] occupied, boolean[] reserved) {
+        int best = -1, distance = Integer.MAX_VALUE;
+        for (int i = 0; i < seedCount; i++) {
+            int p = seeds[i];
+            if (!site.free[p] || occupied[p] || reserved[p])
+                continue;
+            int d = Math.abs(source % site.width - p % site.width) + Math.abs(source / site.width - p / site.width);
+            if (d < distance) {
+                best = p;
+                distance = d;
+            }
+        }
+        return best;
+    }
+
     /** Build a reusable forest for arbitrary sources and destinations. */
     public void connect(boolean[] occupied, boolean[] reserved, int range, boolean protect) {
         connect(occupied, reserved, range, protect, false);
     }
 
     private void connect(boolean[] occupied, boolean[] reserved, int range, boolean protect, boolean installedOnly) {
+        connect(occupied, reserved, range, protect, installedOnly, null, 0);
+    }
+
+    // Once every possible contact is settled, later flood layers cannot change
+    // its parent or create a span used by any of these producers.
+    private boolean settled(int[] sources, int count, boolean[] occupied, boolean[] reserved) {
+        for (int i = 0; i < count; i++)
+            for (int offset : site.rim) {
+                int p = sources[i] + offset;
+                if (next[p] < 0 && !occupied[p] && (reserved == null || !reserved[p])
+                        && site.axis[p] == 0 && open(p))
+                    return false;
+            }
+        return true;
+    }
+
+    void collect(boolean[] occupied, boolean[] reserved, int[] sources, int count) {
+        connect(occupied, reserved, 1, false, false, sources, count);
+    }
+
+    private void connect(boolean[] occupied, boolean[] reserved, int range, boolean protect, boolean installedOnly,
+            int[] sources, int count) {
         this.installedOnly = installedOnly;
         this.range = range;
         this.protect = protect;
@@ -79,15 +121,18 @@ public final class CollectionRoutes {
                 }
         for (int i = 0; i < seedCount; i++) {
             int p = seeds[i];
-            if (next[p] >= 0 || !open(p) || occupied[p] || (reserved != null && reserved[p]))
+            if ((singleExit >= 0 && singleExit != p) || next[p] >= 0 || !open(p) || occupied[p]
+                    || (reserved != null && reserved[p]))
                 continue;
             next[p] = targets[p];
             depth[p] = 1;
             queue[tail++] = p;
         }
-        int head = 0;
+        int head = 0, spanStart = 0;
         while (true) {
             for (; head < tail; head++) {
+                if (sources != null && (head & 255) == 0 && settled(sources, count, occupied, reserved))
+                    return;
                 int p = queue[head];
                 for (int i = 0; i < directions.length; i++) {
                     int d = directions[i];
@@ -100,6 +145,8 @@ public final class CollectionRoutes {
                     int limit = Math.min(range, maxSteps[p * 4 + i]);
                     for (int step = 1; step <= limit; step++) {
                         int q = p + step * d;
+                        if (singleExit >= 0 && targets[q] != 0 && q != singleExit && !site.installedPath[q])
+                            continue;
                         if (range == 1 && !site.allows(q, d))
                             continue;
                         if (next[q] >= 0 || !open(q) || occupied[q] || (reserved != null && reserved[q]))
@@ -118,9 +165,12 @@ public final class CollectionRoutes {
             if (range != 1 || installedOnly || !site.hasSpans && !jumpOccupied)
                 break;
             int previous = tail;
-            for (int index = 0; index < previous; index++) {
+            // Reached tiles and receivers only accumulate. A failed span
+            // cannot become legal later, and a successful receiver is spent.
+            for (int index = spanStart; index < previous; index++) {
                 int p = queue[index];
-                if (reuse(p) || receiver[p] || !site.bridgeFree[p] || site.destination[next[p]]
+                if (reuse(p) || receiver[p] || receiver[next[p]] || hasReceiverInput(p) || !site.bridgeFree[p]
+                        || site.destination[next[p]]
                         || Math.abs(next[p] - p) != 1 && Math.abs(next[p] - p) != site.width)
                     continue;
                 for (int i = 0; i < 4; i++) {
@@ -147,6 +197,7 @@ public final class CollectionRoutes {
                     break;
                 }
             }
+            spanStart = previous;
             if (tail == previous)
                 break;
         }
@@ -182,6 +233,11 @@ public final class CollectionRoutes {
                 return false;
         }
         return true;
+    }
+
+    void clearBranches() {
+        Arrays.fill(used, false);
+        linkCount = sacrificed = 0;
     }
 
     public boolean attach(int origin, boolean commit) {
@@ -231,6 +287,13 @@ public final class CollectionRoutes {
                 layout.links.add(new int[] { site.x(p), site.y(p), site.x(q), site.y(q), site.destination[q] ? 1 : 0,
                         jump || range > 1 ? 1 : exit ? 3 : site.junction[p] ? 2 : 0 });
             }
+    }
+
+    private boolean hasReceiverInput(int p) {
+        for (int d : directions)
+            if (receiver[p + d] && next[p + d] == p)
+                return true;
+        return false;
     }
 
     private boolean activeSpan(int p) {

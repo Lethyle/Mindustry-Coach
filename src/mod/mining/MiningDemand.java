@@ -2,6 +2,7 @@ package mod.mining;
 
 import mindustry.Vars;
 import mindustry.type.Item;
+import mindustry.world.blocks.production.Drill;
 import mod.world.BlockRegistry;
 import mod.planning.layout.TransportNetwork;
 
@@ -17,10 +18,37 @@ public final class MiningDemand {
         return Vars.content.item(BlockRegistry.canonicalOreList[id - 1]);
     }
 
+    private final java.util.List<Drill> tools = new java.util.ArrayList<>();
+
+    public static boolean available(mindustry.world.Block d) {
+        return d.unlockedNowHost() && !d.isBanned() && d.isPlaceable()
+                && d.placeablePlayer && d.environmentBuildable();
+    }
+
+    public static boolean compatible(Drill drill, int id) {
+        Item ore = item(id);
+        return drill != null && ore != null && ore.hardness <= drill.tier
+                && (drill.blockedItems == null || !drill.blockedItems.contains(ore));
+    }
+
+    Drill choose(int id, Drill preferred) {
+        if (tools.contains(preferred) && compatible(preferred, id))
+            return preferred;
+        for (Drill tool : tools)
+            if (compatible(tool, id))
+                return tool;
+        return null;
+    }
+
     public MiningDemand() {
+        for (var b : Vars.content.blocks())
+            if (b instanceof Drill d && available(d))
+                tools.add(d);
+        tools.sort(java.util.Comparator.comparingInt((Drill d) -> d.tier)
+                .thenComparingInt(d -> d.size).thenComparingInt(d -> d.id));
         for (int id = 1; id < priority.length; id++) {
             Item item = item(id);
-            if (item != null && item.buildable && item.unlockedNow())
+            if (item != null && choose(id, null) != null)
                 priority[id] = network.supplied(item) ? 2 : network.produced(item) ? 1 : 0;
             else
                 priority[id] = 3;

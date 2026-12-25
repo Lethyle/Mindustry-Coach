@@ -1,7 +1,6 @@
 package mod.world;
 
 import java.util.Map;
-import mindustry.content.Items;
 import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.blocks.storage.CoreBlock;
@@ -51,9 +50,7 @@ final class TileClassifier {
         boolean playable = !terrainWalls.contains(getBlockName(block));
         int ore = 0, factory = 0;
         if (playable) {
-            ore = overlayToOreIndex.getOrDefault(overlay == null ? null : overlay.name, 0);
-            if (ore == 0 && floor != null && floor.itemDrop == Items.sand)
-                ore = 4;
+            ore = registry.drops.getOrDefault(tile.drop(), 0);
             if (ore > 0)
                 stats.oreCounts[ore - 1]++;
             if (building != null) {

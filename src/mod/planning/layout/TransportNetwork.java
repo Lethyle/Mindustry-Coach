@@ -152,22 +152,63 @@ public final class TransportNetwork {
             }
             float remaining = 60f * d.dominantItems
                     / ((mindustry.world.blocks.production.Drill) d.block).getDrillTime(item);
-            for (Building start : outputs) {
-                float amount = Math.min(remaining, spare(start));
-                if (amount <= 0)
-                    continue;
+            // Divide each producer among live outlets and redistribute only the
+            // unaccepted remainder. A shared suffix sees every upstream allocation.
+            float requested = remaining;
+            visits = 0;
+            remaining = allocate(outputs, remaining);
+            if (remaining < requested)
                 supplied.add(item);
-                for (Building b = start; !(b instanceof CoreBuild); b = next.get(b.pos())) {
-                    load.merge(b.pos(), amount, Float::sum);
-
-                }
-                remaining -= amount;
-                if (remaining <= 0.00001f) {
-                    served.add(d.pos());
-                    break;
-                }
-            }
+            if (remaining <= .00001f)
+                served.add(d.pos());
         }
+    }
+
+    private float allocate(List<Building> outputs, float amount) {
+        if (outputs.isEmpty())
+            return amount;
+        float share = amount / outputs.size();
+        for (Building b : outputs)
+            amount -= reserve(b, share);
+        if (amount > .00001f && outputs.size() > 1)
+            for (Building b : outputs) {
+                amount -= reserve(b, amount);
+                if (amount <= .00001f)
+                    break;
+            }
+        return Math.max(0, amount);
+    }
+
+    // Follow straight runs iteratively. Only branch at actual splitters.
+    // Mark splitters on this path so router loops cannot recirculate supply.
+    private int visits;
+    private final Set<Integer> visiting = new HashSet<>();
+
+    private float reserve(Building start, float amount) {
+        Building end = start;
+        while (!(end instanceof CoreBuild) && !(end.block instanceof Router)) {
+            if (end.block instanceof Conveyor belt)
+                amount = Math.min(amount, belt.displayedSpeed - load.getOrDefault(end.pos(), 0f));
+            if (amount <= .00001f)
+                return 0;
+            end = next.get(end.pos());
+            if (end == null)
+                return 0;
+        }
+        if (end.block instanceof Router) {
+            if (visiting.size() >= 128 || ++visits > 4096 || !visiting.add(end.pos()))
+                return 0;
+            var exits = new ArrayList<Building>();
+            for (var b : downstream.getOrDefault(end.pos(), Collections.emptyList()))
+                if (b instanceof CoreBuild || next.containsKey(b.pos()))
+                    exits.add(b);
+            exits.sort(Comparator.comparingInt(Building::pos));
+            amount -= allocate(exits, amount);
+            visiting.remove(end.pos());
+        }
+        for (Building b = start; b != end; b = next.get(b.pos()))
+            load.merge(b.pos(), amount, Float::sum);
+        return amount;
     }
 
     public static boolean emits(Building b, int x, int y, Item desired) {
@@ -184,6 +225,20 @@ public final class TransportNetwork {
                     return false;
             }
             return true;
+        }
+        // A junction only forwards the opposite input. Walking a straight
+        // run avoids treating its idle channel as a potential side producer.
+        if (b.block instanceof mindustry.world.blocks.distribution.Junction) {
+            int dx = b.tileX() - x, dy = b.tileY() - y;
+            if (Math.abs(dx) + Math.abs(dy) != 1)
+                return true;
+            Building source = b;
+            do {
+                x = source.tileX();
+                y = source.tileY();
+                source = Vars.world.build(x + dx, y + dy);
+            } while (source != null && source.block instanceof mindustry.world.blocks.distribution.Junction);
+            return emits(source, x, y, desired);
         }
         if (!b.block.outputsItems())
             return false;

@@ -10,8 +10,8 @@ final class OreVeinDetector {
         int total = width * height;
         boolean[] visited = new boolean[total];
         List<OreVein> veins = new ArrayList<>();
-        int[] dx = new int[] { 1, -1, 0, 0 };
-        int[] dy = new int[] { 0, 0, 1, -1 };
+        int[] dx = new int[] { 1, -1, 0, 0, 1, -1, 1, -1 };
+        int[] dy = new int[] { 0, 0, 1, -1, 1, 1, -1, -1 };
 
         for (int pos = 0; pos < total; pos++) {
             int oreType = ore[pos] & 0xFF;
@@ -35,7 +35,7 @@ final class OreVeinDetector {
                 sx += cx;
                 sy += cy;
                 count++;
-                for (int di = 0; di < 4; di++) {
+                for (int di = 0; di < dx.length; di++) {
                     int nx = cx + dx[di];
                     int ny = cy + dy[di];
                     if (nx < 0 || nx >= width || ny < 0 || ny >= height)

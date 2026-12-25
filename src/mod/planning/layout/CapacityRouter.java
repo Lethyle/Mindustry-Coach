@@ -37,6 +37,17 @@ final class CapacityRouter {
             new CapacityRouter(grid).run(layout, order);
     }
 
+    private boolean rebuild;
+    private int turn;
+    private boolean independent;
+
+    static void collect(LayoutGrid g, LayoutResult r, int order, int turn) {
+        CapacityRouter router = new CapacityRouter(g);
+        router.rebuild = true;
+        router.turn = turn;
+        router.run(r, order);
+    }
+
     private void run(LayoutResult layout, int order) {
         var receivers = new ArrayList<int[]>();
         for (int[] link : layout.links)
@@ -58,14 +69,70 @@ final class CapacityRouter {
                 blocked[p] = true;
                 links.add(link);
             }
+        // Reserve producer output through bridge chains before adding nearby branches.
+        Map<Integer, Float> feeds = new HashMap<>();
+        if (rebuild) {
+            Map<Integer, Integer> hops = new HashMap<>();
+            for (int[] a : links)
+                hops.put((a[1] - g.bottom) * g.width + a[0] - g.left, (a[3] - g.bottom) * g.width + a[2] - g.left);
+            for (int p : sources)
+                for (int i = 0; i < g.rim.length; i++) {
+                    int q = p + g.rim[i];
+                    if (!hops.containsKey(q))
+                        continue;
+                    int delta = hops.get(q) - q;
+                    if (!RouteQuality.senderAccepts(g, delta, g.outward[i]))
+                        continue;
+                    int depth = 0;
+                    while (hops.containsKey(q)) {
+                        if (++depth > hops.size())
+                            return;
+                        q = hops.get(q);
+                    }
+                    feeds.merge(q, g.score[p] * g.unitRate, Float::sum);
+                    break;
+                }
+        }
+        float demand = 0;
+        for (int p : sources)
+            demand += g.unitRate * g.score[p];
+        int exits = (int) Math.ceil((demand - .00001f) / g.beltRate);
         // Preserve the actual bridge pair. Route from the receiving side
         // before collecting the other producers onto the same trunk.
         for (int[] a : receivers) {
+            independent = rebuild && exits-- > 0;
             int start = (a[3] - g.bottom) * g.width + a[2] - g.left;
-            if (blocked[start] || g.axis[start] != 0 || !route(start, 0, true))
+            if (rebuild && a[2] == a[0] && a[3] == a[1]) {
+                // A moved receiver has no assigned exit yet.
+                boolean routed = false;
+                for (int i = 0; i < 4; i++) {
+                    int delta = dirs[(turn + i) % 4], q = start + delta;
+                    if (blocked[q] || g.axis[q] != 0 || !g.free[q] || g.installedPath[q] || independent && next[q] != 0)
+                        continue;
+                    boolean incoming = false;
+                    for (int[] s : links)
+                        if (s[5] == 1 && s[2] == a[0] && s[3] == a[1]
+                                && !RouteQuality.senderAccepts(g, (s[1] - a[1]) * g.width + s[0] - a[0], -delta))
+                            incoming = true;
+                    if (incoming || !route(q, feeds.getOrDefault(start, 0f), true))
+                        continue;
+                    a[2] = g.x(q);
+                    a[3] = g.y(q);
+                    links.add(a);
+                    routed = true;
+                    break;
+                }
+                if (!routed)
+                    return;
+                continue;
+            }
+            if (blocked[start] || independent && next[start] != 0 || g.axis[start] != 0
+                    || (rebuild && !g.free[start] && g.residual[start] <= 0 && !g.destination[start])
+                    || !route(start, feeds.getOrDefault((a[1] - g.bottom) * g.width + a[0] - g.left, 0f), true))
                 return;
             links.add(a);
         }
+        independent = false;
         if (order == 0)
             sources.sort(Comparator.comparingInt((Integer p) -> -g.score[p]).thenComparingInt(p -> p));
         else
@@ -75,9 +142,11 @@ final class CapacityRouter {
             }));
         for (int p : sources) {
             boolean direct = false;
-            for (int d : g.rim)
-                if (g.destination[p + d] || blocked[p + d] && isBridge(p + d))
+            for (int i = 0; i < g.rim.length; i++) {
+                int q = p + g.rim[i];
+                if (g.destination[q] || blocked[q] && acceptsBridge(q, g.outward[i]))
                     direct = true;
+            }
             if (!direct && !route(p, g.unitRate * g.score[p], false))
                 return;
         }
@@ -92,7 +161,7 @@ final class CapacityRouter {
             }
         if (loss > layout.sacrificed)
             return;
-        if (order != 0) {
+        if (order != 0 && !rebuild) {
             int change = 0;
             for (int[] link : links)
                 change += link[4];
@@ -106,10 +175,10 @@ final class CapacityRouter {
         layout.sacrificed = loss;
     }
 
-    private boolean isBridge(int p) {
+    private boolean acceptsBridge(int p, int outward) {
         for (int[] a : links)
             if (a[0] == g.x(p) && a[1] == g.y(p) && a[5] == 1)
-                return true;
+                return RouteQuality.senderAccepts(g, (a[3] - a[1]) * g.width + a[2] - a[0], outward);
         return false;
     }
 
@@ -120,6 +189,13 @@ final class CapacityRouter {
             p = next[p];
         }
         return g.destination[p] || g.residual[p] >= rate + merged.getOrDefault(g.suffix[p], 0f);
+    }
+
+    private boolean nearDestination(int p) {
+        for (int d : dirs)
+            if (g.destination[p + d])
+                return true;
+        return false;
     }
 
     private boolean route(int origin, float rate, boolean single) {
@@ -145,6 +221,10 @@ final class CapacityRouter {
             for (int head = 0; head < tail; head++) {
                 int p = queue[head];
                 if (next[p] != 0 || g.destination[p] || g.residual[p] > 0) {
+                    if (independent && next[p] != 0)
+                        continue;
+                    if (rebuild && prev[p] != 0 && next[p] == prev[p])
+                        continue;
                     if (!fits(p, rate))
                         continue;
                     int end = p;
@@ -161,9 +241,12 @@ final class CapacityRouter {
                     }
                     return true;
                 }
-                if (pass == 0 && g.protectedTiles[p])
+                if (pass == 0 && (g.protectedTiles[p] || rebuild && g.junction[p] && !g.existingJunctions.get(p)))
                     continue;
-                for (int d : dirs) {
+                for (int i = 0; i < 4; i++) {
+                    int d = dirs[(turn + i) % 4];
+                    if (rebuild && pass == 0 && !g.destination[p + d] && nearDestination(p))
+                        continue;
                     int q = p + d;
                     if (g.axis[p] != 0 && p - prev[p] != d)
                         continue;

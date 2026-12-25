@@ -15,8 +15,7 @@ import mod.planning.BuildPlan;
 import mod.planning.PlanStep;
 
 /**
- * Draw one complete snapshot above world bloom, independently of other draw
- * listeners.
+ * Draw the construction geometry below units and above buildings.
  */
 final class PlacementRenderer {
     private static final Color footprint = Color.valueOf("eeb844");
@@ -54,19 +53,48 @@ final class PlacementRenderer {
     private BuildPlan shown;
     private long checkedVersion;
 
+    final PlanDebug debug = new PlanDebug(this);
+
     PlacementRenderer() {
-        Events.on(EventType.WorldLoadEvent.class, e -> nativePreview = null);
+        Events.on(EventType.WorldLoadEvent.class, e -> {
+            nativePreview = null;
+            debug.reset();
+        });
         Events.run(EventType.Trigger.drawOver, this::render);
     }
 
+    mod.planning.Delivery hover;
+    boolean legal;
+
     private void render() {
-        BuildPlan plan = HeatmapGenerator.activePlan();
+        if (hover != null && !Vars.state.isMenu()) {
+            float s = Vars.tilesize, z = Draw.z();
+            float x = (hover.left + (hover.size-1)*.5f)*s, y = (hover.bottom + (hover.size-1)*.5f)*s;
+            Draw.z(Layer.overlayUI);
+            Draw.color(legal ? footprint : Color.scarlet);
+            Draw.alpha(.18f);
+            Fill.square(x,y,hover.size*s/2);
+            Draw.alpha(1f);
+            Lines.stroke(.075f*s);
+            Lines.square(x,y,hover.size*s/2);
+            if (hover.rotation >= 0) {
+                Draw.color(legal ? path : Color.scarlet);
+                arrow(hover.x,hover.y,hover.tx(),hover.ty(),s);
+            }
+            Draw.reset();
+            Draw.z(z);
+            return;
+        }
+        boolean diagnostic = debug.active();
+        BuildPlan plan = diagnostic ? debug.preview : HeatmapGenerator.activePlan();
         if (!visible() || Vars.state.isMenu() || plan == null || plan.steps.isEmpty())
             return;
         long version = HeatmapGenerator.changeVersion();
         if (shown != plan || checkedVersion != version) {
             progress.fits(plan);
-            reused.update(plan, progress);
+            if (diagnostic) {
+                reused.update(plan, progress);
+            }
             junctions.clear();
             for (PlanStep step : plan.steps)
                 if (step.block == mindustry.content.Blocks.junction)
@@ -76,15 +104,16 @@ final class PlacementRenderer {
         }
         float oldZ = Draw.z();
         try {
-            Draw.z(Layer.overlayUI + 0.1f);
+            Draw.z(Layer.groundUnit - 1f);
             Draw.reset();
             float s = Vars.tilesize;
-            for (int[] edge : reused.edges) {
-                boolean exit = edge[4] == 1;
-                Lines.stroke(s * (exit ? .065f : .044f));
-                Draw.color(path, exit ? .98f : .54f);
-                arrow(edge[0], edge[1], edge[2], edge[3], s);
-            }
+            if (diagnostic)
+                for (int[] edge : reused.edges) {
+                    boolean exit = edge[4] == 1;
+                    Lines.stroke(s * (exit ? .065f : .044f));
+                    Draw.color(Color.violet, exit ? .85f : .6f);
+                    arrow(edge[0], edge[1], edge[2], edge[3], s);
+                }
             Lines.stroke(s * .065f);
             for (int i = 0; i < plan.steps.size(); i++) {
                 State state = progress.state(i);

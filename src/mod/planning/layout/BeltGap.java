@@ -11,6 +11,13 @@ import mindustry.world.Build;
  * core line.
  */
 final class BeltGap {
+    static void allowStub(LayoutGrid g, int q, int end, int direction) {
+        g.installedPath[q] = g.free[q] = true;
+        g.axis[q] = 0;
+        g.junction[q] = false;
+        g.requiredTarget[q] = q == end ? 0 : q + direction;
+    }
+
     static void capture(LayoutGrid g, Team team, TransportNetwork network) {
         for (int p = 0; p < g.size; p++) {
             if (!g.installedPath[p] || g.residual[p] > 0 || g.junction[p])
@@ -27,6 +34,15 @@ final class BeltGap {
                     break;
                 end += d;
             }
+            // A feedless stub can be extended around a corner. Retain the
+            // existing direction up to the open end even without a straight suffix.
+            for (int q = p; q > 0 && q < g.size && (g.installedPath[q] || g.junction[q]); q -= d) {
+                var t = Vars.world.build(g.x(q), g.y(q));
+                if (t == null || t.team != team || t.block != Blocks.conveyor || !t.enabled || t.rotation != b.rotation
+                        || network.hasFeed(t) || g.repair[q] != 0)
+                    break;
+                allowStub(g, q, p, d);
+            }
             if (end == gap || end <= 0 || end >= g.size || !g.installedPath[end] || g.residual[end] <= 0
                     || g.requiredTarget[end] == end - d || g.repair[end] != 0)
                 continue;
@@ -35,12 +51,13 @@ final class BeltGap {
                 g.axis[t] = 0;
                 g.requiredTarget[t] = t + d;
             }
-            for (int q = p; q > 0 && q < g.size && g.installedPath[q]; q -= d) {
+            for (int q = p; q > 0 && q < g.size && (g.installedPath[q] || g.junction[q]); q -= d) {
                 var t = Vars.world.build(g.x(q), g.y(q));
                 if (t == null || t.team != team || t.block != Blocks.conveyor || !t.enabled || t.rotation != b.rotation
                         || network.hasFeed(t))
                     break;
                 g.requiredTarget[q] = q + d;
+                g.installedPath[q] = true;
                 g.free[q] = true;
                 g.residual[q] = g.residual[end];
                 g.suffix[q] = g.suffix[end];

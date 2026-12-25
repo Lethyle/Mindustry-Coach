@@ -12,6 +12,7 @@ public class LayoutGrid {
     public final int left, bottom, width, height, size, side, offset;
     public final boolean[] free, destination, protectedTiles, bridgeFree;
     public final boolean[] installedPath, connected, target;
+    public mindustry.world.Block belt;
     public float unitRate, beltRate;
     public final float[] residual;
     public final int[] suffix, axis, spans, isolation;
@@ -27,8 +28,16 @@ public class LayoutGrid {
     public int bridgeRange;
     public boolean hasResidual, hasSpans, localBridges;
     public java.util.function.BooleanSupplier cancelled = () -> false;
+    public LayoutTrace trace;
+    public LayoutFixture neighbor;
+    public final List<LayoutFixture> additionalNeighbors = new ArrayList<>();
     public boolean requireRoute = true;
+    public boolean requireBridge;
+    // Snapshot the constraints used by the final route pass for offline replay.
+    public final java.util.BitSet production = new java.util.BitSet(), corridor = new java.util.BitSet();
+    public String interactions = "";
     final int[] rim, outward;
+    final java.util.BitSet existingJunctions = new java.util.BitSet();
 
     public LayoutGrid(int left, int bottom, int width, int height, mindustry.world.Block block) {
         this(left, bottom, width, height, block.size, block.sizeOffset);

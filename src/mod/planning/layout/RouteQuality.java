@@ -24,6 +24,10 @@ final class RouteQuality {
         occupied = new boolean[g.size];
     }
 
+    float demand(int x, int y) {
+        return rate[pos(x, y)];
+    }
+
     private int pos(int x, int y) {
         return (y - g.bottom) * g.width + x - g.left;
     }
@@ -32,9 +36,13 @@ final class RouteQuality {
         return Integer.signum(delta) * (Math.abs(delta) < g.width ? 1 : g.width);
     }
 
+    static boolean senderAccepts(LayoutGrid grid, int delta, int outward) {
+        return Integer.signum(delta) * (Math.abs(delta) < grid.width ? 1 : grid.width) != -outward;
+    }
+
     private boolean contact(int q, int outward) {
         return next[q] == 0 && g.residual[q] > 0 && g.requiredTarget[q] != q - outward
-                || next[q] != 0 && kind[q] != 2 && kind[q] != 3 && direction(next[q] - q) != -outward;
+                || next[q] != 0 && kind[q] != 2 && kind[q] != 3 && senderAccepts(g, next[q] - q, outward);
     }
 
     // A receiving endpoint only accepts its linked sender. Redirect a blocked
@@ -71,7 +79,31 @@ final class RouteQuality {
         return false;
     }
 
+    // A one-tile slit beside another occupied run strands useful building area.
+    private int gap(int p, int d) {
+        int q = p + d;
+        if (!g.free[q] || next[q] != 0 || occupied[q] || g.destination[q])
+            return 0;
+        int far = q + d;
+        return next[far] != 0 || occupied[far] || g.installedPath[far] ? 1 : 0;
+    }
+
+    private boolean blockedDischarge(LayoutResult r, int receiver, int output) {
+        for (int[] a : r.links)
+            if (a[5] == 1 && pos(a[2], a[3]) == receiver && direction(pos(a[0], a[1]) - receiver) == output - receiver)
+                return true;
+        return false;
+    }
+
+    String failure, breakdown;
+
+    private boolean reject(String reason) {
+        failure = reason;
+        return false;
+    }
+
     boolean assess(LayoutResult r) {
+        failure = null;
         Arrays.fill(next, 0);
         Arrays.fill(kind, 0);
         Arrays.fill(rate, 0);
@@ -86,35 +118,47 @@ final class RouteQuality {
         for (int[] a : r.links) {
             int p = pos(a[0], a[1]), q = pos(a[2], a[3]);
             if (occupied[p] || next[p] != 0 || occupied[q] || p == q)
-                return false;
+                return reject("Overlapping or duplicate tile");
             next[p] = q;
             kind[p] = a[5];
         }
-        int ports = 0, bends = 0, built = 0;
+        r.streams = 0;
+        int gaps = 0, blockedPorts = 0, ports = 0, bends = 0, built = 0;
         for (int i = 0; i < r.links.size(); i++) {
             int[] a = r.links.get(i);
             int p = pos(a[0], a[1]), q = next[p];
             if (kind[p] == 1) {
                 if (kind[q] != 3 && kind[q] != 1)
-                    return false;
+                    return reject("Missing bridge receiver");
+            } else if (kind[p] == 3 && blockedDischarge(r, p, q)) {
+                return reject("Discharge toward incoming bridge");
             } else if (kind[q] == 3 || kind[q] == 1 && direction(next[q] - q) == p - q) {
                 if (kind[p] != 0 || g.installedPath[p] || !repair(r, a, p))
-                    return false;
+                    return reject("Invalid bridge input");
             }
         }
         for (int[] a : r.links) {
             int p = pos(a[0], a[1]), q = next[p];
-            if (!g.installedPath[p] || g.requiredTarget[p] != q || kind[p] == 2)
+            if (next[q] == 0)
+                r.streams++;
+            if (kind[p] == 2 ? !g.existingJunctions.get(p) : !g.installedPath[p] || g.requiredTarget[p] != q)
                 built++;
+            if (!g.installedPath[p])
+                gaps += gap(p, 1) + gap(p, -1) + gap(p, g.width) + gap(p, -g.width);
+            if (!g.installedPath[p] && !g.destination[q] && (g.destination[p - 1] || g.destination[p + 1]
+                    || g.destination[p - g.width] || g.destination[p + g.width]))
+                blockedPorts++;
+            if (a[5] == 2)
+                r.hasCrossing = true;
             if (g.destination[q])
                 ports++;
             else if (next[q] == 0 && g.residual[q] <= 0)
-                return false;
+                return reject("No downstream connection");
             if (next[q] != 0) {
                 inputs[q]++;
                 if (kind[p] != 1 && direction(next[q] - q) != q - p) {
                     if (kind[q] == 2 || next[q] == p)
-                        return false;
+                        return reject("Invalid junction turn or reversal");
                     side[q]++;
                     bends++;
                 }
@@ -132,7 +176,7 @@ final class RouteQuality {
                     count++;
             }
             if (count == 0)
-                return false;
+                return reject("Producer has no outlet at " + a[0] + "," + a[1]);
             for (int i = 0; i < g.rim.length; i++) {
                 int q = p + g.rim[i];
                 if (!contact(q, g.outward[i]))
@@ -140,7 +184,7 @@ final class RouteQuality {
                 float portion = g.unitRate * g.score[p] / count;
                 if (next[q] == 0) {
                     if (reused.merge(g.suffix[q], portion, Float::sum) > g.residual[q] + .00001f)
-                        return false;
+                        return reject("Existing route overloaded");
                     continue;
                 }
                 rate[q] += portion;
@@ -154,20 +198,21 @@ final class RouteQuality {
             if (inputs[p] == 0)
                 queue[tail++] = p;
         }
-        float overload = 0, compression = 0, peakMerge = 0;
+        float overload = 0, compression = 0;
         while (head < tail) {
             int p = queue[head++], q = next[p];
             float cap = g.residual[p] > 0 ? g.residual[p] : g.beltRate;
+            if (g.residual[p] > 0 && rate[p] > cap + .00001f)
+                return reject("Existing conveyor overloaded "+kind[p]+" at "+g.x(p)+","+g.y(p));
             float flow = Math.min(rate[p], cap);
             overload += rate[p] - flow;
             // Side entry requires more free space than rear entry. Treat
             // contention as a ranking signal, never reserve belt capacity.
             if (kind[p] == 0 && side[p] > 0 && rate[p] > 0 && cap > 0) {
                 float utilization = flow / cap;
-                peakMerge = Math.max(peakMerge, utilization);
+
                 compression += side[p] * utilization * utilization * utilization;
-                if (utilization > .9f)
-                    compression += 600 * (utilization - .9f);
+
             }
             if (next[q] != 0) {
                 rate[q] += flow;
@@ -175,13 +220,19 @@ final class RouteQuality {
                     queue[tail++] = q;
             } else if (!g.destination[q]) {
                 float total = reused.merge(g.suffix[q], flow, Float::sum);
-                overload += Math.min(flow, Math.max(0, total - g.residual[q]));
+                if (total > g.residual[q] + .00001f)
+                    return reject("Shared downstream path overloaded");
             }
         }
         if (tail != r.links.size())
-            return false;
-        r.penalty = Math.max(0, peakMerge - .8f) * 1700 + overload * 10000 + compression * 4 + ports * 12 + built
-                + r.bridgeCount * 3 + bends * .25f;
+            return reject("Cycle in transport");
+        if (g.trace != null)
+            breakdown = "Blocked ports " + blockedPorts + " / compression " + compression + " / built " + built
+                    + " / bridge blocks " + r.bridgeCount + " / bends " + bends + " / gaps " + gaps + " / sacrificed "
+                    + r.sacrificed;
+        r.ports = ports;
+        r.overload = overload;
+        r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * .65f;
         return true;
     }
 }

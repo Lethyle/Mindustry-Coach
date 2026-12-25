@@ -9,5 +9,8 @@ public final class LayoutResult {
     // source x/y, target x/y, terminal flag, span flag
     public final List<int[]> links = new ArrayList<>();
     float penalty;
+    public float overload;
+    int ports, streams;
+    boolean hasCrossing;
     public int coverage, sacrificed, bridgeCount, bridgesOnOre;
 }

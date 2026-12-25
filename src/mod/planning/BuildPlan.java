@@ -12,6 +12,30 @@ public final class BuildPlan {
     public final List<PlanStep> steps;
     final BooleanSupplier validContext;
 
+    public BuildPlan transportOnly() {
+        List<PlanStep> routes = new ArrayList<>();
+        for (var step : steps)
+            if (!(step.block instanceof mindustry.world.blocks.production.Drill))
+                routes.add(step);
+        // The native queue owns the drills. Never resubmit a cancelled drill,
+        // but reject a route if another building has taken its footprint.
+        var producers = drillsOnly();
+        return new BuildPlan(routes, () -> {
+            for (var drill : producers.steps)
+                if (drill.check(mindustry.Vars.player.team()) == PlanStep.State.CONFLICT)
+                    return false;
+            return validContext.getAsBoolean();
+        });
+    }
+
+    public BuildPlan drillsOnly() {
+        List<PlanStep> drills = new ArrayList<>();
+        for (var s : steps)
+            if (s.block instanceof mindustry.world.blocks.production.Drill)
+                drills.add(s);
+        return new BuildPlan(drills, validContext);
+    }
+
     public BuildPlan(List<PlanStep> steps) {
         this(steps, () -> true);
     }

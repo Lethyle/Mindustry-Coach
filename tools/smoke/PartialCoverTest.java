@@ -29,11 +29,18 @@ public class PartialCoverTest {
             throw new AssertionError("split");
         if (!Arrays.deepEquals(r.links.toArray(), search.solve(3).links.toArray()))
             throw new AssertionError("unstable");
+        g.beltRate = 2;
+        var packed = new LayoutSearch(g).solve(3);
+        if (packed.coverage != 2 || packed.ports != 1 || packed.overload > 0.00001f)
+            throw new AssertionError("full belt");
+        g.beltRate = 1;
         g.fixed.add(g.candidates.remove(0));
         var continued = new LayoutSearch(g).solve(3);
         if (continued.coverage != 2 || continued.placements.size() != 2
                 || continued.links.stream().filter(a -> a[4] == 1).count() != 2)
             throw new AssertionError("fixed partial");
+        for (int gap = 0; gap <= 4; gap++)
+            parallelBranches(gap);
         var repair = new LayoutResult();
         repair.links.add(new int[] { 1, 2, 2, 2, 0, 0 });
         g.repair[30] = 32;
@@ -48,5 +55,35 @@ public class PartialCoverTest {
                 || repair.links.get(3)[5] != 2)
             throw new AssertionError("gap");
         System.out.println("PASS partial coverage, split, repeated solve and gap with junction");
+    }
+
+    private static void parallelBranches(int gap) {
+        LayoutGrid g = new LayoutGrid(0, 0, 14, 12, 1, 0);
+        g.unitRate = 1;
+        g.beltRate = 2;
+        LayoutResult r = new LayoutResult();
+        for (int y : new int[] { 4, 5 + gap }) {
+            g.score[y * 14 + 2] = 1;
+            r.placements.add(new int[] { 2, y });
+            for (int x = 3; x < 11; x++)
+                r.links.add(new int[] { x, y, x + 1, y, x == 10 ? 1 : 0, 0 });
+            g.destination[y * 14 + 11] = true;
+        }
+        if (!new RouteQuality(g).assess(r))
+            throw new AssertionError("invalid fixture");
+        for (int y = 5; y < 5 + gap; y++)
+            g.free[y * 14 + 3] = true;
+        LayoutResult merged = new TrunkMerge(g).reduce(r);
+        if (merged.links.size() != 9 + gap || merged.ports != 1 || merged.overload > 0)
+            throw new AssertionError("parallel belts");
+        if (gap > 0) {
+            g.free[5 * 14 + 3] = false;
+            if (new TrunkMerge(g).reduce(r).ports != 2)
+                throw new AssertionError("blocked gap");
+            g.free[5 * 14 + 3] = true;
+        }
+        g.beltRate = 1;
+        if (new TrunkMerge(g).reduce(r).ports != 2)
+            throw new AssertionError("overloaded merge");
     }
 }

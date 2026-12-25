@@ -1,0 +1,270 @@
+package mod.ui;
+
+import arc.Core;
+import arc.scene.ui.layout.Table;
+import arc.scene.event.Touchable;
+import arc.util.Log;
+import mindustry.Vars;
+import mod.HeatmapGenerator;
+import mod.debug.PlanningCase;
+import mod.planning.*;
+import mod.planning.layout.*;
+import java.util.*;
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+
+final class PlanDebug {
+    private final PlacementRenderer renderer;
+    private PlanningCase data;
+    private Path pending;
+    private String objective;
+    private int candidate, stage, epoch;
+    private boolean busy;
+    BuildPlan preview;
+    private Table bubble;
+
+    PlanDebug(PlacementRenderer renderer) {
+        this.renderer = renderer;
+    }
+
+    boolean active() {
+        return data != null;
+    }
+
+    void reset() {
+        epoch++;
+        busy = false;
+        pending = null;
+        baseline = null;
+        close();
+    }
+
+    void close() {
+        data = null;
+        preview = null;
+    }
+
+    private void error(int token, Throwable t) {
+        Core.app.post(() -> {
+            if (token == epoch) {
+                busy = false;
+                Log.err(t);
+                Vars.ui.showInfo("Coach diagnostics failed\n" + t);
+            }
+        });
+    }
+
+    private void open() {
+        if (active()) {
+            close();
+            return;
+        }
+        var layout = HeatmapGenerator.layout;
+        if (layout.input == null || layout.plan == null) {
+            Vars.ui.showInfoToast("Preview a plan first", 3f);
+            return;
+        }
+        int token = epoch;
+        busy = true;
+        CompletableFuture.runAsync(() -> {
+            try {
+                var result = new PlanningCase(layout);
+                Core.app.post(() -> {
+                    if (token != epoch)
+                        return;
+                    busy = false;
+                    if (HeatmapGenerator.layout != layout) {
+                        Vars.ui.showInfoToast("Plan changed. Open Debug again.", 3f);
+                        return;
+                    }
+                    data = result;
+                    if (!renderer.visible())
+                        renderer.toggle();
+                    select(result.trace.candidates.indexOf(result.trace.selected));
+                });
+            } catch (Exception e) {
+                error(token, e);
+            }
+        });
+    }
+
+    private LayoutTrace.Candidate current() {
+        return data.trace.candidates.get(candidate);
+    }
+
+    private LayoutTrace.Frame frame() {
+        return current().stages.get(stage);
+    }
+
+    private void select(int i) {
+        candidate = Math.floorMod(i, data.trace.candidates.size());
+        step(current().stages.size() - 1);
+    }
+
+    private void step(int i) {
+        stage = Math.floorMod(i, current().stages.size());
+        List<PlanStep> steps = new ArrayList<>();
+        var v = frame().view;
+        for (int[] a : v.placements)
+            steps.add(new PlanStep(data.plan.drill, a[0], a[1]));
+        ItemRoutes.appendSteps(v.links, steps);
+        preview = new BuildPlan(steps);
+    }
+
+    private void save(boolean solution) {
+        int token = epoch, c = candidate + 1, s = stage + 1;
+        var original = solution ? pending : null;
+        var source = solution ? baseline : data;
+        if (source == null)
+            return;
+        busy = true;
+        try {
+            var state = new PlanningCase.State();
+            CompletableFuture.runAsync(() -> {
+                try {
+                    Path file = source.save(state, original, c, s);
+                    Core.app.post(() -> {
+                        if (token != epoch)
+                            return;
+                        busy = false;
+                        if (!solution) {
+                            pending = file;
+                            baseline = source;
+                            objective = source.plan.key();
+                            close();
+                        }
+                        Vars.ui.showInfo("Saved " + (solution ? "paired solution" : "planning case") + "\n" + file);
+                    });
+                } catch (Exception e) {
+                    error(token, e);
+                }
+            });
+        } catch (Exception e) {
+            error(token, e);
+        }
+    }
+
+    private PlanningCase baseline;
+
+    private String details() {
+        if (!active())
+            return "";
+        var v = frame().view;
+        return (data.matches ? "" : "[scarlet]Replay differs[]  ")
+                + (HeatmapGenerator.layout != data.plan ? "[orange]Snapshot[]  " : "") + "Candidate " + (candidate + 1)
+                + "/" + data.trace.candidates.size() + "   " + current().decision + "\nStage " + (stage + 1) + "/"
+                + current().stages.size() + "   " + frame().name + "\nCoverage " + v.coverage + "/" + data.plan.total
+                + "   Links " + v.links.size()
+                + (current().metrics.isEmpty() ? "" : "\nAssessment   " + current().metrics)
+                + (data.trace.omitted > 0 ? "   Limited trace" : "");
+    }
+
+    boolean paired() {
+        return pending != null;
+    }
+
+    void toggleButton(Table row) {
+        row.button("Debug", mindustry.ui.Styles.defaultt, this::open).width(86).height(40).disabled(b -> busy)
+                .update(b -> b.setText(busy ? "Working..." : active() ? "Close" : "Debug"));
+
+    }
+
+    void pairControls(Table row) {
+        row.button("Save solution", () -> save(true)).height(46).disabled(b -> busy).visible(() -> pending != null);
+
+        row.button("Finish case", () -> {
+            pending = null;
+            baseline = null;
+            objective = null;
+            Vars.ui.showInfoToast("Case closed. Saved files kept.", 3f);
+        }).height(46).disabled(b -> busy);
+
+    }
+
+    void navigation(Table t, int width) {
+        t.defaults().growX().pad(2);
+        t.button("< Plan", mindustry.ui.Styles.defaultt, () -> select(candidate - 1)).height(42);
+        t.button("Plan >", mindustry.ui.Styles.defaultt, () -> select(candidate + 1)).height(42);
+        t.button("Winner", mindustry.ui.Styles.defaultt, () -> select(data.trace.candidates.indexOf(data.trace.selected)))
+                .height(42);
+        t.row();
+        t.button("< Stage", mindustry.ui.Styles.defaultt, () -> step(stage - 1)).height(42);
+        t.button("Stage >", mindustry.ui.Styles.defaultt, () -> step(stage + 1)).height(42);
+
+        t.button("Export", mindustry.ui.Styles.defaultt, () -> save(false)).height(42).disabled(b -> busy);
+        t.row();
+
+        t.table(mindustry.ui.Styles.black3,
+                info -> info.label(this::details).wrap().width(width - 10).pad(4).left().fontScale(.83f)).colspan(3);
+    }
+
+    void installTooltip() {
+        bubble = new Table(mindustry.gen.Tex.button);
+        bubble.visible = false;
+        bubble.touchable = Touchable.disabled;
+        label = bubble.add("").pad(8).get();
+        Core.scene.add(bubble);
+    }
+
+    private arc.scene.ui.Label label;
+
+    void updateTooltip() {
+        String info = active() && renderer.visible() && !Vars.state.isMenu() && !Core.scene.hasMouse() ? hover() : null;
+        bubble.visible = info != null;
+        if (info != null) {
+            if (!info.contentEquals(label.getText())) {
+                label.setText(info);
+                bubble.pack();
+            }
+            bubble.setPosition(
+                    Math.max(0, Math.min(Core.input.mouseX() + 18, Core.graphics.getWidth() - bubble.getWidth())),
+                    Math.max(0, Math.min(Core.input.mouseY() + 18, Core.graphics.getHeight() - bubble.getHeight())));
+        }
+
+    }
+
+    void remove() {
+        reset();
+        if (bubble != null)
+            bubble.remove();
+    }
+
+    private String hover() {
+        int x = Math.round(Core.input.mouseWorldX() / Vars.tilesize),
+                y = Math.round(Core.input.mouseWorldY() / Vars.tilesize);
+        var f = frame();
+        var g = data.plan.input;
+        for (int[] a : f.view.placements) {
+            int u = a[0] + g.offset, v = a[1] + g.offset;
+            if (x >= u && x < u + g.side && y >= v && y < v + g.side) {
+                int count = g.score[(v - g.bottom) * g.width + u - g.left];
+                return data.plan.drill.localizedName + "  " + a[0] + ", " + a[1] + "\nOre tiles " + count
+                        + "   Estimated " + arc.util.Strings.fixed(count * g.unitRate, 2) + "/s";
+            }
+        }
+        int i = 0;
+        for (int[] a : f.view.links) {
+            if (a[0] == x && a[1] == y) {
+                String name = new String[] { "Conveyor", "Bridge sender", "Junction", "Bridge receiver" }[a[5]];
+                String first = f.name;
+                for (int j = 0; j <= stage; j++) {
+                    boolean found = false;
+                    for (int[] b : current().stages.get(j).view.links)
+                        if (Arrays.equals(a, b)) {
+                            found = true;
+                            break;
+                        }
+                    if (found) {
+                        first = current().stages.get(j).name;
+                        break;
+                    }
+                }
+                return name + "  " + x + ", " + y + "  ->  " + a[2] + ", " + a[3] + "\nFirst recorded in " + first
+                        + (f.demand == null ? ""
+                                : "\nEstimated incoming " + arc.util.Strings.fixed(f.demand[i], 2) + "/s");
+            }
+            i++;
+        }
+        return null;
+    }
+}

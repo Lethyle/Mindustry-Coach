@@ -9,7 +9,7 @@ import mindustry.world.Block;
 
 public final class BlockRegistry {
     public static final String[] canonicalOreList = { "copper", "lead", "coal", "sand", "scrap", "titanium",
-            "thorium" };
+            "thorium", "beryllium", "tungsten" };
     public static final String[] canonicalFactoryList = { "graphite-press", "multi-press", "silicon-smelter",
             "silicon-crucible", "kiln", "plastanium-compressor", "phase-weaver", "surge-smelter", "cryofluid-mixer",
             "pyratite-mixer", "blast-mixer", "melter", "separator", "disassembler", "spore-press", "pulverizer",
@@ -28,7 +28,6 @@ public final class BlockRegistry {
     static final Map<String, Integer> hardcodedFactorySizes = new HashMap<>();
 
     // Block lookups
-    static final Map<String, Integer> overlayToOreIndex = new HashMap<>();
     final Map<Block, Integer> factoryIndexMap = new HashMap<>();
     // core size mapping: block name -> tile area
     static final Map<String, Integer> coreSizeMap = new HashMap<>();
@@ -63,10 +62,16 @@ public final class BlockRegistry {
         coreSizeMap.put("core-bastion", 3);
         coreSizeMap.put("core-citadel", 4);
         coreSizeMap.put("core-acropolis", 5);
-        buildOverlayMap();
     }
 
+    final Map<mindustry.type.Item, Integer> drops = new HashMap<>();
+
     BlockRegistry() {
+        for (int i = 0; i < canonicalOreList.length; i++) {
+            var item = Vars.content.item(canonicalOreList[i]);
+            if (item != null)
+                drops.put(item, i + 1);
+        }
         // Build a mapping from Block -> canonical factory index (0-based)
         // name -> index map for quick lookup
         Map<String, Integer> nameToIndex = new HashMap<>();
@@ -80,13 +85,6 @@ public final class BlockRegistry {
             Integer idx = nameToIndex.get(b.name);
             if (idx != null)
                 factoryIndexMap.put(b, idx);
-        }
-    }
-
-    private static void buildOverlayMap() {
-        overlayToOreIndex.clear();
-        for (int i = 0; i < canonicalOreList.length; i++) {
-            overlayToOreIndex.put("ore-" + canonicalOreList[i], i + 1);
         }
     }
 

@@ -16,9 +16,9 @@ public final class ItemRoutes {
     }
 
     public static void capture(LayoutGrid grid, Team team, TransportNetwork network, mindustry.type.Item item) {
-        Block belt = Blocks.conveyor;
+        Block belt = grid.belt == null ? Blocks.conveyor : grid.belt;
         grid.beltRate = ((mindustry.world.blocks.distribution.Conveyor) belt).displayedSpeed;
-        if (Blocks.itemBridge.unlockedNowHost() && !Blocks.itemBridge.isBanned()) {
+        if (mod.mining.MiningDemand.available(Blocks.itemBridge)) {
             grid.bridgeRange = ((ItemBridge) Blocks.itemBridge).range;
         }
         for (int p = 0; p < grid.size; p++) {
@@ -59,12 +59,16 @@ public final class ItemRoutes {
                     && Build.validPlace(Blocks.itemBridge, team, grid.x(p), grid.y(p), 0);
             grid.free[p] = belt.unlockedNowHost() && Build.validPlace(belt, team, grid.x(p), grid.y(p), 0);
         }
-        SideFeedIsolation.capture(grid, team, network);
+        if (belt == Blocks.conveyor) SideFeedIsolation.capture(grid, team, network);
         PlacementRules.capture(grid, team, item);
-        BeltGap.capture(grid, team, network);
+        if (belt == Blocks.conveyor) BeltGap.capture(grid, team, network);
     }
 
     public static void appendSteps(List<int[]> links, List<PlanStep> steps) {
+        appendSteps(links, steps, Blocks.conveyor);
+    }
+
+    public static void appendSteps(List<int[]> links, List<PlanStep> steps, Block belt) {
         for (int[] p : links) {
             PlanStep.Output output = new PlanStep.Output(p[2], p[3], p[5] == 1, p[4] == 1);
             if (p[5] == 3) {
@@ -86,7 +90,7 @@ public final class ItemRoutes {
                         p[4] == 1 ? null : new arc.math.geom.Point2(p[2] - p[0], p[3] - p[1])));
             } else {
                 int dir = p[2] > p[0] ? 0 : p[3] > p[1] ? 1 : p[2] < p[0] ? 2 : 3;
-                steps.add(new PlanStep(Blocks.conveyor, p[0], p[1],
+                steps.add(new PlanStep(belt, p[0], p[1],
                         b -> b.rotation == dir ? State.DONE
                                 : TransportNetwork.looseEnd(b) ? State.OPEN : State.CONFLICT,
                         output, PlanStep.Role.TRANSPORT, dir, null));

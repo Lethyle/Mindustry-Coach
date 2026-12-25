@@ -12,8 +12,16 @@ public final class NativeQueue {
         if (unit == null || Vars.player.dead() || !unit.canBuild())
             return "Select a builder first";
         var progress = new PlanProgress();
-        if (plan == null || !progress.fits(plan))
-            return "Plan changed. Scan again";
+        if (plan == null)
+            return "No plan selected";
+        if (!progress.fits(plan)) {
+            for (int i = 0; i < plan.steps.size(); i++)
+                if (progress.state(i) == PlanStep.State.CONFLICT) {
+                    var step = plan.steps.get(i);
+                    return "Blocked " + step.block.localizedName + " at " + step.x + ", " + step.y;
+                }
+            return "World changed. Refreshing preview";
+        }
         List<PlanStep> pending = new ArrayList<>();
         for (int i = 0; i < plan.steps.size(); i++)
             if (progress.state(i) == PlanStep.State.OPEN)

@@ -12,10 +12,16 @@ public final class MiningLayout {
     public mindustry.world.blocks.production.Drill drill;
     OreVein vein;
 
+    public boolean supports(mindustry.world.blocks.production.Drill type) {
+        return vein == null || MiningDemand.compatible(type, vein.oreType);
+    }
+
     public String key() {
         return vein == null ? null : vein.key();
     }
 
+    public List<MiningLayout> options = java.util.Collections.singletonList(this);
+    public String strategy = "Recommended";
     public String status = "";
 
     public MiningLayout() {
@@ -30,13 +36,43 @@ public final class MiningLayout {
         drills.addAll(result.placements);
         links.addAll(result.links);
         coverage = result.coverage;
+        overload = result.overload;
         sacrificed = result.sacrificed;
         bridgeCount = result.bridgeCount;
         bridgesOnOre = result.bridgesOnOre;
         bridges = bridgeCount > 0;
     }
 
+    public int lanes;
+    public boolean transport;
+
+    public MiningLayout transportPreview() {
+        MiningLayout route = new MiningLayout();
+        route.transport = true;
+        route.lanes = lanes;
+        route.strategy = "Transport";
+        route.vein = vein;
+        route.drill = drill;
+        route.drills.addAll(drills);
+        route.links.addAll(links);
+        route.coverage = coverage;
+        route.total = total;
+        route.overload = overload;
+        route.bridgeCount = bridgeCount;
+        route.bridges = bridges;
+        route.bridgesOnOre = bridgesOnOre;
+        route.sacrificed = sacrificed;
+        route.input = input;
+        route.snapshot = snapshot;
+        route.plan = plan.transportOnly();
+        return route;
+    }
+
     public mod.planning.BuildPlan plan;
+    public mod.planning.layout.LayoutGrid input;
+    public mod.world.WorldSnapshot snapshot;
+    public int total;
+    public float overload;
     public int coverage, sacrificed, bridgeCount, bridgesOnOre;
     public boolean bridges;
 }

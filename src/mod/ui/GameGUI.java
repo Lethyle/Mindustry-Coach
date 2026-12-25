@@ -2,75 +2,712 @@ package mod.ui;
 
 import arc.Core;
 import arc.Events;
-import arc.scene.ui.layout.Table;
-import arc.util.Log;
-import mindustry.game.EventType.StateChangeEvent;
-import mindustry.game.EventType.WorldLoadEvent;
+import arc.input.*;
+import arc.scene.event.Touchable;
+import arc.scene.ui.layout.*;
+import mindustry.Vars;
+import mindustry.gen.Icon;
+import mindustry.ui.Styles;
+import arc.scene.event.InputEvent;
+import arc.scene.event.InputListener;
+import arc.scene.style.TextureRegionDrawable;
+import arc.math.Mathf;
+import arc.math.Interp;
+import arc.util.Time;
+import mindustry.graphics.Pal;
+import mindustry.world.blocks.production.Drill;
+import mindustry.game.EventType.*;
 import mod.HeatmapGenerator;
+import static mod.HeatmapGenerator.catalog;
 
-/**
- * In-game GUI elements shown only when a world/map is loaded. Responsible for
- * the persistent bottom-left Scan button.
- */
-public class GameGUI {
-    private Table scanTable = null;
+public class GameGUI implements InputProcessor {
+    // Copy native styles once, leaving foreground and hover feedback untouched.
+    private static arc.scene.style.Drawable soften(arc.scene.style.Drawable background) {
+        var tint = new arc.graphics.Color(1f, 1f, 1f, .8f);
+        if (background instanceof arc.scene.style.NinePatchDrawable patch) return patch.tint(tint);
+        if (background instanceof TextureRegionDrawable image) return image.tint(tint);
+        return background;
+    }
+
+    private static class Buttons {
+        static final arc.scene.ui.ImageButton.ImageButtonStyle icon =
+                new arc.scene.ui.ImageButton.ImageButtonStyle(Styles.defaulti);
+        static final arc.scene.ui.TextButton.TextButtonStyle text =
+                new arc.scene.ui.TextButton.TextButtonStyle(Styles.defaultt);
+        static final arc.scene.ui.ImageButton.ImageButtonStyle toggle;
+        static {
+            icon.up = soften(icon.up);
+            text.up = soften(text.up);
+            toggle = new arc.scene.ui.ImageButton.ImageButtonStyle(icon);
+            toggle.checked = soften(mindustry.gen.Tex.buttonDown);
+            toggle.imageCheckedColor = Pal.accent;
+        }
+    }
+
+    private final PlacementRenderer renderer = new PlacementRenderer();
+    private final PlanBrowser browser = new PlanBrowser(renderer);
+    private Table root, panel, tab, toolbar, drillMenu;
+    private arc.scene.ui.ImageButton drillButton;
+    private boolean miningCursor;
+    private arc.Graphics.Cursor pickaxe, previousArrow, previousDrill;
+    private String anchor;
+    private float worldX, worldY, slide, headerY = .7f;
+    private boolean moved;
+    private boolean palette, belts, aiming;
+    private int rotation;
+    private arc.Graphics.Cursor activeCursor;
+
+    private mindustry.world.blocks.distribution.Conveyor belt() {
+        return catalog.belt == null ? (mindustry.world.blocks.distribution.Conveyor)mindustry.content.Blocks.conveyor : catalog.belt;
+    }
+
+    private void aim(boolean on) {
+        setMiningCursor(false);
+        renderer.hover = null;
+        aiming = on;
+        palette = belts = false;
+        state = -1;
+    }
+
+    private void preview(int x, int y) {
+        renderer.hover = null;
+        var pt = Core.input.mouseWorld(x,y);
+        var tile = Vars.world.tileWorld(pt.x,pt.y);
+        if (tile == null) return;
+        var b = tile.build;
+        int u = tile.x, v = tile.y, dir = rotation;
+        if (b != null) {
+            float dx = (pt.x-b.x)/Vars.tilesize, dy = (pt.y-b.y)/Vars.tilesize;
+            float radius = Math.max(Math.abs(dx),Math.abs(dy));
+            if (radius < Math.min(.5f,b.block.size*.2f)) dir = -1;
+            else if (Math.abs(dx) >= Math.abs(dy)) {
+                dir = dx > 0 ? 2 : 0;
+                u = b.tileX()+b.block.sizeOffset+(dx > 0 ? b.block.size : -1);
+            } else {
+                dir = dy > 0 ? 3 : 1;
+                v = b.tileY()+b.block.sizeOffset+(dy > 0 ? b.block.size : -1);
+            }
+        }
+        renderer.hover = new mod.planning.Delivery(b,u,v,dir);
+        renderer.legal = false;
+        for (var entry : catalog.entries()) if (entry.key.equals(anchor)) {
+            renderer.legal = renderer.hover.valid(mod.mining.MiningDemand.item(entry.ore),belt());
+            break;
+        }
+    }
+
+    @Override
+    public boolean scrolled(float x, float y) {
+        if (!aiming || y == 0 || !Core.input.ctrl() || !available() || Core.scene.hasMouse()
+                || renderer.hover == null || renderer.hover.building != null) return false;
+        rotation = Math.floorMod(rotation - (int)Math.signum(y), 4);
+        return true;
+    }
+    private long version;
+    private boolean expanded, picking, held, clicked;
+    private Object last;
+    private int state = -1;
 
     public GameGUI() {
-        PlacementRenderer renderer = new PlacementRenderer();
-        PlanBrowser browser = new PlanBrowser(renderer);
-        // Add Scan button when world loads
-        Events.on(WorldLoadEvent.class, e -> Core.app.post(() -> {
-            if (scanTable != null)
-                return;
-            scanTable = new Table();
-            scanTable.left().bottom();
-            // position a little inset from bottom-left
-            scanTable.setPosition(8f, 8f);
-            scanTable.button("Scan", () -> {
-                Log.info("GameGUI: Scan button pressed");
-                HeatmapGenerator.generateAndLabel();
-            }).size(120f, 50f);
-            String hide = "Hide suggestions", show = "Show suggestions";
-            var toggle = scanTable.button(renderer.visible() ? hide : show, renderer::toggle).height(50f).padLeft(6f)
-                    .get();
-            toggle.update(() -> {
-                String text = renderer.visible() ? hide : show;
-                if (!text.contentEquals(toggle.getText()))
-                    toggle.setText(text);
-            });
-            scanTable.row();
-            scanTable.table(browser::controls).colspan(2).left();
-            scanTable.row();
-            scanTable.label(() -> {
-                if (!renderer.visible())
-                    return "";
-                var plan = HeatmapGenerator.activePlan();
-                if (plan == null || plan.steps.isEmpty())
-                    return HeatmapGenerator.layout.status;
-                var progress = renderer.progress;
-                if (progress.conflicts > 0)
-                    return "[scarlet]" + progress.conflicts + " conflicts[]   Checking layout...";
-                if (progress.finished > 0) {
-                    int total = plan.steps.size();
-                    if (progress.finished == total)
-                        return "[green]Plan complete[]   Scan for another";
-                    return progress.finished + " / " + total + " built   Scan to refresh";
-                }
-                return plan.summary;
-            }).colspan(2).left().padLeft(10f);
-            Core.scene.add(scanTable);
-        }));
-
-        // Remove Scan button when returning to menu
+        Events.on(WorldLoadEvent.class, e -> Core.app.post(this::install));
         Events.on(StateChangeEvent.class, e -> {
-            if (e.to == mindustry.core.GameState.State.menu) {
-                Core.app.post(() -> {
-                    if (scanTable != null) {
-                        scanTable.remove();
-                        scanTable = null;
-                    }
-                });
+            if (e.to == mindustry.core.GameState.State.menu)
+                Core.app.post(this::remove);
+        });
+    }
+
+    private void install() {
+        if (Vars.state.isMenu())
+            return;
+        aim(false);
+        expanded = picking = held = clicked = false;
+        state = -1;
+        anchor = null;
+        slide = 0;
+        palette = false;
+        if (root != null)
+            return;
+        renderer.debug.installTooltip();
+        root = new Table();
+        root.setFillParent(true);
+        root.touchable = Touchable.childrenOnly;
+        panel = new Table(Styles.black3);
+        panel.setClip(true);
+        panel.touchable = Touchable.childrenOnly;
+        tab = new Table();
+        tab.button(Icon.hammer, Buttons.icon, 28, () -> expanded = true).size(48).tooltip("Mining planner   Ctrl+P");
+        tab.pack();
+        draggable(tab);
+        toolbar = new Table(Styles.black3);
+        toolbar.margin(4);
+        toolbar.touchable = Touchable.enabled;
+        draggable(toolbar);
+        root.addChild(toolbar);
+        drillMenu = new Table(Styles.black3);
+        drillMenu.visible = false;
+        root.addChild(tab);
+        root.addChild(panel);
+        root.addChild(drillMenu);
+        root.visible(() -> Vars.ui.hudfrag.shown && !Vars.state.isMenu());
+        root.update(this::update);
+        Vars.ui.hudGroup.addChild(root);
+        root.toBack();
+        Core.input.getInputProcessors().insert(0, this);
+    }
+
+    private void draggable(Table control) {
+        control.addCaptureListener(new InputListener() {
+            float startX, startY, originX, originY;
+            boolean dragging;
+            arc.scene.Element pressed;
+
+            @Override
+            public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                if (button != KeyCode.mouseLeft || pointer != 0)
+                    return false;
+                startX = event.stageX;
+                startY = event.stageY;
+                originX = control.x + control.getWidth() / 2;
+                originY = control.y + control.getHeight() / 2;
+                dragging = false;
+                pressed = event.targetActor;
+                while (pressed != null && pressed != control && !(pressed instanceof arc.scene.ui.Button))
+                    pressed = pressed.parent;
+                return true;
+            }
+
+            @Override
+            public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                float dx = event.stageX - startX, dy = event.stageY - startY;
+                if (!dragging) {
+                    if (Mathf.len(dx, dy) < Scl.scl(5))
+                        return;
+                    dragging = true;
+                    // Release only the child button, keeping this gesture's capture.
+                    if (pressed != null && pressed != control)
+                        Core.scene.cancelTouchFocus(pressed);
+                }
+                float sh = Core.scene.getHeight();
+                if (control == tab) {
+                    headerY = Mathf.clamp((originY + dy) / sh);
+                } else {
+                    var point = Core.camera.unproject(originX + dx, originY + dy);
+                    worldX = point.x;
+                    worldY = point.y;
+                    moved = true;
+                }
             }
         });
+    }
+
+    private void remove() {
+        if (root == null)
+            return;
+        setMiningCursor(false);
+        if (pickaxe != null) {
+            pickaxe.dispose();
+            pickaxe = null;
+        }
+        Core.input.removeProcessor(this);
+        renderer.debug.remove();
+        root.remove();
+        root = null;
+        last = null;
+    }
+
+    private boolean available() {
+        return root != null && Vars.ui.hudfrag.shown && !Vars.state.isMenu() && !Core.scene.hasDialog()
+                && !Core.scene.hasKeyboard();
+    }
+
+    private void pick() {
+        aim(false);
+        renderer.debug.close();
+        anchor = null;
+        palette = false;
+        toolbar.visible = false;
+        picking = !picking;
+        if (picking)
+            expanded = true;
+        else
+            setMiningCursor(false);
+    }
+
+    @Override
+    public boolean keyDown(KeyCode key) {
+        if (!available())
+            return false;
+        if (aiming && key == KeyCode.escape) {
+            aim(false);
+            return true;
+        }
+        if (key == KeyCode.p && Core.input.ctrl()) {
+            if (!held)
+                pick();
+            held = true;
+            return true;
+        }
+        if (key == KeyCode.escape && (picking || anchor != null)) {
+            picking = false;
+            setMiningCursor(false);
+            anchor = null;
+            palette = false;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean keyUp(KeyCode key) {
+        if (key != KeyCode.p || !held)
+            return false;
+        held = false;
+        return true;
+    }
+
+    @Override
+    public boolean touchDown(int x, int y, int pointer, KeyCode button) {
+        if ((!picking && anchor == null) || !available() || Core.scene.hasMouse(x, y))
+            return false;
+        if (aiming) {
+            if (button == KeyCode.mouseRight) aim(false);
+            else if (button == KeyCode.mouseLeft) {
+                clicked = true;
+                preview(x,y);
+                if (renderer.hover != null && renderer.legal) {
+                    catalog.delivery = renderer.hover;
+                    aim(false);
+                    HeatmapGenerator.refreshSelection();
+                } else Vars.ui.showInfoToast("Choose a clear output tile or compatible input", 2f);
+            }
+            return true;
+        }
+        if (button == KeyCode.mouseRight) {
+            picking = false;
+            setMiningCursor(false);
+            anchor = null;
+            palette = false;
+            return true;
+        }
+        if (!picking || button != KeyCode.mouseLeft)
+            return false;
+        clicked = true;
+        var point = Core.input.mouseWorld(x, y);
+        var tile = Vars.world.tileWorld(point.x, point.y);
+        if (tile != null) {
+            int id = tile.y * Vars.world.width() + tile.x;
+            for (var entry : catalog.entries()) {
+                if (!entry.tiles.contains(id))
+                    continue;
+                anchor = entry.key;
+                moved = false;
+                worldX = point.x;
+                worldY = point.y;
+                picking = false;
+                setMiningCursor(false);
+                browser.showOverlay();
+                catalog.selectAt(entry.key,id);
+                return true;
+            }
+        }
+        Vars.ui.showInfoToast("Select a mineable vein or change drill type", 2f);
+        return true;
+    }
+
+    @Override
+    public boolean touchUp(int x, int y, int pointer, KeyCode button) {
+        if (!clicked || button != KeyCode.mouseLeft)
+            return false;
+        clicked = false;
+        return true;
+    }
+
+    private final java.util.Map<mindustry.type.Item, Integer> costs = new java.util.LinkedHashMap<>();
+
+    private String increase(mod.mining.MiningLayout layout) {
+        var g = layout.input;
+        if (g == null || g.unitRate <= 0)
+            return "";
+        int supplied = 0;
+        for (int[] d : layout.drills) {
+            int p = (d[1] + g.offset - g.bottom) * g.width + d[0] + g.offset - g.left;
+            if (g.connected[p])
+                supplied += g.score[p];
+        }
+        float rate = Math.max(0, layout.coverage - supplied) * g.unitRate;
+        if (layout.lanes > 0) return "[lightgray]Potential " + arc.util.Strings.fixed(rate,2)
+                + "/s   [green]Belt cap " + arc.util.Strings.fixed(g.beltRate * layout.lanes,2) + "/s";
+        rate = Math.max(0, rate - layout.overload);
+        return "[lightgray]Est. [green]+" + arc.util.Strings.fixed(rate, 2) + "[]/s[]";
+    }
+
+    private String details(mod.mining.MiningLayout layout) {
+        int drills = 0, belts = 0, bridges = 0, crossings = 0;
+        for (var step : layout.plan.steps) {
+            if (step.check(Vars.player.team()) != mod.planning.PlanStep.State.OPEN)
+                continue;
+            if (step.block instanceof Drill)
+                drills++;
+            else if (step.block == mindustry.content.Blocks.itemBridge)
+                bridges++;
+            else if (step.block == mindustry.content.Blocks.junction)
+                crossings++;
+            else
+                belts++;
+            for (var item : step.block.requirements)
+                costs.merge(item.item, Math.round(item.amount * Vars.state.rules.buildCostMultiplier), Integer::sum);
+        }
+        StringBuilder text = new StringBuilder();
+        for (var entry : catalog.entries())
+            if (entry.key.equals(layout.key()))
+                text.append("[accent]").append(entry.name).append("[]    ")
+                        .append(anchor == null ? layout.coverage + "/" + layout.total + " ore" : layout.drill.localizedName)
+                        .append("\n");
+        if (anchor == null && !layout.transport)
+            text.append(drills).append(" drills  ");
+        text.append(belts).append(" belts");
+        if (bridges > 0)
+            text.append("  ").append(bridges).append(" bridges");
+        if (crossings > 0)
+            text.append("  ").append(crossings).append(" junctions");
+        if (anchor == null && !costs.isEmpty()) {
+            text.append("\n[lightgray]Cost[]   ");
+            costs.forEach((name, amount) -> text.append(amount).append(" ").append(name.localizedName).append("   "));
+        }
+        return text.toString().trim();
+    }
+
+    private void move(int delta) {
+        var current = HeatmapGenerator.layout;
+        browser.showOverlay();
+        HeatmapGenerator.variant(Math.floorMod(current.options.indexOf(current) + delta, current.options.size()));
+    }
+
+    private void arrow(Table row, TextureRegionDrawable icon, int delta) {
+        var button = row.button(icon, Buttons.icon, 18, () -> move(delta)).size(42)
+                .disabled(b -> HeatmapGenerator.layout.options.size() < 2).get();
+        button.margin(0);
+        button.getImageCell().pad(0).center();
+        button.getImage().setAlign(arc.util.Align.center);
+    }
+
+    private void queue(boolean drills) {
+        palette = false;
+        if (browser.queue(drills)) {
+            anchor = null;
+            expanded = picking = true;
+            renderer.debug.close();
+        }
+    }
+
+    private void controls(Table t, boolean floating) {
+        var layout = HeatmapGenerator.layout;
+        var drill = layout.drill == null ? HeatmapGenerator.drillType() : layout.drill;
+        if (palette && belts) {
+            for (var b : new mindustry.world.Block[]{mindustry.content.Blocks.conveyor, mindustry.content.Blocks.titaniumConveyor})
+                if (mod.mining.MiningDemand.available(b))
+                    drillMenu.button(new TextureRegionDrawable(b.uiIcon), Buttons.toggle, 26, () -> {
+                        palette = false;
+                        catalog.belt = (mindustry.world.blocks.distribution.Conveyor)b;
+                        HeatmapGenerator.refreshSelection();
+                    }).checked(b == belt()).size(46).tooltip(b.localizedName);
+        } else if (palette && !layout.transport) {
+            drillMenu.table(row -> {
+                int count = 0;
+                for (var b : Vars.content.blocks()) {
+                    if (!(b instanceof Drill candidate) || !mod.mining.MiningDemand.available(candidate)
+                            || !layout.supports(candidate))
+                        continue;
+                    if (count++ % 5 == 0 && count > 1)
+                        row.row();
+                    row.button(new TextureRegionDrawable(b.uiIcon), Buttons.toggle, 26, () -> {
+                        palette = false;
+                        browser.showOverlay();
+                        if (Vars.control.input.block instanceof Drill)
+                            Vars.control.input.block = null;
+                        HeatmapGenerator.chooseDrill((Drill) b);
+                    }).checked(b == drill).size(46).tooltip(b.localizedName);
+                }
+            }).row();
+        }
+        t.table(row -> {
+            row.defaults().pad(2).height(42);
+            drillButton = row.button(new TextureRegionDrawable(drill.uiIcon), Buttons.icon, 26, () -> { palette = !palette || belts; belts = false; state = -1; }).width(44)
+                    .disabled(b -> layout.transport)
+                    .tooltip(layout.transport ? "Drills fixed" : "Change drill").get();
+            if (floating) {
+                var button = row.button(new TextureRegionDrawable(belt().uiIcon), Buttons.icon, 26,
+                        () -> { palette = !palette || !belts; belts = true; state = -1; })
+                        .width(44).tooltip("Change conveyor").get();
+                if (belts) drillButton = button;
+            }
+            arrow(row, Icon.leftOpen, -1);
+            row.table(Styles.black3,
+                    number -> number.add(layout.plan == null ? "..."
+                            : "[accent]" + (layout.options.indexOf(layout) + 1) + "[] / " + layout.options.size())
+                            .width(floating ? 68 : 112).labelAlign(arc.util.Align.center))
+                    .height(42);
+            arrow(row, Icon.rightOpen, 1);
+            row.button(new TextureRegionDrawable(mindustry.content.Blocks.itemBridge.uiIcon), Buttons.toggle, 26,
+                    () -> {
+                        catalog.bridges = !catalog.bridges;
+                        if (layout.transport)
+                            HeatmapGenerator.refreshSelection();
+                        else
+                            catalog.select(catalog.current());
+                    }).checked(catalog.bridges).width(44)
+                    .tooltip(catalog.bridges ? "Use bridges" : "No new bridges");
+            if (floating)
+                row.button(Icon.right, Buttons.toggle, 23, () -> {
+                    aim(true);
+                    Vars.ui.showInfoToast("Pick destination   Ctrl+Scroll to rotate   Esc to cancel", 3f);
+                }).checked(catalog.delivery != null).width(44).tooltip("Choose destination");
+            if (floating)
+                row.button(Icon.cancel, Buttons.icon, 16, () -> {
+                    anchor = null;
+                    palette = false;
+                }).width(40);
+        }).row();
+        if (floating && catalog.modular)
+            t.table(row -> {
+                row.button("-", Buttons.text, () -> { catalog.lanes--; HeatmapGenerator.refreshSelection(); })
+                        .size(36).disabled(b -> catalog.lanes <= 1 || layout.transport);
+                row.add(catalog.lanes + (catalog.lanes == 1 ? " full belt" : " full belts")).width(210).labelAlign(arc.util.Align.center);
+                row.button("+", Buttons.text, () -> { catalog.lanes++; HeatmapGenerator.refreshSelection(); })
+                        .size(36).disabled(b -> layout.transport || catalog.lanes >= 4);
+            }).row();
+        if (floating)
+            t.table(Styles.black3, info -> info.add(layout.plan == null ? layout.status
+                    : layout.transport ? "Transport   " + layout.drills.size() + " fixed drills"
+                    : (layout.lanes > 0 ? layout.coverage + " ore" : layout.coverage + "/" + layout.total + " ore") + "   [lightgray]" + layout.drills.size() + " drills")
+                    .pad(5).center().ellipsis(true)).width(floating ? 388 : 296).pad(2).row();
+        if (floating && layout.plan != null)
+            t.add(increase(layout)).pad(2).row();
+        if (floating && !costs.isEmpty()) {
+            t.table(Styles.black3, row -> {
+                row.margin(5);
+                row.add("[lightgray]Cost").padRight(8);
+                int i = 0;
+                for (var entry : costs.entrySet()) {
+                    if (i++ % 3 == 0 && i > 1) {
+                        row.row();
+                        row.add();
+                    }
+                    var item = entry.getKey();
+                    row.image(item.uiIcon).size(18).tooltip(item.localizedName);
+                    row.add(String.valueOf(entry.getValue())).padLeft(3).padRight(7);
+                }
+            }).width(floating ? 388 : 296).pad(2).row();
+        }
+        t.table(actions -> {
+            actions.defaults().pad(2);
+            if (layout.transport) {
+                actions.button("[accent]Queue transport", Buttons.text, () -> queue(false))
+                        .height(46).width(floating ? 388 : 296).disabled(b -> layout.plan == null || !renderer.visible() || picking);
+                return;
+            }
+            actions.button("[accent]Queue plan", Buttons.text, () -> queue(false)).height(46).width(floating ? 192 : 146)
+                    .disabled(b -> layout.plan == null || !renderer.visible() || picking);
+            actions.button("Drills only", Buttons.text, () -> queue(true)).height(46).width(floating ? 192 : 146)
+                    .disabled(b -> layout.plan == null || !renderer.visible() || picking);
+        }).row();
+    }
+
+    private static final int caseRowHeight = 46 + 2 * 6;
+
+    private void buildPanel(int w, int h, String summary) {
+        panel.clearChildren();
+        panel.margin(8);
+        panel.table(header -> {
+
+            var grip = header.table(Styles.black3, t -> {
+                t.image(Icon.hammerSmall).size(20).padLeft(10);
+                t.add("[accent]Mining planner").left().growX().padLeft(10);
+            }).growX().height(40).get();
+            grip.touchable = Touchable.enabled;
+            grip.addListener(new InputListener() {
+                float offset;
+
+                public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                    offset = event.stageY - panel.y - panel.getHeight() + Scl.scl(28);
+                    return button == KeyCode.mouseLeft;
+                }
+
+                public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                    headerY = Mathf.clamp(event.stageY - offset, panel.getHeight() - Scl.scl(28),
+                            Core.scene.getHeight() - Scl.scl(28)) / Core.scene.getHeight();
+                }
+            });
+            header.button(Icon.cancel, Buttons.icon, 19, () -> {
+                expanded = false;
+                renderer.debug.close();
+                if (anchor == null)
+                    palette = false;
+            }).size(40).padLeft(4);
+        }).growX().row();
+        panel.image().color(Pal.accent).height(2).growX().padTop(4).row();
+        var body = panel.table(t -> {
+            t.top().defaults().padTop(5);
+            if (renderer.debug.active()) {
+                t.table(row -> renderer.debug.navigation(row, w - 24)).row();
+            } else {
+                t.button(picking ? "[accent]Click a vein   []Esc to cancel" : "Select vein   [lightgray]Ctrl+P",
+                        Icon.hammerSmall, Buttons.text, this::pick).growX().height(40).row();
+                var layout = HeatmapGenerator.layout;
+                if (picking && layout.plan != null) {
+                    t.add("[lightgray]Select ore on the map").left().pad(5).row();
+                } else if (layout.plan != null && !layout.plan.steps.isEmpty()) {
+                    t.table(Styles.black3, label -> label.add("[lightgray]" + layout.strategy + "[]" + (anchor == null ? "   " + increase(layout) : "")).pad(5).left().growX())
+                            .growX().row();
+                    t.table(Styles.black3, info -> info.add(summary).wrap().width(w - 32).pad(8).left()).growX().row();
+                } else
+                    t.table(Styles.black3, info -> info.add(layout.status).pad(4)).left().row();
+                if (anchor == null && !picking)
+                    controls(t, false);
+            }
+        }).height(h - 112 - (renderer.debug.paired() ? caseRowHeight : 0)).growX().get();
+        body.setClip(true);
+        panel.row();
+        // Case actions remain available after closing the trace viewer.
+        if (renderer.debug.paired())
+            panel.table(renderer.debug::pairControls).height(46).padTop(6).padBottom(6).growX().row();
+        panel.image().color(arc.graphics.Color.gray).height(1).growX().row();
+        panel.table(row -> {
+            row.defaults().pad(2);
+            row.button(Icon.listSmall, Buttons.icon, () -> {
+                anchor = null;
+                picking = false;
+                browser.open();
+            }).tooltip("Mining sites").size(40);
+            row.button(renderer.visible() ? Icon.eyeSmall : Icon.eyeOffSmall, Buttons.icon, renderer::toggle)
+                    .tooltip("Toggle overlay").size(40);
+            row.button(Icon.refreshSmall, Buttons.icon, HeatmapGenerator::generateAndLabel).tooltip("Scan").size(40);
+            renderer.debug.toggleButton(row);
+            row.button("Dismiss", Buttons.text, () -> catalog.dismiss(catalog.current())).height(40).growX();
+        }).growX().row();
+        panel.setSize(Scl.scl(w), Scl.scl(h));
+        panel.invalidateHierarchy();
+    }
+
+    private void update() {
+        renderer.debug.updateTooltip();
+        float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
+        int w = Math.min(336, (int) (sw / Scl.scl()) - 8);
+        int preferred = (renderer.debug.active() ? 486 : 414) + (renderer.debug.paired() ? caseRowHeight : 0);
+        int h = Math.min(preferred, (int) (sh / Scl.scl()) - 12);
+        var layout = HeatmapGenerator.layout;
+        if (anchor != null && (!anchor.equals(catalog.current()) || !renderer.visible())) {
+            anchor = null;
+            palette = false;
+        }
+        if (aiming && (anchor == null || renderer.debug.active())) aim(false);
+        int mode = ((w * 10000 + h) * 64) + (picking ? 1 : 0) + (palette ? 2 : 0) + (anchor != null ? 4 : 0)
+                + (renderer.debug.active() ? 8 : 0) + (renderer.debug.paired() ? 16 : 0)
+                + (renderer.visible() ? 32 : 0);
+        if (last != layout || mode != state || version != HeatmapGenerator.changeVersion()) {
+            last = layout;
+            state = mode;
+            version = HeatmapGenerator.changeVersion();
+            costs.clear();
+            drillMenu.clearChildren();
+            drillButton = null;
+            String summary = layout.plan == null ? "" : details(layout);
+            buildPanel(w, h, summary);
+            toolbar.clearChildren();
+            if (anchor != null) {
+                controls(toolbar, true);
+                toolbar.pack();
+            }
+        }
+        slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 11f);
+        float fraction = Interp.smooth.apply(slide);
+        float cy = Mathf.clamp(headerY * sh, tab.getHeight() / 2, sh - tab.getHeight() / 2);
+        float bottom = Mathf.clamp(cy + Scl.scl(28) - panel.getHeight(), 0, sh - panel.getHeight());
+        panel.visible = slide > 0;
+        panel.setPosition((fraction - 1) * panel.getWidth(), bottom);
+        tab.visible = slide < 1;
+        tab.setPosition(-fraction * tab.getWidth(), cy - tab.getHeight() / 2);
+        toolbar.visible = anchor != null && !aiming && !renderer.debug.active();
+        if (toolbar.visible) {
+            var pt = Core.camera.project(worldX, worldY);
+            float x = pt.x - toolbar.getWidth() / 2;
+            float y = pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
+            toolbar.setPosition(x, y);
+            toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;
+        }
+        drillMenu.visible = palette && drillButton != null && (belts || !layout.transport)
+                && (anchor != null ? toolbar.visible : panel.visible);
+        if (drillMenu.visible) {
+            drillMenu.pack();
+            var point = drillButton.localToStageCoordinates(arc.util.Tmp.v1.setZero());
+            drillMenu.setPosition(Mathf.clamp(point.x, 0, sw - drillMenu.getWidth()),
+                    point.y + drillButton.getHeight() + Scl.scl(6));
+        }
+        boolean hover = false;
+        if (picking && available() && !Core.scene.hasMouse()) {
+            var point = Core.input.mouseWorld();
+            var tile = Vars.world.tileWorld(point.x, point.y);
+            if (tile != null)
+                for (var e : catalog.entries())
+                    if (e.tiles.contains(tile.y * Vars.world.width() + tile.x)) {
+                        hover = true;
+                        break;
+                    }
+        }
+        if (aiming) {
+            renderer.hover = null;
+            if (available() && !Core.scene.hasMouse()) preview(Core.input.mouseX(), Core.input.mouseY());
+        }
+        setMiningCursor(hover || renderer.hover != null);
+    }
+
+    // White pickaxe with a dark rim. The upper-left point is the click hotspot.
+    private arc.Graphics.Cursor createPickaxe() {
+        String[] pixels = {
+                " ##", "  ####", "    ####", "      ####   ##", "       #### ##",
+                "        #####", "         ###", "        #####", "       ### ###",
+                "      ###   ##", "     ###     ##", "    ###      ##", "   ###        #",
+                "  ###", "  ##"
+        };
+        int scale = Math.max(1, Math.round(Scl.scl(2)));
+        var icon = new arc.graphics.Pixmap(18 * scale, 18 * scale);
+        for (int y = 0; y < pixels.length; y++)
+            for (int x = 0; x < pixels[y].length(); x++)
+                if (pixels[y].charAt(x) == '#')
+                    icon.fillRect((x + 1) * scale, (y + 1) * scale, scale, scale, arc.graphics.Color.white.rgba());
+        var outlined = icon.outline(arc.graphics.Color.black, scale);
+        try {
+            return Core.graphics.newCursor(outlined, 2 * scale, scale);
+        } finally {
+            outlined.dispose();
+            icon.dispose();
+        }
+    }
+
+    private void setMiningCursor(boolean hover) {
+        if (hover == miningCursor || Vars.mobile)
+            return;
+        var arrow = arc.Graphics.Cursor.SystemCursor.arrow;
+        // DesktopInput requests either the arrow or the drill each tick. Make
+        // both resolve to the same hardware cursor for this hover only.
+        if (hover) {
+            if (pickaxe == null)
+                pickaxe = createPickaxe();
+            previousArrow = arc.util.Reflect.get(arrow, "cursor");
+            previousDrill = Vars.ui.drillCursor;
+            activeCursor = aiming ? Vars.ui.targetCursor : pickaxe;
+            arrow.set(activeCursor);
+            Vars.ui.drillCursor = activeCursor;
+            Core.graphics.cursor(activeCursor);
+        } else {
+            if (arc.util.Reflect.get(arrow, "cursor") == activeCursor)
+                arrow.set(previousArrow);
+            if (Vars.ui.drillCursor == activeCursor)
+                Vars.ui.drillCursor = previousDrill;
+            // Arc caches the last cursor by identity, including the arrow enum.
+            Core.graphics.cursor(activeCursor);
+            Core.graphics.restoreCursor();
+        }
+        miningCursor = hover;
     }
 }

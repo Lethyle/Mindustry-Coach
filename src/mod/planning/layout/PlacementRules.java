@@ -15,11 +15,11 @@ import mindustry.world.blocks.distribution.Junction;
  * Game-thread dry runs only. Never submit the preview to the player's queue.
  */
 final class PlacementRules {
-    private static Seq<BuildPlan> line(int x, int y, int dx, int dy, int count) {
+    private static Seq<BuildPlan> line(mindustry.world.Block belt, int x, int y, int dx, int dy, int count) {
         Seq<BuildPlan> plans = new Seq<>();
         int rotation = dx == 1 ? 0 : dy == 1 ? 1 : dx == -1 ? 2 : 3;
         for (int i = 0; i < count; i++)
-            plans.add(new BuildPlan(x + i * dx, y + i * dy, rotation, Blocks.conveyor));
+            plans.add(new BuildPlan(x + i * dx, y + i * dy, rotation, belt));
         return plans;
     }
 
@@ -43,9 +43,11 @@ final class PlacementRules {
                             side = true;
                     if (side)
                         continue;
-                    var plans = line(wx - dx, wy - dy, dx, dy, 3);
-                    if (Blocks.conveyor.getReplacement(plans.get(1), plans) == Blocks.junction
+                    var plans = line(g.belt == null ? Blocks.conveyor : g.belt, wx - dx, wy - dy, dx, dy, 3);
+                    if (plans.first().block.getReplacement(plans.get(1), plans) == Blocks.junction
                             && Build.validPlace(Blocks.junction, team, wx, wy, 0)) {
+                        // This is a proposed replacement, not an installed junction.
+                        g.installedPath[p] = false;
                         g.axis[p] = dx + dy * g.width;
                         g.requiredTarget[p] = 0;
                         g.free[p] = g.junction[p] = true;
@@ -59,6 +61,8 @@ final class PlacementRules {
                         if (TransportNetwork.emits(Vars.world.build(g.x(p + d), g.y(p + d)), wx, wy, null))
                             mask |= Math.abs(d) == 1 ? 1 : 2;
                     if (mask == 1 || mask == 2) {
+                        g.installedPath[p] = true;
+                        g.existingJunctions.set(p);
                         g.axis[p] = mask == 1 ? g.width : 1;
                         g.free[p] = g.junction[p] = true;
                     }
@@ -67,6 +71,8 @@ final class PlacementRules {
                 if (b != null || !g.free[p])
                     continue;
                 for (int d : dirs) {
+                    // A belt facing into the selected building cannot take its output back.
+                    if (g.destination[p+d]) continue;
                     var from = Vars.world.build(g.x(p + d), g.y(p + d));
                     if (from == null || from.team != team || !TransportNetwork.emits(from, wx, wy, item))
                         continue;
@@ -99,8 +105,8 @@ final class PlacementRules {
                     if (end >= g.size || end - p > d * g.bridgeRange || !g.free[end] || !g.bridgeFree[end]
                             || g.axis[end] != 0)
                         continue;
-                    var plans = line(g.x(p), g.y(p), d == 1 ? 1 : 0, d == 1 ? 0 : 1, 1 + (end - p) / d);
-                    Blocks.conveyor.handlePlacementLine(plans);
+                    var plans = line(g.belt == null ? Blocks.conveyor : g.belt, g.x(p), g.y(p), d == 1 ? 1 : 0, d == 1 ? 0 : 1, 1 + (end - p) / d);
+                    plans.first().block.handlePlacementLine(plans);
                     if (plans.size == 2 && plans.first().block == Blocks.itemBridge
                             && plans.peek().block == Blocks.itemBridge) {
                         g.hasSpans = true;

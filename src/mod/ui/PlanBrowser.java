@@ -20,27 +20,24 @@ final class PlanBrowser {
             renderer.toggle();
     }
 
-    void controls(Table row) {
-        row.button("Plans", this::open).width(106).height(46);
-        row.button("<", () -> {
-            showOverlay();
-            catalog.move(-1);
-        }).size(46);
-        row.button(">", () -> {
-            showOverlay();
-            catalog.move(1);
-        }).size(46);
-        row.button("[green]Accept & Build", () -> {
-            String result = NativeQueue.submit(HeatmapGenerator.activePlan());
-            Vars.ui.showInfoToast(result, 4f);
-            if (result.startsWith("Queued "))
-                renderer.handOff();
-        }).height(46).width(180).disabled(b -> !renderer.visible() || HeatmapGenerator.activePlan() == null);
-        row.button("Dismiss", () -> catalog.dismiss(catalog.current())).width(120).height(46)
-                .disabled(b -> !renderer.visible() || catalog.current() == null);
+    boolean queue(boolean drills) {
+        var plan = HeatmapGenerator.activePlan();
+        if (plan == null || !renderer.visible())
+            return false;
+        String result = NativeQueue.submit(drills ? plan.drillsOnly() : plan);
+        if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked "))
+            HeatmapGenerator.refreshSelection();
+        Vars.ui.showInfoToast(result, 4f);
+        if (drills && (result.startsWith("Queued ") || result.equals("Already built or queued"))) {
+            HeatmapGenerator.planTransport();
+        } else if (result.startsWith("Queued ")) {
+            renderer.handOff();
+            return true;
+        }
+        return false;
     }
 
-    private void open() {
+    void open() {
         BaseDialog dialog = new BaseDialog("Coach  /  Mining plans");
         dialog.cont.button("Recommended", () -> {
             dialog.hide();
