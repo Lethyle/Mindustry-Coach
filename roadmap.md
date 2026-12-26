@@ -133,6 +133,12 @@ Further qualification includes individual transfer counts, factories under inter
 - Ground Zero accelerated reference, 1,041 belt observations across five layouts and three passes. Mean absolute errors in items/s for the three reduced copper layouts fell from 0.686, 0.379 and 0.535 to 0.064, 0.026 and 0.038. Two-output copper went from 0.062 to 0.055 and lead from 0.027 to 0.018. Model time was 3.55 to 10.19 ms per layout in this run.
 - Keep qualification open. A separate normal-loop sample after 900 warm-up ticks showed 4.95/s total but mean belt error rose from 0.374 to 0.447 over the next 1,200 ticks. With 1,800 warm-up ticks and 3,600 measured ticks the normal game loop delivered 4.983/s and mean absolute error across 63 conveyors went from 0.678 to 0.058 items/s. Interpret predictions as steady-state estimates. Bridges and junctions are simplified. Factory demand, modded belts, mobile layouts and live multiplayer remain unverified.
 
+#### C20-C22 engine reuse investigation
+
+- [Desktop measurements, source audit and reproduction](tools/engine/REPORT.md) cover 14 layouts, an equal-tick control and a separate normal game loop. Private execution of selected v160.9 methods matched all 780 primary belt counts under controlled ordering. On one normal-loop copper layout mean belt error was 0.01958 items/s.
+- Keep low-cost congestion scoring during search. Evaluate complete candidates using isolated game mechanics and retain the results alongside prepared plans. Account for startup and late starvation before ranking. Avoid shared world and clock state.
+- Research prototype only. Production integration, existing networks, additional devices and multiplayer qualification remain open.
+
 ### Phase D - Drafts and destinations
 
 Shift-click toggles individual outputs in a group from the map or panel. Move destination handles together or individually, including between buildings. Display assigned supply before routing and delivery afterward. Support automatic building entrances, anchored entries and oriented tile groups. Ctrl+wheel rotates while ordinary wheel zooms. Right-click removes an output and reduces requested lines while preserving agreed drills. Permit intentional saturation and show unused potential. Allow drills only, production with collection, or the full plan. Ctrl+Z and Ctrl+Y undo and redo completed draft edits, never committed orders. Esc cancels the gesture.
