@@ -61,6 +61,19 @@ public final class MiningPlanner {
         }
     }
 
+    // Capture request-wide rules and producer positions in one trip to the game
+    // thread.
+    private static final class Inputs {
+        final MiningDemand demand = new MiningDemand();
+        final boolean beltAvailable;
+        final Map<Integer, mindustry.world.Block> producers;
+
+        Inputs(int width, PlanCatalog.Query q) {
+            beltAvailable = q == null || MiningDemand.available(q.belt);
+            producers = PlanRecovery.captureFootprints(width, block -> block instanceof Drill);
+        }
+    }
+
     private MiningLayout search(WorldSnapshot map, boolean live, MiningLayout prior, Drill drill,
             PlanCatalog.Query query) throws Exception {
         int w = map.width, h = map.height;
@@ -101,7 +114,8 @@ public final class MiningPlanner {
         // Keep even currently locked deposits available to the route index.
         List<OreVein> deposits = new ArrayList<>(veins);
         deposits.removeIf(OreVein::extensive);
-        MiningDemand demand = live ? PlanRecovery.onGameThread(MiningDemand::new) : null;
+        Inputs inputs = live ? PlanRecovery.onGameThread(() -> new Inputs(w, query)) : null;
+        MiningDemand demand = live ? inputs.demand : null;
         if (live) {
             if (veins.isEmpty())
                 return new MiningLayout("No ore detected");
@@ -134,9 +148,9 @@ public final class MiningPlanner {
         }
         if (explicit)
             drill = demand.choose(veins.get(0).oreType, drill);
-        if (query != null && !PlanRecovery.onGameThread(() -> MiningDemand.available(query.belt)
-                && (query.delivery == null
-                        || query.delivery.valid(MiningDemand.item(veins.get(0).oreType), query.belt))))
+        if (query != null && (!inputs.beltAvailable || query.delivery != null
+                && !PlanRecovery.onGameThread(() -> query.delivery.valid(
+                        MiningDemand.item(veins.get(0).oreType), query.belt))))
             return new MiningLayout("Destination or conveyor unavailable");
         // Speculative production only. Existing buildings and network capacity
         // always come from the unmodified snapshot.
@@ -235,7 +249,7 @@ public final class MiningPlanner {
         }
         // Recover compatible existing producers before considering empty sites.
         Map<OreVein, List<Drill>> started = live && !sameVein
-                ? PlanRecovery.started(w, veins, v -> v.tiles, Drill.class, drill)
+                ? PlanRecovery.started(inputs.producers, veins, v -> v.tiles, Drill.class, drill)
                 : Collections.emptyMap();
         // An existing supply is not an invitation to repair every remote outpost.
         int lastPhase = !live ? 0 : (sameVein || explicit) ? 2 : 1;
@@ -280,14 +294,8 @@ public final class MiningPlanner {
                         live ? type.size : 2, live ? type.sizeOffset : 0);
                 if (site.candidates.isEmpty() && !sameVein)
                     continue;
-                if (live)
-                    PlanRecovery.onGameThread(() -> {
-                        site.configure(query, demand.network);
-                        return null;
-                    });
-                if (live && (query == null || query.delivery == null) && site.fixed.isEmpty()
-                        && !site.candidates.isEmpty()) {
-
+                Map<MiningSite, OreVein> peers = new LinkedHashMap<>();
+                if (live && (query == null || query.delivery == null)) {
                     OreVein paired = partner(vein, nearby, destinations, approach, type);
                     List<OreVein> neighbors = new ArrayList<>();
                     for (OreVein v : nearby)
@@ -300,19 +308,27 @@ public final class MiningPlanner {
                     for (OreVein other : neighbors) {
                         var peer = MiningSite.create(w, h, other, destinations, blocked, cores, ore, type, type.size,
                                 type.sizeOffset);
-                        PlanRecovery.onGameThread(() -> {
-                            peer.captureRules(demand.network);
-                            return null;
-                        });
+                        peers.put(peer, other);
+                    }
+                }
+                if (live)
+                    PlanRecovery.onGameThread(() -> {
+                        site.configure(query, demand.network);
+                        if (site.fixed.isEmpty() && !site.candidates.isEmpty())
+                            for (MiningSite peer : peers.keySet())
+                                peer.captureRules(demand.network);
+                        return null;
+                    });
+                if (site.fixed.isEmpty() && !site.candidates.isEmpty())
+                    peers.forEach((peer, other) -> {
                         if (peer.fixed.isEmpty() && !peer.candidates.isEmpty()) {
-                            var fixture = new mod.planning.layout.LayoutFixture(peer, other.tiles.size());
+                            var fixture = new LayoutFixture(peer, other.tiles.size());
                             if (site.neighbor == null)
                                 site.neighbor = fixture;
                             else
                                 site.additionalNeighbors.add(fixture);
                         }
-                    }
-                }
+                    });
                 if (routes != null)
                     site.discover = routes.forSite(vein, type);
                 MiningLayout result = solve(site, vein, type, map, blocked, live, query);
@@ -484,13 +500,19 @@ public final class MiningPlanner {
                 .thenComparingLong(m -> -Math.round(m.graph().outputs.stream()
                         .mapToDouble(o -> o.exit.flow * o.exit.flow).sum() * 100000d))
                 .thenComparingInt(m -> m.links.size()));
+        List<MiningLayout> distinct = new ArrayList<>();
+        for (var option : options)
+            if (distinct.stream().noneMatch(o -> MiningVariants.similar(o, option)))
+                distinct.add(option);
+        options.retainAll(distinct);
         if (all && q.target == null) {
             for (var other : current.options)
-                if (options.size() < 3 && other != current && !options.contains(other))
+                if (options.size() < MiningVariants.LIMIT && other != current
+                        && options.stream().noneMatch(o -> MiningVariants.similar(o, other)))
                     options.add(other);
         }
-        if (options.size() > 3)
-            options.subList(3, options.size()).clear();
+        if (options.size() > MiningVariants.LIMIT)
+            options.subList(MiningVariants.LIMIT, options.size()).clear();
         for (var option : options)
             option.options = Collections.unmodifiableList(options);
         return options.get(0);

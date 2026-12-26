@@ -139,6 +139,15 @@ Further qualification includes individual transfer counts, factories under inter
 - Keep low-cost congestion scoring during search. Evaluate complete candidates using isolated game mechanics and retain the results alongside prepared plans. Account for startup and late starvation before ranking. Avoid shared world and clock state.
 - Research prototype only. Production integration, existing networks, additional devices and multiplayer qualification remain open.
 
+#### C23 - Coverage and planner responsiveness
+
+- Cache up to 16 ordered footprint indices across bridge settings. Update candidate conflicts and remaining choices locally during backtracking. Replay costly bridge-free search slices only for matching geometric inputs. Re-evaluate transport and validate the results. Retain the same coverage loss order and node budgets.
+- Capture drill availability, conveyor eligibility and installed drill footprints together. Batch adjacent site rule reads. Keep custom delivery checks and final live validation.
+- Offer up to five recommendations, filtering similar routes after sorting. Keep the existing strategy descriptions. The UI cap still stops some variant generation early. A separate wider shortlist for simulated ranking remains open.
+- Ground Zero desktop lab, median ms of three requests per cap after warm-up. Old three / optimized three / optimized five with geometric caches cleared were copper 123/116/116, one output 48/40/35, bridge-free copper 562/438/563 and lead 166/158/159. Bridge-free with populated caches took 70/83 ms for three/five. Current five includes four distinct options on the one-output fixture. All 48 measured requests matched the baseline geometry signatures at the same cap.
+- The primary bridge-free search found its first routable placement at node 142157 of 142173. Two three-option alternate searches reached the node budget. Optimality remains unproven. No bridge-derived seed changes search order. A temporary comparison against the previous enumerator passed 17200 slices across 400 generated grids including prefix extension and changed masks.
+- Next pass covers simulation optimization, stable neighbor lookups, continuation and deterministic convergence. Require differential tests against actual blocks before adopting faster mechanics. Keep profiling tools local.
+
 ### Phase D - Drafts and destinations
 
 Shift-click toggles individual outputs in a group from the map or panel. Move destination handles together or individually, including between buildings. Display assigned supply before routing and delivery afterward. Support automatic building entrances, anchored entries and oriented tile groups. Ctrl+wheel rotates while ordinary wheel zooms. Right-click removes an output and reduces requested lines while preserving agreed drills. Permit intentional saturation and show unused potential. Allow drills only, production with collection, or the full plan. Ctrl+Z and Ctrl+Y undo and redo completed draft edits, never committed orders. Esc cancels the gesture.

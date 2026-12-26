@@ -14,13 +14,34 @@ final class CoverageSearch {
     final boolean[] taken;
     private final boolean[] omitted;
     final int[] chosen;
-    int count, depth, misses;
     long nodes;
     boolean finished;
+    int count, depth, misses, initialLoss;
+    private final int[][] covering;
+    private final int[] conflicts, remaining;
+
+    // Replay only exposes the same chosen footprints and occupancy to routing.
+    void restore(int[] placement) {
+        Arrays.fill(taken, false);
+        count = 0;
+        for (int p : placement)
+            place(p);
+    }
+
+    // A footprint is legal exactly when no occupied or omitted cell intersects it.
+    private void block(int cell, int delta) {
+        for (int p : covering[cell]) {
+            int before = conflicts[p];
+            conflicts[p] += delta;
+            if (before == 0 || conflicts[p] == 0)
+                for (int d : g.cells)
+                    remaining[p + d] -= delta;
+        }
+    }
 
     CoverageSearch(LayoutGrid grid) {
         this(grid, java.util.stream.IntStream.range(0, grid.size).filter(p -> grid.target[p]).toArray());
-        misses = loss[0] = CoverageBounds.minimumLoss(g, targets);
+        initialLoss = misses = loss[0] = CoverageBounds.minimumLoss(g, targets);
     }
 
     CoverageSearch(LayoutGrid grid, int[] subset) {
@@ -46,26 +67,21 @@ final class CoverageSearch {
         loss = new int[n];
         chosen = new int[n + g.fixed.size()];
         options = new int[targets.length][];
-        // Index placements by target once instead of scanning the entire candidate list
-        // per node.
-        int[] sizes = new int[g.size];
-        for (int p : g.candidates)
-            for (int d : g.cells)
-                sizes[p + d]++;
-        int[][] index = new int[g.size][];
+        covering = CoverageMemo.footprints(g);
+        conflicts = new int[g.size];
+        remaining = new int[g.size];
+        for (int i = 0; i < g.size; i++)
+            remaining[i] = covering[i].length;
         for (int i = 0; i < targets.length; i++)
-            options[i] = index[targets[i]] = new int[sizes[targets[i]]];
-        Arrays.fill(sizes, 0);
-        for (int p : g.candidates)
-            for (int d : g.cells)
-                if (index[p + d] != null)
-                    index[p + d][sizes[p + d]++] = p;
+            options[i] = covering[targets[i]];
         for (int p : g.fixed) {
             if (!fits(p)) {
                 finished = true;
                 return;
             }
             place(p);
+            for (int d : g.cells)
+                block(p + d, 1);
         }
         pivot[0] = -1;
     }
@@ -243,12 +259,15 @@ final class CoverageSearch {
             pivot[0] = -1;
         } else {
             int p = move[depth--];
-            if (p < 0)
+            if (p < 0) {
                 omitted[-p] = false;
-            else {
-                count--;
-                for (int d : g.cells)
+                block(-p, -1);
+            } else {
+                for (int d : g.cells) {
+                    block(p + d, -1);
                     taken[p + d] = false;
+                }
+                count--;
             }
         }
     }
@@ -271,10 +290,7 @@ final class CoverageSearch {
                         int t = targets[i];
                         if (taken[t] || omitted[t])
                             continue;
-                        int possible = 0;
-                        for (int p : options[i])
-                            if (fits(p) && ++possible >= min)
-                                break;
+                        int possible = remaining[t];
                         if (possible == 0 && ++forced > loss[depth])
                             break;
                         if (possible < min) {
@@ -298,17 +314,20 @@ final class CoverageSearch {
                 int k = pivot[depth], p = 0;
                 while (cursor[depth] < options[k].length) {
                     int a = options[k][cursor[depth]++];
-                    if (fits(a)) {
+                    if (conflicts[a] == 0) {
                         p = a;
                         break;
                     }
                 }
-                if (p != 0)
+                if (p != 0) {
                     place(p);
-                else if (loss[depth] > 0 && cursor[depth] == options[k].length) {
+                    for (int d : g.cells)
+                        block(p + d, 1);
+                } else if (loss[depth] > 0 && cursor[depth] == options[k].length) {
                     cursor[depth]++;
                     p = -targets[k];
                     omitted[-p] = true;
+                    block(-p, 1);
                 } else {
                     back();
                     continue;

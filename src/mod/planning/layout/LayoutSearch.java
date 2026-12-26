@@ -217,10 +217,11 @@ public final class LayoutSearch {
             if (!possibleOutlet())
                 return new LayoutResult();
             CoverageSearch search = new CoverageSearch(site);
+            CoverageMemo memo = new CoverageMemo(site);
             TransportOptimizer optimizer = new TransportOptimizer(site);
             int leaves = 0;
             while (!search.finished) {
-                if (search.advance(2048)) {
+                if (memo.next(search)) {
                     if (optimizer.best != null && optimizer.best.coverage > total - search.misses)
                         break;
                     optimizer.evaluate(search, total - search.misses);
@@ -237,6 +238,7 @@ public final class LayoutSearch {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
             }
+            memo.save();
             if ((site.bridgeRange == 0 || total > ordinaryLimit)
                     && (optimizer.best == null || optimizer.best.coverage < total)
                     && site.fixed.isEmpty()) {

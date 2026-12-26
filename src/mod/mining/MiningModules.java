@@ -101,8 +101,8 @@ final class MiningModules {
         if (options.isEmpty())
             return failure(q, "No full rows fit. Try another location");
         options.sort(Comparator.comparingInt(a -> a.links.size()));
-        if (options.size() > 3)
-            options.remove(3);
+        if (options.size() > MiningVariants.LIMIT)
+            options.subList(MiningVariants.LIMIT, options.size()).clear();
         for (var option : options)
             option.options = Collections.unmodifiableList(options);
         return options.get(0);

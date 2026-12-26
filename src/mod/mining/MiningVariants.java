@@ -5,6 +5,8 @@ import java.util.function.Function;
 import mod.planning.layout.*;
 
 final class MiningVariants {
+    static final int LIMIT = 5;
+
     static void noBridges(LayoutGrid g) {
         g.bridgeRange = 0;
         g.localBridges = g.hasSpans = false;
@@ -26,7 +28,7 @@ final class MiningVariants {
         choices.add(main);
         try {
             byte[] baseline = new LayoutFixture(site, main.total).encodeLocal();
-            for (int i = 0; i < 5 && choices.size() < 3; i++) {
+            for (int i = 0; i < 5 && choices.size() < LIMIT; i++) {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
                 LayoutGrid g = variant(site, baseline);
@@ -116,7 +118,7 @@ final class MiningVariants {
             choices.add(seed);
         try {
             byte[] baseline = new LayoutFixture(site, chosen.total).encodeLocal();
-            for (int i = -1; i < 10 && choices.size() < 3; i++) {
+            for (int i = -1; i < 10 && choices.size() < LIMIT; i++) {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
                 LayoutGrid g = variant(site, baseline);
@@ -162,7 +164,7 @@ final class MiningVariants {
                 .allMatch(d -> b.drills.stream().anyMatch(other -> Arrays.equals(d, other)));
     }
 
-    private static boolean similar(MiningLayout a, MiningLayout b) {
+    static boolean similar(MiningLayout a, MiningLayout b) {
         if (a.bridgeCount != b.bridgeCount || a.drills.size() != b.drills.size())
             return false;
         Set<String> used = new HashSet<>();

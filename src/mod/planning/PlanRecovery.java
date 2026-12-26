@@ -39,37 +39,33 @@ public final class PlanRecovery {
     }
 
     /** Snapshot only the requested building types, keyed by occupied world tile. */
-    public static Map<Integer, Block> footprints(int width, Predicate<Block> include) throws Exception {
-        return onGameThread(() -> {
-            Map<Integer, Block> result = new HashMap<>();
-            for (mindustry.gen.Building building : Vars.player.team().data().buildings) {
-                Block block = PlanStep.blockOf(building);
-                if (block == null || !include.test(block))
-                    continue;
-                int first = (building.tileY() + block.sizeOffset) * width + building.tileX() + block.sizeOffset;
-                for (int y = 0; y < block.size; y++)
-                    for (int x = 0; x < block.size; x++)
-                        result.put(first + y * width + x, block);
-            }
-            return result;
-        });
+    public static Map<Integer, Block> captureFootprints(int width, Predicate<Block> include) {
+        Map<Integer, Block> result = new HashMap<>();
+        for (mindustry.gen.Building building : Vars.player.team().data().buildings) {
+            Block block = PlanStep.blockOf(building);
+            if (block == null || !include.test(block))
+                continue;
+            int first = (building.tileY() + block.sizeOffset) * width + building.tileX() + block.sizeOffset;
+            for (int y = 0; y < block.size; y++)
+                for (int x = 0; x < block.size; x++)
+                    result.put(first + y * width + x, block);
+        }
+        return result;
     }
 
     /**
      * Join candidate areas to installed blocks in the caller's deterministic
      * priority order.
      */
-    public static <A, B extends Block> Map<A, List<B>> started(int width, List<A> areas,
-            Function<A, List<Integer>> tiles, Class<B> family, B selected) throws Exception {
-        Map<Integer, Block> existing = footprints(width,
-                b -> family.isInstance(b) && (selected == null || selected == b));
+    public static <A, B extends Block> Map<A, List<B>> started(Map<Integer, Block> existing, List<A> areas,
+            Function<A, List<Integer>> tiles, Class<B> family, B selected) {
         Map<A, List<B>> matches = new LinkedHashMap<>();
         if (existing.isEmpty())
             return matches;
         for (A area : areas)
             for (int p : tiles.apply(area)) {
                 Block block = existing.get(p);
-                if (block == null)
+                if (block == null || !family.isInstance(block) || selected != null && selected != block)
                     continue;
                 List<B> types = matches.computeIfAbsent(area, k -> new ArrayList<>());
                 if (!types.contains(block))
