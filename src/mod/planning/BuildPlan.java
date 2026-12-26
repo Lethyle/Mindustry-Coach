@@ -12,6 +12,20 @@ public final class BuildPlan {
     public final List<PlanStep> steps;
     final BooleanSupplier validContext;
 
+    public Map<mindustry.type.Item, Integer> materials() {
+        Map<mindustry.type.Item, Integer> costs = new LinkedHashMap<>();
+        for (var step : steps)
+            if (step.check(mindustry.Vars.player.team()) == PlanStep.State.OPEN)
+                for (var item : step.block.requirements)
+                    costs.merge(item.item, Math.round(item.amount * mindustry.Vars.state.rules.buildCostMultiplier),
+                            Integer::sum);
+        return costs;
+    }
+
+    public int remainingCost() {
+        return materials().values().stream().mapToInt(Integer::intValue).sum();
+    }
+
     public BuildPlan transportOnly() {
         List<PlanStep> routes = new ArrayList<>();
         for (var step : steps)
@@ -38,6 +52,14 @@ public final class BuildPlan {
             if (step.role == PlanStep.Role.PRIMARY || local.contains(((long) step.x << 32) | (step.y & 0xffffffffL)))
                 selected.add(step);
         return new BuildPlan(selected, validContext);
+    }
+
+    public BuildPlan deliveryOnly(mod.planning.layout.ProductionGraph graph) {
+        var local = collectionOnly(graph);
+        Set<PlanStep> fixed = new HashSet<>(local.steps);
+        List<PlanStep> remaining = new ArrayList<>(steps);
+        remaining.removeIf(fixed::contains);
+        return new BuildPlan(remaining, () -> new PlanProgress().fits(local));
     }
 
     public BuildPlan drillsOnly() {

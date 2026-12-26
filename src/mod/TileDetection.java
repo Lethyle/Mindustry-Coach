@@ -41,11 +41,8 @@ public class TileDetection extends Mod {
             if (scanner != null)
                 scanner.mark(tile);
             changed();
-        }, this::changed, () -> {
-            if (scanner != null)
-                scanner.invalidate();
-            changed();
-        });
+        }, this::changed, () -> planning.explicit(scheduler::request));
+        Events.run(EventType.Trigger.update, planning::prepare);
         new TileInspector();
         new GameGUI();
     }

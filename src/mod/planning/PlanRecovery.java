@@ -17,10 +17,22 @@ public final class PlanRecovery {
     }
 
     public static <T> T onGameThread(Callable<T> read) throws Exception {
-        FutureTask<T> task = new FutureTask<>(read);
+        long start = System.nanoTime();
+        long[] duration = { 0 };
+        FutureTask<T> task = new FutureTask<>(() -> {
+            long entered = System.nanoTime();
+            try {
+                return read.call();
+            } finally {
+                duration[0] = System.nanoTime() - entered;
+            }
+        });
         Core.app.post(task);
         try {
-            return task.get(2, TimeUnit.SECONDS);
+            T result = task.get(2, TimeUnit.SECONDS);
+            PlanTiming.record("game", duration[0]);
+            PlanTiming.record("wait", System.nanoTime() - start - duration[0]);
+            return result;
         } finally {
             task.cancel(false);
         }

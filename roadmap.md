@@ -25,7 +25,7 @@ SandTester baseline on Mindustry 160.9, 25 December 2026. All 19 default selecti
 
 Expose producers, the local collection network, and delivery routes as separately editable parts of one graph. Output ports carry resource, position, direction, estimated supply, capacity and upstream dependencies. A port does not require placing an extra block. Keep alternative collection layouts so delivery distance can influence port placement. Use one mechanics evaluator across all three parts. Verify that changing a destination preserves fixed producers and that a collection-only build exposes usable outputs.
 
-The first implementation exposes an immutable ProductionGraph from each mining option on demand. RouteQuality supplies producer contacts, capped flow and dependencies. A delivery replacement reuses fixed collection geometry. BuildPlan can retain producers and collection steps with their original bridge configuration. Interactive editing and support for changing individual exits are still pending.
+The first implementation exposes an immutable ProductionGraph from each mining option on demand. RouteQuality supplies producer contacts, capped flow and dependencies. A delivery replacement reuses fixed collection geometry. BuildPlan can retain producers and collection steps with their original bridge configuration. Direction and export count apply to the collection as a whole. Moving individual exits belongs to the destination editor.
 
 SandTester copper 7441 beside sand 6935, three runs per policy on 160.9. All returned seven drills, 20/21 coverage, zero junctions, no estimated overload and 1.846 copper/s. Median elapsed times include graph and partial plan construction. Startup and concurrent workload affect timings.
 
@@ -42,13 +42,100 @@ Ground Zero A/C follow-up. Full coordination remains the default for ordinary de
 
 On the isolated Ground Zero fork, 24 independent requests reproduced the same geometry per configuration. With bridges, the resource-only lead approach conflicted with copper on three tiles. Building lead first then planning copper required two junctions. Full coordination and the revised default preserved both routes in either order. The revised SandTester selection matched the ignore-sand control at 31 links and 20/21 coverage in 226 and 275 ms, versus 47 links in 4534 and 4678 ms with full protection.
 
+#### Phase B implementation checklist
+
+- [x] **B1. Independent collection.** Generate local collection candidates with the existing placement, routing and flow evaluator. Expose usable handoffs before choosing delivery. Keep bridge chains intact through their receiver. Distinguish direct delivery from an editable belt exit. Test diagonal necks, obstructed deposits, ordinary layouts and paired rows. Connected ore does not imply connected transport.
+- [x] **B2. Collection direction.** Automatic search compares four faces. The manual picker was retired in B9.
+- [x] **B3. Output count.** Show x/n on the toolbar. For belt exports n is the theoretical minimum from supply requiring export and selected belt capacity, rounded up. Recompute after changing producers or belt tier. Keep fixed drills when reducing x. Maximize delivered flow, then target x-1 full belts and one remainder, or x full belts when intentionally limiting export. Report measured or estimated shortfalls honestly. Test zero, exact capacity, just over capacity, uneven groups and occupied downstream lines. Keep modular requested production distinct from export count.
+- [x] **B4. Fixed plans.** Validate drills only, production with collection, and full construction. Change delivery while preserving locked geometry and untouched exits. Reject disconnected bridges, illegal placements and overload on existing lines. Verify repeatability, cancellation and unchanged native orders. Replay Ground Zero in both orders and SandTester. Compare geometry, per-port flow, cost and timing with the existing baseline before rollout.
+
+The destination control uses Icon.effect. Cost stays on the toolbar and panel. The panel reports estimated delivery, potential, excess and belt loads. Collection orientation is automatic. Outputs changes the number of exported belts independently of the number of modular rows. Drills + collection preserves bridge configurations and leaves the same preview open at Queue delivery. The grid button restores the world toolbar at its saved anchor. Changed tiles refresh automatically and failed placement checks invalidate the cached world.
+
+#### Phase B checks on desktop 160.9
+
+Each result below covers eight direction edits on fixed drills, two passes through east, north, west and south. Timings include planning and game thread validation. They exclude initial selection and game startup. The two passes matched on link hashes, counts and estimated overload. These are small samples.
+
+| Map and deposit | Median ms | Range ms | Links E / N / W / S |
+|---|---:|---:|---|
+| Ground Zero copper 11391 | 121 | 110�136 | 93 / 63 / 71 / 131 |
+| Ground Zero lead 10096 | 110.5 | 75�284 | 54 / 54 / 56 / 56 |
+| SandTester copper 7441 | 176.5 | 158�247 | 33 / 34 / 31 / 31 |
+| SandTester paired sand 7408 | 27 | 26�27 | 99 / 119 / 62 / 58 |
+
+On an isolated Ground Zero copy cleared of non-core player buildings, both build orders retained copper coverage 78 and 70 links, lead coverage 45 and 54 links, and zero estimated overload. Copper geometry matched. Lead geometry changed with the occupied map. Limiting copper to one export left 2.2/s excess. Sand retained 28 drills with 6.2/s excess on one belt and 1.2/s on two.
+
+The search considers retained collectors, directional local layouts and reversed paired rows. It is bounded and does not guarantee a shortest route or a saturated split. A failed edit restores the last valid preview. Live HUD alignment, actual native queue interaction and measured throughput remain separate validation tasks.
+
+#### Phase B completion
+
+- [x] B5.0 Profile live requests and include timings in case exports.
+- [x] B5.1 Validate actual collection faces and group independent exits.
+- [x] B5.2 Show collection, delivery, output markers and exact queue hover previews.
+- [x] B6 Share the candidate pool and preserve the selected construction subsets.
+- [x] B7 Reduce measured repeated work and compare geometry and latency.
+- [x] B8 Prepare likely requests and verify cache consistency.
+
+Auto keeps the original candidate and compares all four directions on the leading drill arrangement for explicit vein requests. Output edits share the same search. Project exits from the exposed drill faces, including bends around corners. Compare adjacent independent lanes alongside distributed exits. Prefer lower remaining material cost at equal overload before optimizing spacing and saturation. Southern detours remain a separate quality issue. Resolve a draft's deposit by stable key before neighbor discovery so it cannot reserve itself.
+
+The existing planner worker prepares up to six requests per focus. During inspection it prioritizes output count, bridge and belt alternatives for the active plan. Otherwise it prepares nearby ordinary deposits and prioritizes hover. Large paired rows depend on the exact selected tile. Explicit matching requests inherit running work. Invalidate on world changes and recheck availability and live placements before publishing. There is no timing cutoff in ranking. Debug archives include inclusive microsecond counters in timing.txt. Nested times overlap.
+
+**December 26 isolated desktop checks.** Ground Zero and SandTester copies cleared of non-core friendly structures. Original automatic baseline has three timed passes after warmup. Updated automatic requests have twelve timed passes per site over four runs. East edits have four paired samples per site. The warm measurement is lookup and live validation only. It excludes speculative work, capture and frame presentation.
+
+| Site | Baseline ms | Auto ms | Links before / after | East fresh / prepared ms |
+|---|---:|---:|---:|---:|
+| Ground Zero copper | 147.3 | 137.6 | 70 / 62 | 31.7 / 6.6 |
+| Ground Zero lead | 157.0 | 169.7 | 54 / 54 | 92.9 / 6.6 |
+| SandTester copper | 199.8 | 200.3 | 31 / 31 | 38.0 / 7.3 |
+| SandTester paired sand | 55.9 | 82.6 | 57 / 57 | 27.6 / 6.1 |
+
+These medians vary with game load. All sixteen direction combinations produced plans. Identical directed-link hashes on all measured automatic repeats. The original PreparationTest compared every retained east option with fresh geometry, overload and coverage, checks cancellation and mismatched requests, and verifies that partial costs sum to full cost. Both saved build-order pairs passed. Desktop hover previews were inspected using synthetic enter and exit events. Live server latency and sustained production remain unmeasured.
+
+### Phase B corrective pass
+
+- [x] B9 Remove the compass. Keep four internal directions. Manual orientation deferred indefinitely.
+- [x] B10 Retain the current preview while an edit is pending and guard queue actions.
+- [x] B11 Reuse the snapshot for unchanged world revisions.
+- [x] B12 Prepare output count, bridge and belt choices on the planner worker. Retain up to 12 complete results and validate placements on reuse.
+- [x] B13 Reconsider unlocked collection on destination edits. Keep committed collection fixed.
+- [x] B14 Allow parallel approaches beside cores. Keep factory output protection and reject multiple belts pinned to one tile.
+- [x] B15 Compare prepared and fresh layouts and check stale and cancelled work. Exercise three one-output variants on Ground Zero with and without lead built.
+- [x] B16 Measure HUD events and retained heap in an isolated desktop game.
+- [x] B17 Run smoke and build-order checks and verify desktop deployment.
+
+RouteProbe runs only in the disposable caseLab profile. It clears friendly non-core buildings there. The 24 positive cases cover the core center, two southern tiles and one eastern tile, with two additional negative pinned-entry checks. Destination cases use planner calls. The HUD test fires alternating minus and plus button events after preparation and observes uiDrawEnd. Across 20 events per build, median time fell from 104.7 to 7.8 ms and p95 from 112.1 to 14.5 ms. Empty frames fell from 277 to zero. This excludes physical input, cold selection and server latency.
+
+A separate run measured 56,292 KiB of live game heap after 20 edits and 51,053 KiB after clearing 11 ready entries while retaining the snapshot. Approximate difference 5.1 MiB. This is a GC comparison, not a byte attribution or process memory limit. Recheck on larger maps before increasing cache capacity.
+
+Deferred work includes south-facing collection geometry and direct output dragging.
+
 ### Phase C - Flow visualization
 
 Show estimated per-stream rates on proposed belts, with horizontal or rotated labels on long runs and external labels on short segments where space permits. Prioritize merges, branches, exits and warnings as the camera zooms out. Cache flow results between edits. Keep existing infrastructure clear outside debug mode. Distinguish extraction potential, supplied flow and estimated delivery.
 
+First benchmark isolated engine updates against analytical flow, including warm-up, steady-state rates, runtime, update order and repeatability. Investigate reuse of real block behavior before committing to a separate deterministic simulator. Defer automatic simulation-driven topology edits. Start with fixed screen-size text and variable label density. Group contributing and resulting rates close to merges. Show existing network values only in debug mode.
+
+#### Phase C desktop implementation and evidence
+
+C1-C3 reuse RouteQuality and ProductionGraph. Each segment retains incoming demand alongside clipped supply. Assumptions include mean sharing across eligible contacts, nominal drill conditions and a receiving destination. Engine updates remain an offline reference because item timing and update order affect short samples.
+
+C4-C7 use cached graph values and fixed screen-size labels. Show new steps only, prioritize limits, exports, arrivals and merges, and reduce density at distance. Hover over the first four panel bars to identify delivery paths. Debug hover estimates existing belt load. Unused potential is inferred from output count and may include local restrictions. No changes to candidate ranking.
+
+C8 Ground Zero isolated desktop probe (tools/smoke/FlowProbe.java via RouteProbe). Real block updates at fixed delta for 1800 warm-up and 3600 measurement ticks, twice forward and once reversed per layout. Copper 7.17-7.18 vs 7.20 predicted, three reduced variants 4.98-5.00 vs 5.00 and lead 4.13 vs 4.15 items/s. Update loop 9-45 ms excluding placement. Gate priority, fallback and blocked checks passed. Twenty prepared HUD output edits took 7.56 ms median and 14.35 ms p95 to UI draw. Keep the harness restricted to disposable caseLab worlds.
+
+Further qualification includes individual transfer counts, factories under intermittent demand, modded belts, mobile layouts and live multiplayer. Aggregate arrival tests cannot establish exact per-lane sharing.
+
+#### C9-C19 desktop follow-up
+
+- Show analytical values immediately. Refine the inspected layout in a cancellable background task using fixed ticks, drill contacts, conveyor spacing and different side and rear acceptance thresholds. Keep the approximation marker. Do not change routing or ranking when estimates arrive.
+- Highlight a delivery path and its bar on hover. Click to pin. Resolve label density against the plan before viewport clipping so panning keeps the same anchors. Allow distant labels where space permits.
+- Settings > Mindustry Coach offers Legacy, Outlined, Tinted (default) and Minimal with a fixed placeholder terrain sample. Tinted uses 18% dark backing and 10% channel color in the preview and world. Flow values default to Junctions. Hidden, Outputs only, Important values and Detailed are also available.
+- Wrap long status messages and defer panel rebuilding during a press. The isolated desktop test held Select vein through a world revision. Twenty output changes had no blank frames and a median of 7.71 ms to draw.
+- Ground Zero accelerated reference, 1,041 belt observations across five layouts and three passes. Mean absolute errors in items/s for the three reduced copper layouts fell from 0.686, 0.379 and 0.535 to 0.064, 0.026 and 0.038. Two-output copper went from 0.062 to 0.055 and lead from 0.027 to 0.018. Model time was 3.55 to 10.19 ms per layout in this run.
+- Keep qualification open. A separate normal-loop sample after 900 warm-up ticks showed 4.95/s total but mean belt error rose from 0.374 to 0.447 over the next 1,200 ticks. With 1,800 warm-up ticks and 3,600 measured ticks the normal game loop delivered 4.983/s and mean absolute error across 63 conveyors went from 0.678 to 0.058 items/s. Interpret predictions as steady-state estimates. Bridges and junctions are simplified. Factory demand, modded belts, mobile layouts and live multiplayer remain unverified.
+
 ### Phase D - Drafts and destinations
 
-Move destination handles together or individually, including between buildings. Display assigned supply before routing and delivery afterward. Support automatic building entrances, anchored entries and oriented tile groups. Ctrl+wheel rotates while ordinary wheel zooms. Right-click removes an output and reduces requested lines while preserving agreed drills. Permit intentional saturation and show unused potential. Allow drills only, production with collection, or the full plan. Ctrl+Z and Ctrl+Y undo and redo completed draft edits, never committed orders. Esc cancels the gesture.
+Shift-click toggles individual outputs in a group from the map or panel. Move destination handles together or individually, including between buildings. Display assigned supply before routing and delivery afterward. Support automatic building entrances, anchored entries and oriented tile groups. Ctrl+wheel rotates while ordinary wheel zooms. Right-click removes an output and reduces requested lines while preserving agreed drills. Permit intentional saturation and show unused potential. Allow drills only, production with collection, or the full plan. Ctrl+Z and Ctrl+Y undo and redo completed draft edits, never committed orders. Esc cancels the gesture.
 
 ### Phase E - Branches
 

@@ -107,144 +107,158 @@ final class RouteQuality {
     }
 
     boolean assess(LayoutResult r, ProductionGraph.Builder graph) {
-        failure = null;
-        Arrays.fill(next, 0);
-        Arrays.fill(kind, 0);
-        Arrays.fill(rate, 0);
-        Arrays.fill(inputs, 0);
-        Arrays.fill(side, 0);
-        Arrays.fill(occupied, false);
-        for (int[] a : r.placements) {
-            int p = pos(a[0] + g.offset, a[1] + g.offset);
-            for (int d : g.cells)
-                occupied[p + d] = true;
-        }
-        for (int[] a : r.links) {
-            int p = pos(a[0], a[1]), q = pos(a[2], a[3]);
-            if (occupied[p] || next[p] != 0 || occupied[q] || p == q)
-                return reject("Overlapping or duplicate tile");
-            next[p] = q;
-            kind[p] = a[5];
-        }
-        r.streams = 0;
-        int gaps = 0, blockedPorts = 0, ports = 0, bends = 0, built = 0;
-        for (int i = 0; i < r.links.size(); i++) {
-            int[] a = r.links.get(i);
-            int p = pos(a[0], a[1]), q = next[p];
-            if (kind[p] == 1) {
-                if (kind[q] != 3 && kind[q] != 1)
-                    return reject("Missing bridge receiver");
-            } else if (kind[p] == 3 && blockedDischarge(r, p, q)) {
-                return reject("Discharge toward incoming bridge");
-            } else if (kind[q] == 3 || kind[q] == 1 && direction(next[q] - q) == p - q) {
-                if (graph != null || kind[p] != 0 || g.installedPath[p] || !repair(r, a, p))
-                    return reject("Invalid bridge input");
+        long started = System.nanoTime();
+        try {
+            failure = null;
+            Arrays.fill(next, 0);
+            Arrays.fill(kind, 0);
+            Arrays.fill(rate, 0);
+            Arrays.fill(inputs, 0);
+            Arrays.fill(side, 0);
+            Arrays.fill(occupied, false);
+            for (int[] a : r.placements) {
+                int p = pos(a[0] + g.offset, a[1] + g.offset);
+                for (int d : g.cells)
+                    occupied[p + d] = true;
             }
-        }
-        for (int[] a : r.links) {
-            int p = pos(a[0], a[1]), q = next[p];
-            if (next[q] == 0)
-                r.streams++;
-            if (kind[p] == 2 ? !g.existingJunctions.get(p) : !g.installedPath[p] || g.requiredTarget[p] != q)
-                built++;
-            if (!g.installedPath[p])
-                gaps += gap(p, 1) + gap(p, -1) + gap(p, g.width) + gap(p, -g.width);
-            if (!g.installedPath[p] && !g.destination[q] && (g.destination[p - 1] || g.destination[p + 1]
-                    || g.destination[p - g.width] || g.destination[p + g.width]))
-                blockedPorts++;
-            if (a[5] == 2)
-                r.hasCrossing = true;
-            if (g.destination[q])
-                ports++;
-            else if (next[q] == 0 && g.residual[q] <= 0)
-                return reject("No downstream connection");
-            if (next[q] != 0) {
-                inputs[q]++;
-                if (kind[p] != 1 && direction(next[q] - q) != q - p) {
-                    if (kind[q] == 2 || next[q] == p)
-                        return reject("Invalid junction turn or reversal");
-                    side[q]++;
-                    bends++;
+            for (int[] a : r.links) {
+                int p = pos(a[0], a[1]), q = pos(a[2], a[3]);
+                if (occupied[p] || next[p] != 0 || occupied[q] || p == q)
+                    return reject("Overlapping or duplicate tile");
+                next[p] = q;
+                kind[p] = a[5];
+                // Optional explicit handoff after extending a local collector.
+                if (graph != null && a.length > 6 && a[6] == 1)
+                    graph.collecting.add(p);
+            }
+            r.streams = 0;
+            int gaps = 0, blockedPorts = 0, ports = 0, bends = 0, built = 0;
+            for (int i = 0; i < r.links.size(); i++) {
+                int[] a = r.links.get(i);
+                int p = pos(a[0], a[1]), q = next[p];
+                if (kind[p] == 1) {
+                    if (kind[q] != 3 && kind[q] != 1)
+                        return reject("Missing bridge receiver");
+                } else if (kind[p] == 3 && blockedDischarge(r, p, q)) {
+                    return reject("Discharge toward incoming bridge");
+                } else if (kind[q] == 3 || kind[q] == 1 && direction(next[q] - q) == p - q) {
+                    if (graph != null || kind[p] != 0 || g.installedPath[p] || !repair(r, a, p))
+                        return reject("Invalid bridge input");
                 }
             }
-        }
-        Map<Integer, Float> reused = new HashMap<>();
-        for (int[] a : r.placements) {
-            int p = pos(a[0] + g.offset, a[1] + g.offset);
-            if (graph != null) graph.producer(p);
-            if (g.connected[p])
-                continue;
-            int count = 0;
-            for (int i = 0; i < g.rim.length; i++) {
-                int q = p + g.rim[i];
-                if (g.destination[q] || contact(q, g.outward[i]))
-                    count++;
+            for (int[] a : r.links) {
+                int p = pos(a[0], a[1]), q = next[p];
+                if (next[q] == 0)
+                    r.streams++;
+                if (kind[p] == 2 ? !g.existingJunctions.get(p) : !g.installedPath[p] || g.requiredTarget[p] != q)
+                    built++;
+                if (!g.installedPath[p])
+                    gaps += gap(p, 1) + gap(p, -1) + gap(p, g.width) + gap(p, -g.width);
+                if (!g.installedPath[p] && !g.destination[q] && (g.destination[p - 1] || g.destination[p + 1]
+                        || g.destination[p - g.width] || g.destination[p + g.width]))
+                    blockedPorts++;
+                if (a[5] == 2)
+                    r.hasCrossing = true;
+                if (g.destination[q])
+                    ports++;
+                else if (next[q] == 0 && g.residual[q] <= 0)
+                    return reject("No downstream connection");
+                if (next[q] != 0) {
+                    inputs[q]++;
+                    if (kind[p] != 1 && direction(next[q] - q) != q - p) {
+                        if (kind[q] == 2 || next[q] == p)
+                            return reject("Invalid junction turn or reversal");
+                        side[q]++;
+                        bends++;
+                    }
+                }
             }
-            if (count == 0)
-                return reject("Producer has no outlet at " + a[0] + "," + a[1]);
-            for (int i = 0; i < g.rim.length; i++) {
-                int q = p + g.rim[i];
-                float portion = g.unitRate * g.score[p] / count;
-                if (!contact(q, g.outward[i])) {
-                    if (graph != null && g.destination[q]) graph.direct(p, q, portion);
+            Map<Integer, Float> reused = new HashMap<>();
+            for (int[] a : r.placements) {
+                int p = pos(a[0] + g.offset, a[1] + g.offset);
+                if (graph != null)
+                    graph.producer(p);
+                if (g.connected[p])
                     continue;
+                int count = 0;
+                for (int i = 0; i < g.rim.length; i++) {
+                    int q = p + g.rim[i];
+                    if (g.destination[q] || contact(q, g.outward[i]))
+                        count++;
                 }
-                if (graph != null) {
-                    if (next[q] == 0) graph.direct(p, q, portion);
-                    else graph.contact(p, q);
+                if (count == 0)
+                    return reject("Producer has no outlet at " + a[0] + "," + a[1]);
+                for (int i = 0; i < g.rim.length; i++) {
+                    int q = p + g.rim[i];
+                    float portion = g.unitRate * g.score[p] / count;
+                    if (!contact(q, g.outward[i])) {
+                        if (graph != null && g.destination[q])
+                            graph.direct(p, q, portion);
+                        continue;
+                    }
+                    if (graph != null) {
+                        if (next[q] == 0)
+                            graph.direct(p, q, portion);
+                        else
+                            graph.contact(p, q);
+                    }
+                    if (next[q] == 0) {
+                        if (reused.merge(g.suffix[q], portion, Float::sum) > g.residual[q] + .00001f)
+                            return reject("Existing route overloaded");
+                        continue;
+                    }
+                    rate[q] += portion;
+                    if (next[q] - q != g.outward[i])
+                        side[q]++;
                 }
-                if (next[q] == 0) {
-                    if (reused.merge(g.suffix[q], portion, Float::sum) > g.residual[q] + .00001f)
-                        return reject("Existing route overloaded");
-                    continue;
-                }
-                rate[q] += portion;
-                if (next[q] - q != g.outward[i])
-                    side[q]++;
             }
-        }
-        int head = 0, tail = 0;
-        for (int[] a : r.links) {
-            int p = pos(a[0], a[1]);
-            if (inputs[p] == 0)
-                queue[tail++] = p;
-        }
-        float overload = 0, compression = 0;
-        while (head < tail) {
-            int p = queue[head++], q = next[p];
-            float cap = g.residual[p] > 0 ? g.residual[p] : g.beltRate;
-            if (g.residual[p] > 0 && rate[p] > cap + .00001f)
-                return reject("Existing conveyor overloaded "+kind[p]+" at "+g.x(p)+","+g.y(p));
-            float flow = Math.min(rate[p], cap);
-            if (graph != null) graph.link(p, q, kind[p], flow, cap, next[q] != 0);
-            overload += rate[p] - flow;
-            // Side entry requires more free space than rear entry. Treat
-            // contention as a ranking signal, never reserve belt capacity.
-            if (kind[p] == 0 && side[p] > 0 && rate[p] > 0 && cap > 0) {
-                float utilization = flow / cap;
+            int head = 0, tail = 0;
+            for (int[] a : r.links) {
+                int p = pos(a[0], a[1]);
+                if (inputs[p] == 0)
+                    queue[tail++] = p;
+            }
+            float overload = 0, compression = 0;
+            while (head < tail) {
+                int p = queue[head++], q = next[p];
+                float cap = g.residual[p] > 0 ? g.residual[p] : g.beltRate;
+                if (g.residual[p] > 0 && rate[p] > cap + .00001f)
+                    return reject("Existing conveyor overloaded " + kind[p] + " at " + g.x(p) + "," + g.y(p));
+                float flow = Math.min(rate[p], cap);
+                if (graph != null)
+                    graph.link(p, q, kind[p], flow, cap, rate[p], next[q] != 0);
+                overload += rate[p] - flow;
+                // Side entry requires more free space than rear entry. Treat
+                // contention as a ranking signal, never reserve belt capacity.
+                if (kind[p] == 0 && side[p] > 0 && rate[p] > 0 && cap > 0) {
+                    float utilization = flow / cap;
 
-                compression += side[p] * utilization * utilization * utilization;
+                    compression += side[p] * utilization * utilization * utilization;
 
+                }
+                if (next[q] != 0) {
+                    rate[q] += flow;
+                    if (--inputs[q] == 0)
+                        queue[tail++] = q;
+                } else if (!g.destination[q]) {
+                    float total = reused.merge(g.suffix[q], flow, Float::sum);
+                    if (total > g.residual[q] + .00001f)
+                        return reject("Shared downstream path overloaded");
+                }
             }
-            if (next[q] != 0) {
-                rate[q] += flow;
-                if (--inputs[q] == 0)
-                    queue[tail++] = q;
-            } else if (!g.destination[q]) {
-                float total = reused.merge(g.suffix[q], flow, Float::sum);
-                if (total > g.residual[q] + .00001f)
-                    return reject("Shared downstream path overloaded");
-            }
+            if (tail != r.links.size())
+                return reject("Cycle in transport");
+            if (g.trace != null)
+                breakdown = "Blocked ports " + blockedPorts + " / compression " + compression + " / built " + built
+                        + " / bridge blocks " + r.bridgeCount + " / bends " + bends + " / gaps " + gaps
+                        + " / sacrificed "
+                        + r.sacrificed;
+            r.ports = ports;
+            r.overload = overload;
+            r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * .65f;
+            return true;
+        } finally {
+            mod.planning.PlanTiming.record("flow", System.nanoTime() - started);
         }
-        if (tail != r.links.size())
-            return reject("Cycle in transport");
-        if (g.trace != null)
-            breakdown = "Blocked ports " + blockedPorts + " / compression " + compression + " / built " + built
-                    + " / bridge blocks " + r.bridgeCount + " / bends " + bends + " / gaps " + gaps + " / sacrificed "
-                    + r.sacrificed;
-        r.ports = ports;
-        r.overload = overload;
-        r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * .65f;
-        return true;
     }
 }

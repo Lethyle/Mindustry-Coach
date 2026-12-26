@@ -19,13 +19,22 @@ public final class LayoutSearch {
         Collections.sort(site.fixed);
     }
 
-    /** Use a private, disposable grid. Leave room for one collecting belt
+    /**
+     * Use a private, disposable grid. Leave room for one collecting belt
      * outside every candidate footprint, then discharge to open ground.
-     * Virtual outlets are planning boundaries and never construction steps. */
+     * Virtual outlets are planning boundaries and never construction steps.
+     */
     public LayoutResult collect(int total) {
-        if (site.candidates.isEmpty()) return new LayoutResult();
+        return collect(total, -1);
+    }
+
+    public LayoutResult collect(int total, int direction) {
+        if (site.candidates.isEmpty() && site.fixed.isEmpty())
+            return new LayoutResult();
         int left = site.width, bottom = site.height, right = 0, top = 0;
-        for (int p : site.candidates) {
+        var origins = new ArrayList<>(site.candidates);
+        origins.addAll(site.fixed);
+        for (int p : origins) {
             int x = p % site.width, y = p / site.width;
             left = Math.min(left, x - 2);
             bottom = Math.min(bottom, y - 2);
@@ -37,7 +46,9 @@ public final class LayoutSearch {
             if (x < left || x > right || y < bottom || y > top) {
                 site.free[p] = site.bridgeFree[p] = site.destination[p] = false;
             } else if (x == left || x == right || y == bottom || y == top) {
-                if (site.free[p] && !site.installedPath[p]) {
+                boolean face = direction < 0 || direction == 0 && x == right || direction == 1 && y == top
+                        || direction == 2 && x == left || direction == 3 && y == bottom;
+                if (face && site.free[p] && !site.installedPath[p]) {
                     site.destination[p] = true;
                     site.free[p] = site.bridgeFree[p] = false;
                 }
@@ -193,97 +204,106 @@ public final class LayoutSearch {
     }
 
     public LayoutResult solve(int total) {
-        if (!site.requireRoute || site.beltRate <= 0 || site.unitRate <= 0 || total <= 0
-                || java.util.stream.IntStream.range(0, site.size).filter(i -> site.target[i]).count() != total)
-            return weighted();
-        for (float rate : site.residual)
-            if (rate > 0) {
-                site.hasResidual = true;
-                break;
-            }
-        if (!possibleOutlet())
-            return new LayoutResult();
-        CoverageSearch search = new CoverageSearch(site);
-        TransportOptimizer optimizer = new TransportOptimizer(site);
-        int leaves = 0;
-        while (!search.finished) {
-            if (search.advance(2048)) {
-                if (optimizer.best != null && optimizer.best.coverage > total - search.misses)
+        long started = System.nanoTime();
+        try {
+            if (!site.requireRoute || site.beltRate <= 0 || site.unitRate <= 0 || total <= 0
+                    || java.util.stream.IntStream.range(0, site.size).filter(i -> site.target[i]).count() != total)
+                return weighted();
+            for (float rate : site.residual)
+                if (rate > 0) {
+                    site.hasResidual = true;
                     break;
-                optimizer.evaluate(search, total - search.misses);
-                leaves++;
-            }
-            if (optimizer.best != null && (optimizer.attempts >= 48 || search.misses > total - optimizer.best.coverage))
-                break;
-            // A route finder cannot prove global infeasibility. Bound failed
-            // route attempts separately from the geometric search.
-            if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192)
-                    || leaves >= 400 || site.bridgeRange == 0 && search.nodes >= 150000)
-                break;
-            if (site.cancelled.getAsBoolean())
-                throw new java.util.concurrent.CancellationException();
-        }
-        if ((site.bridgeRange == 0 || total > ordinaryLimit) && (optimizer.best == null || optimizer.best.coverage < total)
-                && site.fixed.isEmpty()) {
-            CoverageSearch lanes = new CoverageSearch(site);
-            for (int axis = 0; axis < 2; axis++)
-                for (int phase = 0; phase < (site.side * 2 + 1) * (total > ordinaryLimit ? 1 : 9); phase++) {
-                    if (site.cancelled.getAsBoolean())
-                        throw new java.util.concurrent.CancellationException();
-                    lanes.laneSeed(axis, phase, optimizer);
                 }
-        }
-        if (optimizer.best != null) {
-            var result = new TrunkMerge(site).reduce(optimizer.best);
-            if (site.trace != null)
-                site.trace.winner(result, "Branch merging");
-            result = new NetworkSearch(site).improve(result);
-            // Use the same approach search after a neighbor becomes real infrastructure.
-            if (result.ports == 1 && !result.links.isEmpty()) {
-                LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();
-                if (direct != null && direct.penalty < result.penalty && direct.links.size() <= result.links.size()) {
-                    result = direct;
-                    if (site.trace != null)
-                        site.trace.winner(result, "Simpler core approach");
+            if (!possibleOutlet())
+                return new LayoutResult();
+            CoverageSearch search = new CoverageSearch(site);
+            TransportOptimizer optimizer = new TransportOptimizer(site);
+            int leaves = 0;
+            while (!search.finished) {
+                if (search.advance(2048)) {
+                    if (optimizer.best != null && optimizer.best.coverage > total - search.misses)
+                        break;
+                    optimizer.evaluate(search, total - search.misses);
+                    leaves++;
                 }
+                if (optimizer.best != null
+                        && (optimizer.attempts >= 48 || search.misses > total - optimizer.best.coverage))
+                    break;
+                // A route finder cannot prove global infeasibility. Bound failed
+                // route attempts separately from the geometric search.
+                if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192)
+                        || leaves >= 400 || site.bridgeRange == 0 && search.nodes >= 150000)
+                    break;
+                if (site.cancelled.getAsBoolean())
+                    throw new java.util.concurrent.CancellationException();
             }
-
-            if (site.hasResidual
-                    && result.streams > Math.ceil((result.coverage * site.unitRate - .00001f) / site.beltRate))
-                result = independent(total, result);
-            result = trimUnused(result);
-            SideFeedIsolation.includeRepairs(site, result);
-            if (site.trace != null)
-                site.trace.winner(result, "Final repairs");
-            if (site.neighbor != null) {
-                List<LayoutFixture> peers = new ArrayList<>();
-                peers.add(site.neighbor);
-                peers.addAll(site.additionalNeighbors);
-                List<LayoutResult> plans = new ArrayList<>();
-                for (LayoutFixture peer : peers) {
-                    LayoutResult other = peer.independent(site.cancelled);
-                    LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
-                    // A later reroute must preserve previously compatible corridors.
-                    for (int i = 0; proposal != result && i < plans.size(); i++) {
-                        var previous = peers.get(i).grid;
-                        var prior = plans.get(i);
-                        if (new PlanCoordinator(site, proposal, previous, prior).conflict()
-                                && !new PlanCoordinator(site, result, previous, prior).conflict())
-                            proposal = result;
+            if ((site.bridgeRange == 0 || total > ordinaryLimit)
+                    && (optimizer.best == null || optimizer.best.coverage < total)
+                    && site.fixed.isEmpty()) {
+                CoverageSearch lanes = new CoverageSearch(site);
+                for (int axis = 0; axis < 2; axis++)
+                    for (int phase = 0; phase < (site.side * 2 + 1) * (total > ordinaryLimit ? 1 : 9); phase++) {
+                        if (site.cancelled.getAsBoolean())
+                            throw new java.util.concurrent.CancellationException();
+                        lanes.laneSeed(axis, phase, optimizer);
                     }
-                    if (site.trace != null)
-                        site.trace.winner(proposal, "After neighbor comparison");
-                    result = proposal;
-                    plans.add(other);
-                }
             }
-            return coordinateRoute(result);
+            if (optimizer.best != null) {
+                var result = new TrunkMerge(site).reduce(optimizer.best);
+                if (site.trace != null)
+                    site.trace.winner(result, "Branch merging");
+                result = new NetworkSearch(site).improve(result);
+                // Use the same approach search after a neighbor becomes real infrastructure.
+                if (result.ports == 1 && !result.links.isEmpty()) {
+                    LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();
+                    if (direct != null && direct.penalty < result.penalty
+                            && direct.links.size() <= result.links.size()) {
+                        result = direct;
+                        if (site.trace != null)
+                            site.trace.winner(result, "Simpler core approach");
+                    }
+                }
+
+                if (site.hasResidual
+                        && result.streams > Math.ceil((result.coverage * site.unitRate - .00001f) / site.beltRate))
+                    result = independent(total, result);
+                result = trimUnused(result);
+                SideFeedIsolation.includeRepairs(site, result);
+                if (site.trace != null)
+                    site.trace.winner(result, "Final repairs");
+                if (site.neighbor != null) {
+                    List<LayoutFixture> peers = new ArrayList<>();
+                    peers.add(site.neighbor);
+                    peers.addAll(site.additionalNeighbors);
+                    List<LayoutResult> plans = new ArrayList<>();
+                    for (LayoutFixture peer : peers) {
+                        LayoutResult other = peer.independent(site.cancelled);
+                        LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
+                        // A later reroute must preserve previously compatible corridors.
+                        for (int i = 0; proposal != result && i < plans.size(); i++) {
+                            var previous = peers.get(i).grid;
+                            var prior = plans.get(i);
+                            if (new PlanCoordinator(site, proposal, previous, prior).conflict()
+                                    && !new PlanCoordinator(site, result, previous, prior).conflict())
+                                proposal = result;
+                        }
+                        if (site.trace != null)
+                            site.trace.winner(proposal, "After neighbor comparison");
+                        result = proposal;
+                        plans.add(other);
+                    }
+                }
+                return coordinateRoute(result);
+            }
+            return new LayoutResult();
+        } finally {
+            mod.planning.PlanTiming.record("solve", System.nanoTime() - started);
         }
-        return new LayoutResult();
     }
 
     public LayoutResult coordinateRoute(LayoutResult result) {
-        if (site.production.isEmpty() || result.links.isEmpty()) return result;
+        if (site.production.isEmpty() || result.links.isEmpty())
+            return result;
         var coordinator = new PlanCoordinator(site, result, site, new LayoutResult());
         LayoutResult next = coordinator.protectProduction();
         if (site.trace != null) {

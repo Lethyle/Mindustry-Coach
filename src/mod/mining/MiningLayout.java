@@ -22,6 +22,8 @@ public final class MiningLayout {
 
     public List<MiningLayout> options = java.util.Collections.singletonList(this);
     public String strategy = "Recommended";
+    int cost;
+    public String timing = "";
     public String status = "";
 
     public MiningLayout() {
@@ -43,26 +45,100 @@ public final class MiningLayout {
         bridges = bridgeCount > 0;
     }
 
-    /** Analyze only published options requested by the editor. Pinned exits
-     * append a physical belt on the virtual destination after validation. */
+    /**
+     * Analyze only published options requested by the editor. Pinned exits
+     * append a physical belt on the virtual destination after validation.
+     */
     public mod.planning.layout.ProductionGraph network() {
         var route = new mod.planning.layout.LayoutResult();
         route.placements.addAll(drills);
         for (var link : links) {
             int p = (link[1] - input.bottom) * input.width + link[0] - input.left;
-            if (!input.destination[p]) route.links.add(link);
+            if (!input.destination[p])
+                route.links.add(link);
         }
         return mod.planning.layout.ProductionGraph.analyze(input, route, vein.oreType);
     }
 
+    public MiningLayout original;
+    public int direction = -1;
+    public mod.planning.Delivery destination;
+    private mod.planning.layout.ProductionGraph cached;
+
+    public mod.planning.layout.ProductionGraph graph() {
+        if (cached == null)
+            cached = network();
+        return cached;
+    }
+
+    public mod.planning.layout.FlowEstimate evaluation;
+
+    public void evaluateFlow() {
+        if (evaluation != null && evaluation.cancelled())
+            evaluation = null;
+        if (!editable() || evaluation != null && (!evaluation.finished || evaluation.values != null))
+            return;
+        if (evaluation == null) {
+            var block = input.belt == null ? mindustry.content.Blocks.conveyor : input.belt;
+            if (block instanceof mindustry.world.blocks.distribution.Conveyor)
+                evaluation = mod.planning.layout.FlowEstimate.request(graph(),
+                        ((mindustry.world.blocks.distribution.Conveyor) block).speed);
+        }
+    }
+
+    public boolean editable() {
+        if (plan == null || input == null || vein == null)
+            return false;
+        try {
+            return exports() > 0;
+        } catch (IllegalArgumentException unavailable) {
+            return false;
+        }
+    }
+
+    public mod.planning.BuildPlan subset(boolean drillsOnly, boolean collection) {
+        return drillsOnly ? plan.drillsOnly() : collection ? plan.collectionOnly(graph()) : plan;
+    }
+
+    public int exports() {
+        return (int) graph().outputs.stream().filter(o -> o.exit.kind >= 0).count();
+    }
+
+    public int minimumExports() {
+        if (lanes > 0)
+            return lanes;
+        double supply = graph().outputs.stream().filter(o -> o.exit.kind >= 0)
+                .mapToDouble(o -> o.exit.flow).sum() + overload;
+        return input.beltRate <= 0 ? 0 : (int) Math.ceil((supply - .00001) / input.beltRate);
+    }
+
     public int lanes;
-    public boolean transport;
+    public boolean transport, deliveryOnly;
+
+    public MiningLayout deliveryPreview() {
+        var remaining = transportPreview();
+        remaining.deliveryOnly = true;
+        remaining.strategy = "Delivery";
+        remaining.plan = plan.deliveryOnly(graph());
+        return remaining;
+    }
 
     public MiningLayout transportPreview() {
-        MiningLayout route = new MiningLayout();
+        var route = copy();
         route.transport = true;
-        route.lanes = lanes;
         route.strategy = "Transport";
+        route.plan = plan.transportOnly();
+        return route;
+    }
+
+    MiningLayout copy() {
+        MiningLayout route = new MiningLayout();
+        route.original = original;
+        route.direction = direction;
+        route.destination = destination;
+        route.transport = transport;
+        route.lanes = lanes;
+        route.strategy = strategy;
         route.vein = vein;
         route.drill = drill;
         route.drills.addAll(drills);
@@ -76,7 +152,8 @@ public final class MiningLayout {
         route.sacrificed = sacrificed;
         route.input = input;
         route.snapshot = snapshot;
-        route.plan = plan.transportOnly();
+        route.plan = plan;
+        route.cached = cached;
         return route;
     }
 

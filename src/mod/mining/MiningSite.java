@@ -21,10 +21,13 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
             belt = q.belt;
             delivery = q.delivery;
         }
-        if (belt == null) belt = mindustry.content.Blocks.conveyor;
+        if (belt == null)
+            belt = mindustry.content.Blocks.conveyor;
         captureRules(network);
-        if (delivery != null) delivery.restrict(this);
+        if (delivery != null)
+            delivery.restrict(this);
     }
+
     mod.planning.layout.RouteContext context;
 
     public boolean fullyServed() {
@@ -73,7 +76,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
 
     void captureRules(mod.planning.layout.TransportNetwork network) {
         long version = mod.HeatmapGenerator.changeVersion();
-        cancelled = () -> version != mod.HeatmapGenerator.changeVersion();
+        cancelled = () -> Thread.currentThread().isInterrupted() || version != mod.HeatmapGenerator.changeVersion();
         Team team = Vars.player.team();
         context = new mod.planning.layout.RouteContext(this, team, Vars.world.width());
         if (!MiningDemand.available(drill) || !MiningDemand.compatible(drill, oreId)) {

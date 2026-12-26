@@ -99,6 +99,7 @@ public final class PlanningCase {
             try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 if (original == null) {
                     entry(z, "grid.bin", input);
+                    text(z, "timing.txt", plan.timing);
                     npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "case.txt",
                             "Format 1\nMap " + state.map + "\nGame build " + state.build + "\nPlan " + plan.key()

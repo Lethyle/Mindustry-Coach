@@ -42,6 +42,7 @@ final class PlanDebug {
     void close() {
         data = null;
         preview = null;
+        network = null;
     }
 
     private void error(int token, Throwable t) {
@@ -61,7 +62,7 @@ final class PlanDebug {
         }
         var layout = HeatmapGenerator.layout;
         if (!renderer.planRequested() || layout.input == null || layout.plan == null) {
-            Vars.ui.showInfoToast("Preview a plan first", 3f);
+            mod.ui.PlannerNotice.show("Preview a plan first", 3f);
             return;
         }
         int token = epoch;
@@ -74,7 +75,7 @@ final class PlanDebug {
                         return;
                     busy = false;
                     if (HeatmapGenerator.layout != layout) {
-                        Vars.ui.showInfoToast("Plan changed. Open Debug again.", 3f);
+                        mod.ui.PlannerNotice.show("Plan changed. Open Debug again.", 3f);
                         return;
                     }
                     data = result;
@@ -176,7 +177,7 @@ final class PlanDebug {
             pending = null;
             baseline = null;
             objective = null;
-            Vars.ui.showInfoToast("Case closed. Saved files kept.", 3f);
+            mod.ui.PlannerNotice.show("Case closed. Saved files kept.", 3f);
         }).height(46).disabled(b -> busy);
 
     }
@@ -185,7 +186,8 @@ final class PlanDebug {
         t.defaults().growX().pad(2);
         t.button("< Plan", mindustry.ui.Styles.defaultt, () -> select(candidate - 1)).height(42);
         t.button("Plan >", mindustry.ui.Styles.defaultt, () -> select(candidate + 1)).height(42);
-        t.button("Winner", mindustry.ui.Styles.defaultt, () -> select(data.trace.candidates.indexOf(data.trace.selected)))
+        t.button("Winner", mindustry.ui.Styles.defaultt,
+                () -> select(data.trace.candidates.indexOf(data.trace.selected)))
                 .height(42);
         t.row();
         t.button("< Stage", mindustry.ui.Styles.defaultt, () -> step(stage - 1)).height(42);
@@ -229,6 +231,21 @@ final class PlanDebug {
             bubble.remove();
     }
 
+    private TransportNetwork network;
+    private long revision = -1;
+
+    private String existingLoad(int x, int y) {
+        var b = Vars.world.build(x, y);
+        if (b == null || b.team != Vars.player.team() ||
+                !(b.block instanceof mindustry.world.blocks.distribution.Conveyor))
+            return "";
+        if (network == null || revision != HeatmapGenerator.changeVersion()) {
+            network = new TransportNetwork();
+            revision = HeatmapGenerator.changeVersion();
+        }
+        return "\nExisting estimate " + FlowLabels.number(network.estimatedLoad(b)) + "/s";
+    }
+
     private String hover() {
         int x = Math.round(Core.input.mouseWorldX() / Vars.tilesize),
                 y = Math.round(Core.input.mouseWorldY() / Vars.tilesize);
@@ -260,6 +277,7 @@ final class PlanDebug {
                     }
                 }
                 return name + "  " + x + ", " + y + "  ->  " + a[2] + ", " + a[3] + "\nFirst recorded in " + first
+                        + existingLoad(x, y)
                         + (f.demand == null ? ""
                                 : "\nEstimated incoming " + arc.util.Strings.fixed(f.demand[i], 2) + "/s");
             }

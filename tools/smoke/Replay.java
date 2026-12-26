@@ -11,7 +11,7 @@ public class Replay {
         try (var files = Files.list(dir)) {
             for (Path file : files.filter(p -> p.toString().endsWith(".case")).sorted().toArray(Path[]::new)) {
                 Files.copy(file, dir.resolve("TileData.npy"), StandardCopyOption.REPLACE_EXISTING);
-                HeatmapGenerator.generateAndLabel();
+                HeatmapGenerator.replaySnapshot();
                 System.out.println("RESULT " + file.getFileName() + " "
                         + Arrays.deepToString(HeatmapGenerator.placements.toArray()));
             }

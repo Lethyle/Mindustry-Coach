@@ -1,0 +1,148 @@
+package mod.ui;
+
+import arc.Core;
+import arc.graphics.Color;
+import arc.graphics.g2d.*;
+import arc.scene.Element;
+import arc.scene.ui.Button;
+import arc.scene.ui.layout.Scl;
+import arc.util.Align;
+import mindustry.Vars;
+import mindustry.content.Blocks;
+import mindustry.gen.Icon;
+import mindustry.ui.*;
+import mindustry.ui.dialogs.SettingsMenuDialog.SettingsTable;
+
+public final class OverlaySettings {
+    private static final String STYLE = "coach-overlay-style", FLOW = "coach-flow-mode";
+    private static final String[] styles = { "Legacy", "Outlined", "Tinted", "Minimal" };
+    private static final String[] modes = { "Hidden", "Outputs only", "Junctions", "Important values", "Detailed" };
+    private static final String[] descriptions = { "Hide rates on the map.", "Show exports and arrivals.",
+            "Show merges, crossings and outputs.", "Include restrictions and changes in supply.",
+            "Repeat rates along longer runs." };
+
+    static int style() {
+        return index(STYLE, styles);
+    }
+
+    static int mode() {
+        return index(FLOW, modes);
+    }
+
+    private static int index(String key, String[] values) {
+        String value = Core.settings.getString(key, values[2]);
+        for (int i = 0; i < values.length; i++)
+            if (values[i].equals(value))
+                return i;
+        return 2;
+    }
+
+    static void install() {
+        Vars.ui.settings.addCategory("Mindustry Coach", Icon.hammer, t -> {
+            t.pref(new SettingsTable.Setting(STYLE) {
+                public void add(SettingsTable table) {
+                    table.table(cards -> {
+                        cards.add("[accent]Planning overlay").colspan(2).padBottom(10).row();
+                        float w = Math.min(236, (Core.graphics.getWidth() / Scl.scl() - 92) / 2);
+                        for (int i = 0; i < 4; i++) {
+                            int id = i;
+                            Button b = new Button(Styles.togglet);
+                            b.add(new Sample(i)).size(w, w * .48f).row();
+                            b.label(() -> style() == id ? "[accent]" + styles[id] : styles[id]).pad(5);
+                            b.clicked(() -> Core.settings.put(STYLE, styles[id]));
+                            b.update(() -> b.setChecked(style() == id));
+                            cards.add(b).pad(3);
+                            if (i % 2 == 1)
+                                cards.row();
+                        }
+                    }).row();
+                }
+            });
+            t.pref(new SettingsTable.Setting(FLOW) {
+                public void add(SettingsTable table) {
+                    table.add("[accent]Flow values").padTop(14).row();
+                    table.table(row -> {
+                        row.button(Icon.left, () -> cycle(-1)).size(42);
+                        row.label(() -> modes[mode()]).width(190).labelAlign(Align.center);
+                        row.button(Icon.right, () -> cycle(1)).size(42);
+                    }).pad(5).row();
+                    table.label(() -> "[lightgray]" + descriptions[mode()]).wrap().width(300).labelAlign(Align.center)
+                            .padBottom(12).row();
+                }
+            });
+        });
+    }
+
+    static void cycle(int d) {
+        Core.settings.put(FLOW, modes[Math.floorMod(mode() + d, modes.length)]);
+    }
+
+    // Mask bits E,N,W,S. Only connected faces open the perimeter.
+    static void channel(int style, float x, float y, float s, int mask, int dir, Color color, float alpha,
+            boolean mark) {
+        float r = .42f * s;
+        if (style == 2) {
+            Draw.color(Color.black, alpha * .18f);
+            Fill.square(x, y, .49f * s);
+            Draw.color(color, alpha * .10f);
+            Fill.square(x, y, .49f * s);
+        }
+        Draw.color(color, alpha);
+        Lines.stroke(s * (style == 3 ? .05f : .058f));
+        for (int i = 0; i < 4; i++) {
+            int dx = arc.math.geom.Geometry.d4x(i), dy = arc.math.geom.Geometry.d4y(i);
+            float a = x + dx * r, b = y + dy * r;
+            if ((mask & (1 << i)) == 0)
+                Lines.line(a - dy * r, b + dx * r, a + dy * r, b - dx * r);
+            else
+                for (int f = -1; f <= 1; f += 2)
+                    Lines.line(a - f * dy * r, b + f * dx * r, a - f * dy * r + dx * s * .08f,
+                            b + f * dx * r + dy * s * .08f);
+        }
+        if (mark) {
+            float dx = arc.math.geom.Geometry.d4x(dir) * s * .16f, dy = arc.math.geom.Geometry.d4y(dir) * s * .16f;
+            for (int f = -1; f <= 1; f += 2)
+                Lines.line(x - dx - f * dy, y - dy + f * dx, x + dx, y + dy);
+        }
+    }
+
+    private static final class Sample extends Element {
+        final int id;
+
+        Sample(int id) {
+            this.id = id;
+            touchable = arc.scene.event.Touchable.disabled;
+        }
+
+        public void draw() {
+            float s = width / 10;
+            for (int i = 0; i < 10; i++)
+                for (int j = 0; j < 5; j++) {
+                    Draw.color(Color.white, parentAlpha);
+                    Draw.rect((i < 5 ? Blocks.stone : Blocks.snow).region, x + (i + .5f) * s, y + (j + .5f) * s, s, s);
+                }
+            int m = mode();
+            for (int i = 1; i <= 8; i++) {
+                belt(i, 2, i == 4 ? 7 : 5, 0, s, i > 4, m > 0 && i == 7 ? "3.60" : m >= 2 && i == 2 ? "2.40" : null);
+                if (i <= 4)
+                    belt(i, 3, i == 4 ? 12 : 5, i == 4 ? 3 : 0, s, false, m >= 2 && i == 2 ? "1.20" : null);
+            }
+            Draw.reset();
+        }
+
+        void belt(int i, int j, int mask, int dir, float s, boolean delivery, String text) {
+            float a = x + (i + .5f) * s, b = y + (j + .5f) * s;
+            Color c = delivery ? Color.cyan : Color.valueOf("32cd9c");
+            if (id == 0) {
+                Draw.color(c, parentAlpha);
+                Lines.stroke(.07f * s);
+                Lines.line(a - s * .5f, b, a + (dir == 0 ? s * .5f : 0), b);
+                if (dir == 3)
+                    Lines.line(a, b, a, b - s * .5f);
+            } else
+                channel(id, a, b, s, mask, dir, c, parentAlpha, text == null && (id != 3 || i % 3 == 1));
+            if (text != null)
+                Fonts.outline.draw(text, a, b, Color.white, .65f, false, Align.center);
+        }
+    }
+}

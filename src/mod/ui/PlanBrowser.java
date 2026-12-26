@@ -19,15 +19,20 @@ final class PlanBrowser {
         renderer.requestPreview();
     }
 
-    boolean queue(boolean drills) {
+    boolean queue(boolean drills, boolean collection) {
         var plan = HeatmapGenerator.activePlan();
         if (!renderer.planRequested() || plan == null || !renderer.visible())
             return false;
-        String result = NativeQueue.submit(drills ? plan.drillsOnly() : plan);
-        if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked "))
-            HeatmapGenerator.refreshSelection();
-        Vars.ui.showInfoToast(result, 4f);
-        if (drills && (result.startsWith("Queued ") || result.equals("Already built or queued"))) {
+        String result = NativeQueue.submit(
+                HeatmapGenerator.layout.subset(drills, collection));
+        if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked ")
+                || result.startsWith("Cannot place "))
+            HeatmapGenerator.refreshSelection(true);
+        mod.ui.PlannerNotice.show(result, 4f);
+        boolean accepted = result.startsWith("Queued ") || result.equals("Already built or queued");
+        if (collection && accepted) {
+            HeatmapGenerator.continueDelivery();
+        } else if (drills && accepted) {
             HeatmapGenerator.planTransport();
         } else if (result.startsWith("Queued ")) {
             renderer.handOff();

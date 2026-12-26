@@ -53,7 +53,8 @@ final class MiningVariants {
                     name = "Alternate layout";
                 }
                 MiningLayout alt = solve.apply(g);
-                if (alt.plan == null || alt.drills.isEmpty() || alt.links.isEmpty() || (g.bridgeRange == 0 && alt.bridgeCount > 0))
+                if (alt.plan == null || alt.drills.isEmpty() || alt.links.isEmpty()
+                        || (g.bridgeRange == 0 && alt.bridgeCount > 0))
                     continue;
                 if (choices.stream().anyMatch(old -> similar(old, alt)))
                     continue;
@@ -156,7 +157,7 @@ final class MiningVariants {
         return choices.get(0);
     }
 
-    private static boolean sameDrills(MiningLayout a, MiningLayout b) {
+    static boolean sameDrills(MiningLayout a, MiningLayout b) {
         return a.drills.size() == b.drills.size() && a.drills.stream()
                 .allMatch(d -> b.drills.stream().anyMatch(other -> Arrays.equals(d, other)));
     }

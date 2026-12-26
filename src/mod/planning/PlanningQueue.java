@@ -15,12 +15,43 @@ public final class PlanningQueue {
         t.setDaemon(true);
         return t;
     });
-    private WorldSnapshot pending;
+    private final PlanPreparation prepared = new PlanPreparation();
+    private WorldSnapshot pending, latest;
+    private volatile WorldSnapshot shared;
+
+    public void explicit(Runnable capture) {
+        if (latest == null || epoch != HeatmapGenerator.changeVersion()) {
+            capture.run();
+            return;
+        }
+        var q = HeatmapGenerator.catalog.query();
+        var hit = prepared.lookup(q, HeatmapGenerator.preference(), epoch);
+        if (hit != null) {
+            pending = null;
+            HeatmapGenerator.prepared(q, hit);
+        } else
+            request(latest);
+    }
+
+    private long epoch;
+    private int ticks;
+
+    public void prepare() {
+        if (latest == null || running != null || HeatmapGenerator.awaitingPlan()
+                || epoch != HeatmapGenerator.changeVersion() || ++ticks % 10 != 0)
+            return;
+        long token = session;
+        WorldSnapshot map = latest;
+        prepared.schedule(worker, () -> copyForSearch(map, token), epoch);
+    }
+
     private Future<?> running;
     private long session;
 
     public void reset() {
         session++;
+        latest = shared = null;
+        prepared.clear();
         pending = null;
         if (running != null)
             running.cancel(true);
@@ -32,11 +63,16 @@ public final class PlanningQueue {
             pending = map;
             return;
         }
+        if (latest != map || epoch != HeatmapGenerator.changeVersion())
+            shared = null;
+        latest = map;
+        epoch = HeatmapGenerator.changeVersion();
+        prepared.promote(HeatmapGenerator.catalog.query(), HeatmapGenerator.preference(), epoch);
         long token = session;
         long revision = HeatmapGenerator.revision(), generation = HeatmapGenerator.changeVersion();
         running = worker.submit(() -> {
             try {
-                HeatmapGenerator.update(map.width, revision, generation, () -> copyForSearch(map, token));
+                HeatmapGenerator.update(map.width, revision, generation, () -> copyForSearch(map, token), prepared);
             } finally {
                 Core.app.post(() -> {
                     if (token != session)
@@ -55,15 +91,23 @@ public final class PlanningQueue {
     // Only a new search requires private bytes. Cached plan checks never copy the
     // map.
     private WorldSnapshot copyForSearch(WorldSnapshot map, long token) throws Exception {
+        WorldSnapshot cached = shared;
+        if (cached != null)
+            return cached;
+        long expected = epoch;
         FutureTask<WorldSnapshot> copy = new FutureTask<>(() -> {
-            if (token != session)
+            if (token != session || expected != HeatmapGenerator.changeVersion())
                 throw new CancellationException();
-            return new WorldSnapshot(map.width, map.height, map.channels, map.bytes.clone(), map.offset,
+            return shared = new WorldSnapshot(map.width, map.height, map.channels, map.bytes.clone(), map.offset,
                     map.floorDrops == null ? null : map.floorDrops.clone());
         });
         Core.app.post(copy);
         try {
             return copy.get(2, TimeUnit.SECONDS);
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof CancellationException)
+                throw (CancellationException) ex.getCause();
+            throw ex;
         } finally {
             copy.cancel(false);
         }

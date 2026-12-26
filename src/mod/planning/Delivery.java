@@ -11,7 +11,10 @@ import mindustry.world.blocks.production.GenericCrafter;
 import mod.planning.layout.LayoutGrid;
 import java.util.Arrays;
 
-/** Immutable selection. A specific port reserves the last belt outside the footprint. */
+/**
+ * Immutable selection. A specific port reserves the last belt outside the
+ * footprint.
+ */
 public final class Delivery {
     public final Building building;
     public final int x, y, rotation, left, bottom, size;
@@ -26,8 +29,31 @@ public final class Delivery {
         bottom = b == null ? y : b.tileY() + b.block.sizeOffset;
     }
 
-    public int tx() { return x + Geometry.d4x(rotation); }
-    public int ty() { return y + Geometry.d4y(rotation); }
+    @Override
+    public boolean equals(Object obj) {
+        if (!(obj instanceof Delivery other))
+            return false;
+        return building == other.building && left == other.left && bottom == other.bottom && size == other.size
+                && rotation == other.rotation && (rotation < 0 || x == other.x && y == other.y);
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hash(System.identityHashCode(building), left, bottom, size, rotation,
+                rotation < 0 ? 0 : x, rotation < 0 ? 0 : y);
+    }
+
+    private boolean protectOutputs() {
+        return building != null && !(building.block instanceof mindustry.world.blocks.storage.CoreBlock);
+    }
+
+    public int tx() {
+        return x + Geometry.d4x(rotation);
+    }
+
+    public int ty() {
+        return y + Geometry.d4y(rotation);
+    }
 
     public boolean inside(int u, int v) {
         return u >= left && v >= bottom && u < left + size && v < bottom + size;
@@ -37,16 +63,20 @@ public final class Delivery {
         if (building != null) {
             if (Vars.world.build(left, bottom) != building || building.team != Vars.player.team()
                     || !(building.block instanceof StorageBlock
-                    || building.block instanceof GenericCrafter && building.block.consumesItem(item))) return false;
-            if (rotation < 0) return true;
-            if (!inside(tx(), ty())) return false;
-        } else if (Vars.world.tile(tx(), ty()) == null || Vars.world.build(tx(), ty()) != null) return false;
-        for (int d=0; d<4; d++) {
-            var other = Vars.world.build(x+Geometry.d4x(d), y+Geometry.d4y(d));
-            if (other != null && other != building && mod.planning.layout.TransportNetwork.emits(other,x,y,item))
+                            || building.block instanceof GenericCrafter && building.block.consumesItem(item)))
+                return false;
+            if (rotation < 0)
+                return true;
+            if (!inside(tx(), ty()))
+                return false;
+        } else if (Vars.world.tile(tx(), ty()) == null || Vars.world.build(tx(), ty()) != null)
+            return false;
+        for (int d = 0; d < 4; d++) {
+            var other = Vars.world.build(x + Geometry.d4x(d), y + Geometry.d4y(d));
+            if (other != null && other != building && mod.planning.layout.TransportNetwork.emits(other, x, y, item))
                 return false;
         }
-        return Vars.world.tile(x,y) != null && Vars.world.build(x,y) == null
+        return Vars.world.tile(x, y) != null && Vars.world.build(x, y) == null
                 && Build.validPlace(belt, Vars.player.team(), x, y, rotation);
     }
 
@@ -55,7 +85,8 @@ public final class Delivery {
         if (rotation >= 0) {
             goals[y * width + x] = true;
             blocked[y * width + x] = 1;
-            if (building == null) blocked[ty() * width + tx()] = 1;
+            if (building == null)
+                blocked[ty() * width + tx()] = 1;
         } else {
             for (int j = bottom; j < bottom + size; j++)
                 Arrays.fill(goals, j * width + left, j * width + left + size, true);
@@ -67,15 +98,21 @@ public final class Delivery {
         Arrays.fill(g.residual, 0);
         g.hasResidual = false;
         for (int p = 0; p < g.size; p++) {
-            if (g.installedPath[p] || g.destination[p]) g.free[p] = g.bridgeFree[p] = false;
-            if (building == null) continue;
-            for (int d : new int[]{1,-1,g.width,-g.width}) {
-                if (!inside(g.x(p+d), g.y(p+d))) continue;
+            if (g.installedPath[p] || g.destination[p])
+                g.free[p] = g.bridgeFree[p] = false;
+            if (!protectOutputs())
+                continue;
+            for (int d : new int[] { 1, -1, g.width, -g.width }) {
+                if (!inside(g.x(p + d), g.y(p + d)))
+                    continue;
                 // Keep side-loading belts and bridge receivers away from factory outputs.
                 g.bridgeFree[p] = false;
-                if (rotation >= 0) g.free[p] = false;
-                else if (g.junction[p]) g.free[p] = false;
-                else g.requiredTarget[p] = p+d;
+                if (rotation >= 0)
+                    g.free[p] = false;
+                else if (g.junction[p])
+                    g.free[p] = false;
+                else
+                    g.requiredTarget[p] = p + d;
             }
         }
         g.candidates.removeIf(p -> !g.clear(p));
@@ -85,17 +122,22 @@ public final class Delivery {
         int count = 0;
         for (int[] a : links) {
             if (a[4] != 0) {
-                if (rotation < 0 ? !inside(a[2], a[3]) : a[2] != x || a[3] != y) return false;
+                if (rotation < 0 ? !inside(a[2], a[3]) : a[2] != x || a[3] != y)
+                    return false;
                 count++;
             }
-            if (building != null && (inside(a[0]+1,a[1]) || inside(a[0]-1,a[1])
-                    || inside(a[0],a[1]+1) || inside(a[0],a[1]-1))
-                    && (a[5] != 0 || !inside(a[2],a[3]))) return false;
+            if (protectOutputs() && (inside(a[0] + 1, a[1]) || inside(a[0] - 1, a[1])
+                    || inside(a[0], a[1] + 1) || inside(a[0], a[1] - 1))
+                    && (a[5] != 0 || !inside(a[2], a[3])))
+                return false;
         }
-        if (count == 0) return false;
+        if (count == 0)
+            return false;
         if (rotation >= 0) {
-            for (int[] a : links) if (a[4] != 0) a[4] = 0;
-            links.add(new int[]{x,y,tx(),ty(),1,0});
+            for (int[] a : links)
+                if (a[4] != 0)
+                    a[4] = 0;
+            links.add(new int[] { x, y, tx(), ty(), 1, 0 });
         }
         return true;
     }

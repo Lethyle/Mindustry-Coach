@@ -283,6 +283,10 @@ public final class TransportNetwork {
         return next.containsKey(b.pos());
     }
 
+    public float estimatedLoad(Building building) {
+        return load.getOrDefault(building.pos(), 0f);
+    }
+
     public float spare(Building start) {
         float capacity = Float.POSITIVE_INFINITY;
         for (Building b = start; !(b instanceof CoreBuild); b = next.get(b.pos())) {

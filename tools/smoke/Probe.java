@@ -1,8 +1,6 @@
 import arc.Core;
 import arc.Events;
 import arc.files.Fi;
-import arc.scene.Element;
-import arc.scene.ui.TextButton;
 import arc.util.Log;
 import arc.util.Timer;
 import mindustry.Vars;
@@ -22,7 +20,7 @@ public class Probe extends Mod {
     public Probe() {
         Events.on(EventType.ClientLoadEvent.class, event -> {
             Timer.schedule(this::loadWorld, 2f);
-            Timer.schedule(this::checkScan, 9f);
+            Timer.schedule(this::checkPlan, 9f);
             Timer.schedule(() -> Core.app.exit(), 21f);
         });
     }
@@ -40,12 +38,7 @@ public class Probe extends Mod {
         }
     }
 
-    private void checkScan() {
-        Element button = Core.scene
-                .find(el -> el instanceof TextButton && ((TextButton) el).getText().toString().equals("Scan"));
-        if (button == null)
-            throw new AssertionError("Missing Scan button");
-        button.fireClick();
+    private void checkPlan() {
         try {
             var loader = Vars.mods.getMod("mindustry-coach").main.getClass().getClassLoader();
             var list = (List<?>) loader.loadClass("mod.HeatmapGenerator").getField("placements").get(null);

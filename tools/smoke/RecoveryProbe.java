@@ -1,6 +1,5 @@
 import arc.Core;
 import arc.Events;
-import arc.scene.ui.TextButton;
 import arc.util.Log;
 import arc.util.Timer;
 import mindustry.Vars;
@@ -69,14 +68,12 @@ public class RecoveryProbe extends Mod {
                 drills = ds;
                 links = ls;
                 Log.info("PLAN @", Arrays.deepToString(ds.toArray()));
-                Core.scene.find(el -> el instanceof TextButton && ((TextButton) el).getText().toString().equals("Scan"))
-                        .fireClick();
             } else if (stage == 1) {
                 Log.info("STABLE @", Arrays.deepEquals(links.toArray(), ls.toArray())
                         && Arrays.deepEquals(drills.toArray(), ds.toArray()));
                 if (!Arrays.deepEquals(links.toArray(), ls.toArray())
                         || !Arrays.deepEquals(drills.toArray(), ds.toArray()))
-                    throw new AssertionError("Scan moved plan");
+                    throw new AssertionError("Automatic refresh moved plan");
                 if (ds.stream().anyMatch(p -> !(Vars.world.build(p[0], p[1]) instanceof Drill.DrillBuild)))
                     throw new AssertionError("expected installed drills");
                 install();

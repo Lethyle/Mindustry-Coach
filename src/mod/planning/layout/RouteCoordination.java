@@ -2,10 +2,13 @@ package mod.planning.layout;
 
 import java.util.function.*;
 
-/** Discover independent neighbors along each successive route. Retry from the
- * original geometry so discovery order cannot accumulate edits. */
+/**
+ * Discover independent neighbors along each successive route. Retry from the
+ * original geometry so discovery order cannot accumulate edits.
+ */
 public final class RouteCoordination {
-    private RouteCoordination() {}
+    private RouteCoordination() {
+    }
 
     public static LayoutResult resolve(LayoutGrid g, BiConsumer<LayoutGrid, LayoutResult> discover,
             Supplier<LayoutResult> initial, UnaryOperator<LayoutResult> retry) {
@@ -15,10 +18,14 @@ public final class RouteCoordination {
         LayoutResult original = initial.get(), route = original;
         while (discover != null && route != null && !route.links.isEmpty()) {
             int count = reservations(g);
+            long t = System.nanoTime();
             discover.accept(g, route);
-            if (count == reservations(g)) break;
+            mod.planning.PlanTiming.record("neighbors", System.nanoTime() - t);
+            if (count == reservations(g))
+                break;
             LayoutResult next = retry.apply(original);
-            if (next == null || next == route) break;
+            if (next == null || next == route)
+                break;
             route = next;
         }
         return route;
@@ -34,7 +41,8 @@ public final class RouteCoordination {
         return coordinator.protectFixed(retry);
     }
 
-    // Ordered by production conflicts, construction effort, then parallel alignment.
+    // Ordered by production conflicts, construction effort, then parallel
+    // alignment.
     // FIFO ties preserve caller direction order without relying on heap stability.
     private static final class Path implements Comparable<Path> {
         final int cell, conflicts, effort, parallel, order;
@@ -49,8 +57,10 @@ public final class RouteCoordination {
 
         public int compareTo(Path other) {
             int diff = Integer.compare(conflicts, other.conflicts);
-            if (diff == 0) diff = Integer.compare(effort, other.effort);
-            if (diff == 0) diff = Integer.compare(other.parallel, parallel);
+            if (diff == 0)
+                diff = Integer.compare(effort, other.effort);
+            if (diff == 0)
+                diff = Integer.compare(other.parallel, parallel);
             return diff == 0 ? Integer.compare(order, other.order) : diff;
         }
     }
@@ -63,8 +73,29 @@ public final class RouteCoordination {
         return 1 + (g.protectedTiles[p] ? 1 : 0) + (g.corridor.get(p) ? 1 : 0);
     }
 
+    public static java.util.BitSet producerRim(LayoutGrid g, LayoutResult r) {
+        java.util.BitSet used = new java.util.BitSet();
+        // An export passing alongside a different row would collect from it.
+        for (int[] a : r.placements) {
+            int p = (a[1] + g.offset - g.bottom) * g.width + a[0] + g.offset - g.left;
+            for (int cell : g.cells) {
+                used.set(p + cell);
+                used.set(p + cell - 1);
+                used.set(p + cell + 1);
+                used.set(p + cell - g.width);
+                used.set(p + cell + g.width);
+            }
+        }
+        return used;
+    }
+
     public static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed) {
-        int[] dirs = {1, g.width, -1, -g.width};
+        return path(g, start, turn, prev, align, allowed, p -> g.destination[p]);
+    }
+
+    static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align,
+            IntPredicate allowed, IntPredicate goal) {
+        int[] dirs = { 1, g.width, -1, -g.width };
         Path[] best = new Path[g.size];
         var open = new java.util.PriorityQueue<Path>();
         int order = 0;
@@ -72,17 +103,24 @@ public final class RouteCoordination {
         while (!open.isEmpty()) {
             Path path = open.remove();
             int u = path.cell;
-            if (best[u] != path) continue;
-            if (g.destination[u]) return u;
-            if (g.cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+            if (best[u] != path)
+                continue;
+            if (goal.test(u))
+                return u;
+            if (g.cancelled.getAsBoolean())
+                throw new java.util.concurrent.CancellationException();
             for (int k = 0; k < 4; k++) {
-                int v = u + dirs[(turn+k)%4];
-                if (g.requiredTarget[u] != 0 && g.requiredTarget[u] != v) continue;
-                if (!g.destination[v] && (!g.free[v] || g.installedPath[v] || !allowed.test(v))) continue;
-                if (best[v] != null && best[v].compareTo(path) <= 0) continue;
-                Path next = new Path(v, path.conflicts + conflict(g,u), path.effort + effort(g,u),
-                        path.parallel + (align && alongside(g,u,v) ? 1 : 0), order++);
-                if (best[v] != null && best[v].compareTo(next) <= 0) continue;
+                int v = u + dirs[(turn + k) % 4];
+                if (g.requiredTarget[u] != 0 && g.requiredTarget[u] != v)
+                    continue;
+                if (!goal.test(v) && (g.destination[v] || !g.free[v] || g.installedPath[v] || !allowed.test(v)))
+                    continue;
+                if (best[v] != null && best[v].compareTo(path) <= 0)
+                    continue;
+                Path next = new Path(v, path.conflicts + conflict(g, u), path.effort + effort(g, u),
+                        path.parallel + (align && alongside(g, u, v) ? 1 : 0), order++);
+                if (best[v] != null && best[v].compareTo(next) <= 0)
+                    continue;
                 prev[v] = u;
                 open.add(best[v] = next);
             }
@@ -91,7 +129,7 @@ public final class RouteCoordination {
     }
 
     static boolean alongside(LayoutGrid g, int p, int target) {
-        int normal = Math.abs(target-p) == 1 ? g.width : 1;
-        return g.corridor.get(p-normal) || g.corridor.get(p+normal);
+        int normal = Math.abs(target - p) == 1 ? g.width : 1;
+        return g.corridor.get(p - normal) || g.corridor.get(p + normal);
     }
 }

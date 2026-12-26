@@ -11,15 +11,17 @@ import mindustry.game.EventType.*;
  * event.
  */
 final class PlanningEvents implements InputProcessor {
-    static final class ScanRequested {
-    }
+    static final class PlanRequested {
+        final boolean stale;
 
-    static final class RebuildRequested {
+        PlanRequested(boolean stale) {
+            this.stale = stale;
+        }
     }
 
     private boolean inputPending;
 
-    PlanningEvents(java.util.function.Consumer<mindustry.world.Tile> mark, Runnable changed, Runnable rebuild) {
+    PlanningEvents(java.util.function.Consumer<mindustry.world.Tile> mark, Runnable changed, Runnable request) {
         Events.on(TilePreChangeEvent.class, e -> mark.accept(e.tile));
         Events.on(TileChangeEvent.class, e -> mark.accept(e.tile));
         Events.on(TileFloorChangeEvent.class, e -> mark.accept(e.tile));
@@ -35,9 +37,13 @@ final class PlanningEvents implements InputProcessor {
             if (e.player == mindustry.Vars.player)
                 changed.run();
         });
-        Events.on(RebuildRequested.class, e -> rebuild.run());
         Events.on(UnlockEvent.class, e -> changed.run());
-        Events.on(ScanRequested.class, e -> changed.run());
+        Events.on(PlanRequested.class, e -> {
+            if (e.stale)
+                mark.accept(null); // The live placement check disagreed with the cached world.
+            else
+                request.run();
+        });
         Events.on(ClientLoadEvent.class, e -> Core.input.getInputMultiplexer().addProcessor(0, this));
     }
 

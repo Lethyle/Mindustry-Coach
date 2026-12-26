@@ -7,7 +7,7 @@ import sys
 
 def timings(folder):
     log = (folder / "Mindustry/last_log.txt").read_text(encoding="utf-8")
-    for marker in ["PROBE replayed Fork", "Scan button pressed", "PROBE placements"]:
+    for marker in ["PROBE replayed Fork", "PROBE placements"]:
         if marker not in log:
             raise RuntimeError(f"{folder} missing {marker}")
     if "[E]" in log or (folder / "launchid.dat").exists():

@@ -24,6 +24,8 @@ public final class PlanCatalog {
         }
     }
 
+    public mod.mining.MiningLayout draft;
+    public int direction = -1, exports;
     public Delivery delivery;
     public mindustry.world.blocks.distribution.Conveyor belt;
     public int click = -1, lanes = 1;
@@ -36,6 +38,8 @@ public final class PlanCatalog {
     }
 
     public static final class Query {
+        public mod.mining.MiningLayout draft;
+        public int direction = -1, exports;
         public Delivery delivery;
         public mindustry.world.blocks.distribution.Conveyor belt;
         public int click, lanes;
@@ -72,9 +76,12 @@ public final class PlanCatalog {
 
     public Query query() {
         Query q = new Query(selected, new HashSet<>(dismissed));
+        q.draft = draft;
+        q.direction = direction;
+        q.exports = exports;
         q.queued = queued;
         q.delivery = delivery;
-        q.belt = belt == null ? (mindustry.world.blocks.distribution.Conveyor)mindustry.content.Blocks.conveyor : belt;
+        q.belt = belt == null ? (mindustry.world.blocks.distribution.Conveyor) mindustry.content.Blocks.conveyor : belt;
         q.click = click;
         q.lanes = lanes;
         q.bridges = bridges;
@@ -106,6 +113,9 @@ public final class PlanCatalog {
     }
 
     private void clearSite() {
+        draft = null;
+        direction = -1;
+        exports = 0;
         delivery = null;
         click = -1;
         modular = false;
@@ -120,7 +130,8 @@ public final class PlanCatalog {
     }
 
     public void select(String key) {
-        if (!Objects.equals(selected, key)) clearSite();
+        if (!Objects.equals(selected, key))
+            clearSite();
         queued = null;
         selected = key;
         if (key != null)
