@@ -91,7 +91,7 @@ final class FlowLabels {
         }
         for (var e : edges.values()) {
             int k = key(e);
-            if (!open.contains(k) || e.flow <= 0)
+            if (!open.contains(k))
                 continue;
             if (!edges.containsKey(next(e)))
                 ends.add(e);
@@ -102,6 +102,8 @@ final class FlowLabels {
                                             : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
             var rates = layout.evaluation == null ? null : layout.evaluation.values;
             float amount = rates == null ? e.flow : rates.getOrDefault(e, e.flow);
+            if (amount <= 0 && e.flow <= 0)
+                continue;
             if (amount < .01f && e.flow > .1f)
                 priority = -1;
             labels.add(new Label(e, "~" + number(amount), !owners.containsKey(k) || owners.get(k) == e,

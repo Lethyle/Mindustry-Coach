@@ -29,11 +29,15 @@ public final class FlowEstimate {
     public volatile Map<Link, Float> values;
     public volatile boolean finished;
 
-    public static synchronized FlowEstimate request(ProductionGraph graph, float speed) {
+    public static synchronized FlowEstimate request(java.util.function.Supplier<Map<Link, Float>> compute) {
         FlowEstimate estimate = new FlowEstimate();
         estimate.task = worker.submit(() -> {
             try {
-                estimate.values = simulate(graph, speed);
+                estimate.values = compute.get();
+            } catch (CancellationException cancelled) {
+                // A different preview superseded this one.
+            } catch (RuntimeException failure) {
+                arc.util.Log.err(failure);
             } finally {
                 estimate.finished = true;
             }

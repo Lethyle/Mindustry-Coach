@@ -76,13 +76,16 @@ public final class MiningLayout {
     public void evaluateFlow() {
         if (evaluation != null && evaluation.cancelled())
             evaluation = null;
-        if (!editable() || evaluation != null && (!evaluation.finished || evaluation.values != null))
+        if (!editable() || evaluation != null)
             return;
-        if (evaluation == null) {
-            var block = input.belt == null ? mindustry.content.Blocks.conveyor : input.belt;
-            if (block instanceof mindustry.world.blocks.distribution.Conveyor)
-                evaluation = mod.planning.layout.FlowEstimate.request(graph(),
-                        ((mindustry.world.blocks.distribution.Conveyor) block).speed);
+        var block = input.belt == null ? mindustry.content.Blocks.conveyor : input.belt;
+        if (block instanceof mindustry.world.blocks.distribution.Conveyor) {
+            var graph = graph();
+            var network = FlowNetwork.capture(this);
+            float speed = ((mindustry.world.blocks.distribution.Conveyor) block).speed;
+            evaluation = mod.planning.layout.FlowEstimate.request(() -> network == null
+                    ? mod.planning.layout.FlowEstimate.simulate(graph, speed)
+                    : network.measure(graph, speed));
         }
     }
 
@@ -126,6 +129,8 @@ public final class MiningLayout {
     public MiningLayout transportPreview() {
         var route = copy();
         route.transport = true;
+        // The queue subset changes, but the operation and link identities do not.
+        route.evaluation = evaluation;
         route.strategy = "Transport";
         route.plan = plan.transportOnly();
         return route;
