@@ -139,7 +139,9 @@ final class FlowNetwork {
         Seq<Building> proximity = new Seq<>();
 
         boolean timer(int i, float delay) {
-            if (tick - last[i] < delay)
+            // New buildings in an established world can fire immediately.
+            // Anchor subsequent intervals to their first actual update.
+            if (last[i] != 0 && tick - last[i] < delay)
                 return false;
             last[i] = tick;
             return true;
@@ -382,6 +384,8 @@ final class FlowNetwork {
         }
 
         public void updateTile() {
+            // Mindustry checks consumption before dumping can free inventory.
+            boolean canMine = enabled && items.total() < itemCapacity;
             if (timer(timerDump, dumpTime / timeScale)) {
                 dump(dominantItem != null && items.has(dominantItem) ? dominantItem : null);
             }
@@ -392,7 +396,7 @@ final class FlowNetwork {
 
             float delay = getDrillTime(dominantItem);
 
-            if (items.total() < itemCapacity && dominantItems > 0 && efficiency > 0) {
+            if (canMine && dominantItems > 0 && efficiency > 0) {
                 float speed = Mathf.lerp(1f, liquidBoostIntensity, optionalEfficiency) * efficiency;
 
                 warmup = Mathf.approach(warmup, speed, warmupSpeed);

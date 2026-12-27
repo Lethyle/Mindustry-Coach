@@ -1,5 +1,15 @@
 # What's new in Mindustry Coach
 
+## 0.1.4
+
+Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
+
+- Separate delivery belts now prefer to run together sooner when a route of the same length is available.
+- Collection belts can now move closer to drills across wider empty corners without adding belts.
+- Flow estimates now account for when new bridges and drills first transfer items in an established sector.
+- Full drills wait until the next update to resume mining after freeing inventory space.
+- Plan comparisons no longer reward temporary bursts above the sustained production of the drills or the capacity of the connected belts.
+
 ## 0.1.3
 
 Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
@@ -17,6 +27,8 @@ Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** from
 - Ctrl-drag to branch with routers, priority gates or either sorter. Choose a sorter filter and add another branch on a free side.
 - Drop an open destination to choose its direction. Click the center bullseye to accept the suggestion.
 - Hover over a destination to trace its route. Shift-click outputs to send several to the same destination.
+- Separate delivery belts now prefer to run together sooner when a route of the same length is available.
+- Collection belts can now move closer to drills across wider empty corners without adding belts.
 - Flow estimates now account for idle belts waking up. Merged deliveries count once, and detailed overlays show zero flow on idle branches.
 - Opening a plan clears the selected building so dragging and camera zoom are available. Changes elsewhere on the map recheck a drag before dropping it.
 - Improved collection placement, bridge lengths and approaches to the core.

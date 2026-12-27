@@ -156,6 +156,10 @@ public final class MiningLayout {
         return d.building == null ? d.tx() == x && d.ty() == y : d.inside(x, y);
     }
 
+    public float activeTarget() {
+        return Math.min(coverage * input.unitRate, connectedCount() * input.beltRate);
+    }
+
     public int connectedCount() {
         return exports() - reserved.size();
     }

@@ -779,7 +779,7 @@ public class GameGUI implements InputProcessor {
                     .append(rate(output));
             if (!layout.reserved.isEmpty())
                 text.append("\n[lightgray]Active target[] ")
-                        .append(rate(Math.min(potential, layout.connectedCount() * layout.input.beltRate)));
+                        .append(rate(layout.activeTarget()));
             if (unused >= .005f) {
                 boolean limited = layout.connectedCount() < layout.minimumExports();
                 text.append(limited ? "\n[lightgray]Remaining " : "\n[orange]Flow restricted ").append(rate(unused))

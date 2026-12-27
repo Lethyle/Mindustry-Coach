@@ -74,6 +74,81 @@ public final class NetworkSearch {
         compactRuns(g, r);
         if (r.bridgeCount > 0)
             shortenLandings(g, r);
+        if (r.streams > 1)
+            new NetworkSearch(g).pairLanes(r);
+    }
+
+    // Keep both ends of each plain delivery fixed. Prefer longer shared
+    // corridors only when the replacement needs exactly the same belts.
+    private void pairLanes(LayoutResult r) {
+        var builder = new ProductionGraph.Builder(g);
+        if (!quality.assess(r, builder))
+            return;
+        var graph = builder.finish(0);
+        if (graph.outputs.size() < 2)
+            return;
+        var rim = RouteCoordination.producerRim(g, r);
+        var lanes = new HashMap<Integer, Integer>();
+        var at = new HashMap<Integer, int[]>();
+        for (var a : r.links)
+            at.put(pos(a[0], a[1]), a);
+        for (var e : graph.delivery)
+            if (e.kind == 0)
+                lanes.put(pos(e.x, e.y), pos(e.tx, e.ty));
+        int[] prev = new int[g.size];
+        for (var out : graph.outputs) {
+            int start = pos(out.exit.tx, out.exit.ty), end = start;
+            var run = new ArrayList<int[]>();
+            while (lanes.containsKey(end) && !g.destination[lanes.get(end)] && !pinned(end)) {
+                run.add(at.get(end));
+                end = lanes.remove(end);
+            }
+            final int goal = end;
+            if (run.size() > 2 && lanes.containsKey(goal)) {
+                int gain = 0;
+                for (var a : run) {
+                    int u = pos(a[0], a[1]);
+                    at.remove(u);
+                    if (RouteCoordination.parallel(g, lanes, u, pos(a[2], a[3])))
+                        gain--;
+                }
+                int found = RouteCoordination.path(g, start, 0, prev, true,
+                        u -> !at.containsKey(u) && !rim.get(u) && !g.production.get(u)
+                                && !g.protectedTiles[u] && !pinned(u) && !RouteCoordination.entrance(g, u),
+                        u -> u == goal, null, lanes);
+                var path = new ArrayList<int[]>();
+                for (int v = found; v >= 0 && v != start; v = prev[v]) {
+                    int u = prev[v];
+                    if (RouteCoordination.parallel(g, lanes, u, v))
+                        gain++;
+                    path.add(new int[] { g.x(u), g.y(u), g.x(v), g.y(v), 0, 0 });
+                }
+                if (gain > 0 && path.size() == run.size()) {
+                    Collections.reverse(path);
+                    var trial = new LayoutResult();
+                    trial.placements.addAll(r.placements);
+                    trial.links.addAll(r.links);
+                    for (int i = 0; i < run.size(); i++)
+                        trial.links.set(r.links.indexOf(run.get(i)), path.get(i));
+                    if (quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload
+                            && trial.sacrificed <= r.sacrificed && trial.penalty <= r.penalty + .001f) {
+                        r.links.clear();
+                        r.links.addAll(trial.links);
+                        run = path;
+                        quality.assess(r, new ProductionGraph.Builder(g));
+                    }
+                }
+            }
+            for (var a : run) {
+                int u = pos(a[0], a[1]);
+                at.put(u, a);
+                lanes.put(u, pos(a[2], a[3]));
+            }
+        }
+    }
+
+    private boolean pinned(int u) {
+        return g.axis[u] != 0 || g.requiredTarget[u] != 0 || g.junction[u] || g.target[u];
     }
 
     // Stop a single incoming span at the first clear landing. Keep the
@@ -149,7 +224,17 @@ public final class NetworkSearch {
         if (!quality.assess(r, observer))
             return;
         // A slide can expose another corner earlier in construction order.
-        // Each move adds one rim cell and never takes one away.
+        // Distance bands let a run cross a gap one row at a time. Every
+        // accepted slide strictly reduces total distance in this bounded area.
+        byte[] proximity = new byte[g.width * g.height];
+        for (int p = occupied.nextSetBit(0); p >= 0; p = occupied.nextSetBit(p + 1)) {
+            for (int dx = -3; dx <= 3; dx++)
+                for (int dy = -3 + Math.abs(dx); dy <= 3 - Math.abs(dx); dy++) {
+                    int q = p + dx + dy * g.width;
+                    if (q >= 0 && q < proximity.length && Math.abs(q % g.width - p % g.width) == Math.abs(dx))
+                        proximity[q] = (byte) Math.max(proximity[q], 4 - Math.abs(dx) - Math.abs(dy));
+                }
+        }
         boolean moved;
         do {
             moved = false;
@@ -164,7 +249,7 @@ public final class NetworkSearch {
                 var section = new ArrayList<int[]>();
                 for (int u = q;; u += along) {
                     var b = links.get(u);
-                    if (b == null || b[5] != 0 || b[4] != 0 || inputs.get(u) != 1 || rim.get(u)
+                    if (b == null || b[5] != 0 || b[4] != 0 || inputs.get(u) != 1
                             || g.installedPath[u] || g.axis[u] != 0 || g.requiredTarget[u] != 0 || g.target[u]
                             || b.length > 6 && b[6] != 0)
                         break;
@@ -177,8 +262,10 @@ public final class NetworkSearch {
                             || g.protectedTiles[corner] || g.target[corner] || g.production.get(corner)
                             || g.destination[corner] || RouteCoordination.entrance(g, corner))
                         break;
+                    if (proximity[corner] < proximity[u])
+                        break;
                     section.add(b);
-                    if (!rim.get(corner))
+                    if (proximity[corner] == proximity[u])
                         continue;
                     float load = r.overload;
                     slide(g, a, section, p + along, along);

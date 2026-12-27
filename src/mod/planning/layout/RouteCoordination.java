@@ -110,6 +110,11 @@ public final class RouteCoordination {
      */
     public static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
             IntPredicate goal, IntUnaryOperator distance) {
+        return path(g, start, turn, prev, align, allowed, goal, distance, null);
+    }
+
+    static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
+            IntPredicate goal, IntUnaryOperator distance, java.util.Map<Integer, Integer> lanes) {
         int[] dirs = { 1, g.width, -1, -g.width };
         Path[] best = new Path[g.size];
         var open = new java.util.PriorityQueue<Path>();
@@ -134,7 +139,9 @@ public final class RouteCoordination {
                     continue;
                 Path next = new Path(v, path.conflicts + conflict(g, u),
                         path.effort + effort(g, u) + (g.throughPort(u, v) ? 24 : g.crossesApproach(u, v) ? 3 : 0),
-                        path.parallel + (align && alongside(g, u, v) ? 1 : 0), order++,
+                        path.parallel
+                                + (align && (lanes == null ? alongside(g, u, v) : parallel(g, lanes, u, v)) ? 1 : 0),
+                        order++,
                         distance == null ? 0 : distance.applyAsInt(v));
                 if (best[v] != null && best[v].compareTo(next) <= 0)
                     continue;
@@ -143,6 +150,12 @@ public final class RouteCoordination {
             }
         }
         return -1;
+    }
+
+    static boolean parallel(LayoutGrid g, java.util.Map<Integer, Integer> lanes, int p, int target) {
+        int normal = Math.abs(target - p) == 1 ? g.width : 1;
+        return lanes.getOrDefault(p - normal, -1) == target - normal
+                || lanes.getOrDefault(p + normal, -1) == target + normal;
     }
 
     static boolean alongside(LayoutGrid g, int p, int target) {

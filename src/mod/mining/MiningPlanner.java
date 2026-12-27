@@ -111,10 +111,10 @@ public final class MiningPlanner {
         if (choices.stream().allMatch(m -> Float.isFinite(m.measuredDelivery)))
             choices.sort(Comparator
                     .comparingLong((MiningLayout m) -> -Math
-                            .round(Math.min(m.measuredDelivery, m.connectedCount() * m.input.beltRate) * 20d))
+                            .round(Math.min(m.measuredDelivery, m.activeTarget()) * 20d))
                     .thenComparingInt(m -> m.sacrificed).thenComparingInt(m -> m.blockedPorts)
                     .thenComparingInt(m -> m.connectedCount() < m.exports()
-                            && m.measuredDelivery >= m.connectedCount() * m.input.beltRate - .025f ? 0 : m.stalled));
+                            && m.measuredDelivery >= m.activeTarget() - .025f ? 0 : m.stalled));
         mod.planning.PlanTiming.record("simulation", System.nanoTime() - start);
     }
 
@@ -629,9 +629,8 @@ public final class MiningPlanner {
             if (m.devices.isEmpty())
                 plain.put(disconnected(m), m.measuredDelivery);
         options.removeIf(m -> !current.deliveryOnly && !m.devices.isEmpty() && !m.devices.equals(current.devices)
-                && !(Math.min(m.measuredDelivery,
-                        m.connectedCount() * m.input.beltRate) > plain.getOrDefault(disconnected(m), Float.NaN)
-                                + .05f));
+                && !(Math.min(m.measuredDelivery, m.activeTarget()) > plain.getOrDefault(disconnected(m), Float.NaN)
+                        + .05f));
         if (options.isEmpty())
             return new MiningLayout("No legal route for those exits");
         List<MiningLayout> distinct = new ArrayList<>();
