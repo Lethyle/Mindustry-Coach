@@ -1,6 +1,8 @@
 apply plugin: "java"
 
-version '1.0'
+base.archivesName = "MindustryCoach"
+
+version = (file("mod.hjson").getText("UTF-8") =~ /(?m)^version: "([^"]+)"/)[0][1]
 
 sourceSets.main.java.srcDirs = ["src"]
 
@@ -32,8 +34,9 @@ allprojects{
 }
 
 dependencies{
-    if (file("../../Mindustry/Mindustry 160.9/jre/desktop.jar").exists()) {
-        compileOnly files("../../Mindustry/Mindustry 160.9/jre/desktop.jar")
+    def game = file(findProperty("mindustryJar") ?: "../../Mindustry/Mindustry 160.9/jre/desktop.jar")
+    if (game.exists()) {
+        compileOnly files(game)
     } else {
         compileOnly "com.github.Anuken.Arc:arc-core:$mindustryVersion"
         compileOnly "com.github.Anuken.Mindustry:core:$mindustryVersion"

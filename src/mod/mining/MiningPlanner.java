@@ -50,14 +50,95 @@ public final class MiningPlanner {
         mod.planning.PlanTiming.begin();
         MiningLayout answer = null;
         try {
-            answer = resolver.resolve(reusable ? prior : null,
-                    () -> search(snapshot.call(), true, prior, drill, query));
+            // An empty delivery draft is intentional after queuing collection alone.
+            // Keep its sockets available while the native queue builds the collectors.
+            if (reusable && prior.deliveryOnly && prior.plan.steps.isEmpty()
+                    && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(prior.plan)))
+                return prior;
+            answer = resolver.resolve(reusable ? prior : null, () -> {
+                var result = search(snapshot.call(), true, prior, drill, query);
+                if (query == null || result.plan == null || result == prior || result == query.queued
+                        || result.options.stream().allMatch(m -> Float.isFinite(m.measuredDelivery)))
+                    return result;
+                var choices = new ArrayList<>(result.options);
+                rank(choices);
+                for (var option : choices)
+                    option.options = Collections.unmodifiableList(choices);
+                return choices.get(0);
+            });
             return answer;
         } finally {
             String timing = mod.planning.PlanTiming.finish();
             if (answer != null && answer != prior)
                 for (var option : answer.options)
                     option.timing = timing;
+        }
+    }
+
+    // Capture live dependencies together. Only private networks advance on the
+    // worker.
+    private static void rank(List<MiningLayout> choices) throws Exception {
+        if (choices.isEmpty())
+            return;
+        long start = System.nanoTime();
+        var pending = PlanRecovery.onGameThread(() -> {
+            var jobs = new LinkedHashMap<MiningLayout, FlowNetwork>();
+            for (var m : choices) {
+                if (!m.editable() || Float.isFinite(m.measuredDelivery))
+                    continue;
+                var net = FlowNetwork.capture(m);
+                if (net != null)
+                    jobs.put(m, net);
+            }
+            return jobs;
+        });
+        var jobs = new ArrayList<>(pending.entrySet());
+        boolean parallel = !mindustry.Vars.mobile && Runtime.getRuntime().availableProcessors() >= 4;
+        for (int i = 0; i < jobs.size(); i++) {
+            var first = jobs.get(i);
+            var second = parallel && i + 1 < jobs.size() ? jobs.get(++i) : null;
+            var other = second == null ? null : FlowEstimate.background(() -> simulate(second));
+            try {
+                apply(first, simulate(first));
+                if (other != null)
+                    apply(second, other.get());
+            } finally {
+                if (other != null && !other.isDone())
+                    other.cancel(true);
+            }
+        }
+        // Never compare a simulated delivery with an analytical estimate.
+        if (choices.stream().allMatch(m -> Float.isFinite(m.measuredDelivery)))
+            choices.sort(Comparator
+                    .comparingLong((MiningLayout m) -> -Math
+                            .round(Math.min(m.measuredDelivery, m.connectedCount() * m.input.beltRate) * 20d))
+                    .thenComparingInt(m -> m.sacrificed).thenComparingInt(m -> m.blockedPorts)
+                    .thenComparingInt(m -> m.connectedCount() < m.exports()
+                            && m.measuredDelivery >= m.connectedCount() * m.input.beltRate - .025f ? 0 : m.stalled));
+        mod.planning.PlanTiming.record("simulation", System.nanoTime() - start);
+    }
+
+    private static FlowEstimate simulate(Map.Entry<MiningLayout, FlowNetwork> entry) {
+        var m = entry.getKey();
+        if (m.input.cancelled.getAsBoolean())
+            throw new CancellationException();
+        var belt = m.input.belt == null ? mindustry.content.Blocks.conveyor : m.input.belt;
+        var graph = m.graph();
+        return FlowEstimate.completed(graph,
+                entry.getValue().measure(graph, ((mindustry.world.blocks.distribution.Conveyor) belt).speed),
+                entry.getValue().delivered);
+    }
+
+    private static void apply(Map.Entry<MiningLayout, FlowNetwork> entry, FlowEstimate evaluation) {
+        var m = entry.getKey();
+        m.evaluation = evaluation;
+        m.measuredDelivery = entry.getValue().delivered;
+        var parked = m.parkedLinks();
+        m.stalled = 0;
+        for (var sample : evaluation.values.entrySet()) {
+            var e = sample.getKey();
+            if (sample.getValue() == 0f && !parked.contains(arc.math.geom.Point2.pack(e.x, e.y)))
+                m.stalled++;
         }
     }
 
@@ -148,17 +229,15 @@ public final class MiningPlanner {
         }
         if (explicit)
             drill = demand.choose(veins.get(0).oreType, drill);
-        if (query != null && (!inputs.beltAvailable || query.delivery != null
-                && !PlanRecovery.onGameThread(() -> query.delivery.valid(
-                        MiningDemand.item(veins.get(0).oreType), query.belt))))
+        if (query != null && (!inputs.beltAvailable || query.delivery != null && !PlanRecovery
+                .onGameThread(() -> query.delivery.valid(MiningDemand.item(veins.get(0).oreType), query.belt))))
             return new MiningLayout("Destination or conveyor unavailable");
         // Speculative production only. Existing buildings and network capacity
         // always come from the unmodified snapshot.
         Set<OreVein> underlying = explicit && protection == null
                 ? OreVeinDetector.underlyingSand(veins.get(0), deposits, w, h, map.floorDrops)
                 : Collections.emptySet();
-        java.util.function.Function<OreVein, Protection> policy = protection != null
-                ? v -> protection.apply(v.oreType)
+        java.util.function.Function<OreVein, Protection> policy = protection != null ? v -> protection.apply(v.oreType)
                 : v -> underlying.contains(v) ? Protection.IGNORE : Protection.FULL;
         nearby.removeIf(v -> v.extensive() || policy.apply(v) != Protection.FULL);
         for (var v : deposits)
@@ -167,9 +246,9 @@ public final class MiningPlanner {
                     ore[tile] = 0;
         deposits.removeIf(v -> policy.apply(v) == Protection.IGNORE);
         RouteNeighbors routes = live && coreAvailable
-                ? new RouteNeighbors(map, deposits, cores == worldCores ? destinations
-                        : new DestinationField(w, worldCores, worldBlocked), worldBlocked, worldCores, ore, demand,
-                        query == null ? null : query.forNeighbor(), policy)
+                ? new RouteNeighbors(map, deposits,
+                        cores == worldCores ? destinations : new DestinationField(w, worldCores, worldBlocked),
+                        worldBlocked, worldCores, ore, demand, query == null ? null : query.forNeighbor(), policy)
                 : null;
         if (explicit && query.draft != null && query.draft.key().equals(veins.get(0).key()))
             try {
@@ -177,9 +256,8 @@ public final class MiningPlanner {
             } catch (IllegalArgumentException ex) {
                 return new MiningLayout("Collection unavailable. Check the selected exits");
             }
-        if (explicit && query.queued != null && query.queued.lanes > 0
-                && query.queued.input.belt == query.belt && Objects.equals(query.queued.destination, query.delivery)
-                && (query.bridges || !query.queued.bridges)
+        if (explicit && query.queued != null && query.queued.lanes > 0 && query.queued.input.belt == query.belt
+                && Objects.equals(query.queued.destination, query.delivery) && (query.bridges || !query.queued.bridges)
                 && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(query.queued.plan))) {
             query.modular = true;
             return query.queued.transportPreview();
@@ -187,8 +265,8 @@ public final class MiningPlanner {
         if (explicit && veins.get(0).extensive()) {
             query.modular = true;
             MiningLayout module = MiningModules.plan(map, veins.get(0), query,
-                    query.queued == null ? drill : query.queued.drill,
-                    destinations, blocked, cores, ore, demand, routes);
+                    query.queued == null ? drill : query.queued.drill, destinations, blocked, cores, ore, demand,
+                    routes);
             // Preserve explicit lane counts and previously queued paired rows.
             if (module.plan != null || query.lanes > 1 || query.queued != null && query.queued.lanes > 0
                     || veins.get(0).tiles.size() > 2 * LayoutSearch.ordinaryLimit)
@@ -221,8 +299,7 @@ public final class MiningPlanner {
                 MiningVariants.noBridges(site);
             site.requireBridge = query.bridges;
             MiningLayout seed = Objects.equals(query.delivery, chosen.destination) && chosen.input != null
-                    && chosen.input.belt == query.belt
-                    && (query.bridges || !chosen.bridges)
+                    && chosen.input.belt == query.belt && (query.bridges || !chosen.bridges)
                     && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(chosen.plan))
                             ? chosen.transportPreview()
                             : null;
@@ -299,9 +376,8 @@ public final class MiningPlanner {
                     OreVein paired = partner(vein, nearby, destinations, approach, type);
                     List<OreVein> neighbors = new ArrayList<>();
                     for (OreVein v : nearby)
-                        if (v != vein && MiningDemand.compatible(type, v.oreType)
-                                && (v == paired || distance(vein, v) <= Math.sqrt(vein.tiles.size())
-                                        + Math.sqrt(v.tiles.size()) + 2 * type.size))
+                        if (v != vein && MiningDemand.compatible(type, v.oreType) && (v == paired || distance(vein,
+                                v) <= Math.sqrt(vein.tiles.size()) + Math.sqrt(v.tiles.size()) + 2 * type.size))
                             neighbors.add(v);
                     neighbors.sort(Comparator.comparingDouble((OreVein v) -> distance(vein, v))
                             .thenComparingInt(v -> v.tiles.get(0)));
@@ -363,6 +439,7 @@ public final class MiningPlanner {
         var search = new LayoutSearch(grid);
         var route = mod.planning.layout.RouteCoordination.resolve(grid, site.discover,
                 () -> search.solve(vein.tiles.size()), search::coordinateRoute);
+        NetworkSearch.compact(grid, route);
         return publishRoute(site, grid, vein, type, snapshot, blocked, live, route);
     }
 
@@ -374,14 +451,18 @@ public final class MiningPlanner {
         int width = snapshot.width;
         if (live) {
             result.input = grid;
+            for (var a : result.links) {
+                int p = (a[1] - grid.bottom) * grid.width + a[0] - grid.left;
+                if (!grid.installedPath[p] && grid.throughPort(p, (a[3] - grid.bottom) * grid.width + a[2] - grid.left))
+                    result.blockedPorts++;
+            }
             result.snapshot = snapshot;
             result.total = vein.tiles.size();
         }
         if (result.drills.isEmpty())
             result.status = "No suitable mining plan";
-        if (site.delivery != null && (!site.delivery.finish(result.links)
-                || site.delivery.rotation >= 0
-                        && result.coverage * grid.unitRate - result.overload > grid.beltRate + .00001f)) {
+        if (site.delivery != null && (!site.delivery.finish(result.links) || site.delivery.rotation >= 0
+                && result.coverage * grid.unitRate - result.overload > grid.beltRate + .00001f)) {
             result.drills.clear();
             result.links.clear();
             result.status = "No feasible route to destination";
@@ -394,9 +475,9 @@ public final class MiningPlanner {
         return result;
     }
 
-    private static MiningLayout expand(MiningLayout chosen, PlanCatalog.Query query, WorldSnapshot map,
-            byte[] blocked, boolean[] goals, byte[] ore, DestinationField field, RouteNeighbors neighbors,
-            MiningDemand demand) throws Exception {
+    private static MiningLayout expand(MiningLayout chosen, PlanCatalog.Query query, WorldSnapshot map, byte[] blocked,
+            boolean[] goals, byte[] ore, DestinationField field, RouteNeighbors neighbors, MiningDemand demand)
+            throws Exception {
         if (query == null || !query.explore || query.queued != null || !chosen.editable())
             return chosen;
         var q = query.forNeighbor();
@@ -409,18 +490,28 @@ public final class MiningPlanner {
         return expanded.plan == null ? chosen : expanded;
     }
 
-    private static MiningLayout edit(PlanCatalog.Query q, WorldSnapshot map, byte[] blocked,
-            boolean[] goals, byte[] ore, DestinationField field, RouteNeighbors neighbors, MiningDemand demand)
-            throws Exception {
+    private static MiningLayout edit(PlanCatalog.Query q, WorldSnapshot map, byte[] blocked, boolean[] goals,
+            byte[] ore, DestinationField field, RouteNeighbors neighbors, MiningDemand demand) throws Exception {
         MiningLayout current = q.draft;
         boolean locked = current.deliveryOnly;
         MiningLayout base = locked || current.original == null ? current : current.original;
         var drill = current.drill;
         var vein = current.vein;
         q.modular = current.lanes > 0;
-        MiningSite site = MiningSite.create(map.width, map.height, vein, field, blocked, goals, ore,
-                drill, drill.size, drill.sizeOffset);
+        MiningSite site = MiningSite.create(map.width, map.height, vein, field, blocked, goals, ore, drill, drill.size,
+                drill.sizeOffset);
         PlanRecovery.onGameThread(() -> {
+            if (locked) {
+                var full = new mod.planning.BuildPlan(MiningPlanAdapter.steps(current, current.input.belt));
+                for (var step : full.collectionOnly(current.graph()).steps) {
+                    var out = step.output;
+                    if (out == null || step.check(mindustry.Vars.player.team()) != mod.planning.PlanStep.State.DONE)
+                        continue;
+                    int p = (step.y - site.bottom) * site.width + step.x - site.left;
+                    int next = (out.y - site.bottom) * site.width + out.x - site.left;
+                    site.retained.put(p, next);
+                }
+            }
             site.configure(q, demand.network);
             return null;
         });
@@ -433,6 +524,14 @@ public final class MiningPlanner {
         if (site.fixed.size() != current.drills.size())
             return new MiningLayout("Drill footprint changed");
         int count = q.exports;
+        if (q.target != null && (!q.selectedExits.isEmpty() || current.complete != null
+                || !current.assignments.isEmpty() || count < current.exports())) {
+            if (q.delivery != null && q.delivery.rotation >= 0 && q.selectedExits.size() > 1)
+                return new MiningLayout("Select one output for this entrance or choose the building center");
+            var edit = new DeliveryEdit(current, site, map.width, blocked);
+            var variants = edit.choices(q, neighbors == null ? null : neighbors.forSite(vein, drill));
+            return finish(variants, current, q, false);
+        }
         if (q.delivery != null && q.delivery.rotation >= 0 && count > 1)
             return new MiningLayout("One entrance accepts one belt. Reduce outputs or select the building center");
         var discover = neighbors == null ? null : neighbors.forSite(vein, drill);
@@ -456,8 +555,7 @@ public final class MiningPlanner {
                 : new int[] { q.direction }) {
             List<ProductionGraph> seeds = new ArrayList<>(retained);
             if (!locked && !q.modular) {
-                var local = LayoutFixture.read(new java.io.ByteArrayInputStream(
-                        fixture)).grid;
+                var local = LayoutFixture.read(new java.io.ByteArrayInputStream(fixture)).grid;
                 local.cancelled = site.cancelled;
                 var independent = new LayoutSearch(local).collect(vein.tiles.size(), face);
                 if (independent.placements.size() == site.fixed.size() && !independent.links.isEmpty())
@@ -467,14 +565,17 @@ public final class MiningPlanner {
             for (var seed : seeds) {
                 if (site.cancelled.getAsBoolean())
                     throw new CancellationException();
-                java.util.function.Supplier<LayoutResult> build = () -> CollectorRouting.route(site, seed, count,
-                        face, locked);
+                java.util.function.Supplier<LayoutResult> build = () -> CollectorRouting.route(site, seed, count, face,
+                        locked);
                 LayoutResult result = RouteCoordination.resolve(site, discover, build, ignored -> build.get());
                 if (result == null)
                     continue;
+                if (all && !q.modular)
+                    NetworkSearch.compact(site, result);
                 var layout = publishRoute(site, site, vein, drill, map, blocked, true, result);
                 if (layout.plan == null)
                     continue;
+                layout.edit = new MiningLayout.Edit(seed, count, face, locked, all && !q.modular, site);
                 layout.original = base;
                 layout.lanes = current.lanes;
                 layout.direction = all ? -1 : face;
@@ -486,28 +587,63 @@ public final class MiningPlanner {
                             : current.transport ? layout.transportPreview() : layout);
             }
         }
+        return finish(options, current, q, all);
+    }
+
+    // A crossfeed can relocate the unused socket. Compare the same
+    // output slots, independent of their final placement.
+    private static BitSet disconnected(MiningLayout layout) {
+        var result = new BitSet();
+        var outputs = layout.graph().outputs;
+        for (int i = 0; i < outputs.size(); i++)
+            if (!layout.connected(outputs.get(i).exit))
+                result.set(i);
+        return result;
+    }
+
+    private static void validate(List<MiningLayout> options) throws Exception {
         PlanRecovery.onGameThread(() -> {
             options.removeIf(m -> !new mod.planning.PlanProgress().fits(m.plan));
             for (var m : options)
                 m.cost = m.plan.remainingCost();
             return null;
         });
+    }
+
+    private static MiningLayout finish(List<MiningLayout> options, MiningLayout current, PlanCatalog.Query q,
+            boolean all) throws Exception {
+        int count = q.exports;
+        validate(options);
         if (options.isEmpty())
             return new MiningLayout("No legal route for those exits");
         options.sort(Comparator.comparingLong((MiningLayout m) -> Math.round(m.overload * 100000d))
-                .thenComparingInt(m -> m.cost)
+                .thenComparingInt(m -> m.blockedPorts).thenComparingInt(m -> m.cost)
                 .thenComparingInt(m -> CollectorRouting.spread(m.graph()))
-                .thenComparingLong(m -> -Math.round(m.graph().outputs.stream()
-                        .mapToDouble(o -> o.exit.flow * o.exit.flow).sum() * 100000d))
+                .thenComparingLong(m -> -Math
+                        .round(m.graph().outputs.stream().mapToDouble(o -> o.exit.flow * o.exit.flow).sum() * 100000d))
                 .thenComparingInt(m -> m.links.size()));
+        rank(options);
+        // Only spend extra blocks on a reproducible gain over the same parked layout.
+        var plain = new HashMap<BitSet, Float>();
+        for (var m : options)
+            if (m.devices.isEmpty())
+                plain.put(disconnected(m), m.measuredDelivery);
+        options.removeIf(m -> !current.deliveryOnly && !m.devices.isEmpty() && !m.devices.equals(current.devices)
+                && !(Math.min(m.measuredDelivery,
+                        m.connectedCount() * m.input.beltRate) > plain.getOrDefault(disconnected(m), Float.NaN)
+                                + .05f));
+        if (options.isEmpty())
+            return new MiningLayout("No legal route for those exits");
         List<MiningLayout> distinct = new ArrayList<>();
         for (var option : options)
-            if (distinct.stream().noneMatch(o -> MiningVariants.similar(o, option)))
+            if (distinct.stream()
+                    .noneMatch(o -> o.reserved.equals(option.reserved) && MiningVariants.similar(o, option)))
                 distinct.add(option);
         options.retainAll(distinct);
         if (all && q.target == null) {
             for (var other : current.options)
                 if (options.size() < MiningVariants.LIMIT && other != current
+                        && Objects.equals(other.destination, q.delivery) && other.editable() && other.exports() == count
                         && options.stream().noneMatch(o -> MiningVariants.similar(o, other)))
                     options.add(other);
         }

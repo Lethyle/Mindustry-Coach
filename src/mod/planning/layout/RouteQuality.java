@@ -28,7 +28,7 @@ final class RouteQuality {
         return rate[pos(x, y)];
     }
 
-    private int pos(int x, int y) {
+    int pos(int x, int y) {
         return (y - g.bottom) * g.width + x - g.left;
     }
 
@@ -132,7 +132,7 @@ final class RouteQuality {
                     graph.collecting.add(p);
             }
             r.streams = 0;
-            int gaps = 0, blockedPorts = 0, ports = 0, bends = 0, built = 0;
+            int span = 0, approaches = 0, gaps = 0, blockedPorts = 0, ports = 0, bends = 0, built = 0;
             for (int i = 0; i < r.links.size(); i++) {
                 int[] a = r.links.get(i);
                 int p = pos(a[0], a[1]), q = next[p];
@@ -152,10 +152,13 @@ final class RouteQuality {
                     r.streams++;
                 if (kind[p] == 2 ? !g.existingJunctions.get(p) : !g.installedPath[p] || g.requiredTarget[p] != q)
                     built++;
+                if (kind[p] == 1)
+                    span += Math.abs(g.x(p) - g.x(q)) + Math.abs(g.y(p) - g.y(q)) - 2;
+                if (!g.installedPath[p] && g.crossesApproach(p, q))
+                    approaches++;
                 if (!g.installedPath[p])
                     gaps += gap(p, 1) + gap(p, -1) + gap(p, g.width) + gap(p, -g.width);
-                if (!g.installedPath[p] && !g.destination[q] && (g.destination[p - 1] || g.destination[p + 1]
-                        || g.destination[p - g.width] || g.destination[p + g.width]))
+                if (!g.installedPath[p] && g.throughPort(p, q))
                     blockedPorts++;
                 if (a[5] == 2)
                     r.hasCrossing = true;
@@ -255,7 +258,8 @@ final class RouteQuality {
                         + r.sacrificed;
             r.ports = ports;
             r.overload = overload;
-            r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * .65f;
+            r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * 1.1f
+                    + span * 1.25f + approaches * 3;
             return true;
         } finally {
             mod.planning.PlanTiming.record("flow", System.nanoTime() - started);

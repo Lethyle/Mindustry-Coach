@@ -24,11 +24,15 @@ final class PlacementRules {
     }
 
     static void capture(LayoutGrid g, Team team, Item item) {
+        // A retained collection is part of this operation. Only its exact
+        // installed edges may feed the next cell without a protective junction.
         boolean cross = Blocks.junction.unlockedNowHost() && !Blocks.junction.isBanned();
         int[] dirs = { 1, g.width, -1, -g.width };
         for (int y = 1; y < g.height - 1; y++)
             for (int x = 1; x < g.width - 1; x++) {
                 int p = y * g.width + x, wx = g.x(p), wy = g.y(p);
+                if (g.retained.containsKey(p))
+                    continue;
                 Building b = Vars.world.build(wx, wy);
                 if (b != null && b.team == team && b.block instanceof Conveyor && !g.free[p] && g.residual[p] == 0
                         && cross) {
@@ -72,7 +76,8 @@ final class PlacementRules {
                     continue;
                 for (int d : dirs) {
                     // A belt facing into the selected building cannot take its output back.
-                    if (g.destination[p+d]) continue;
+                    if (g.destination[p + d] || g.retained.getOrDefault(p + d, -1) == p)
+                        continue;
                     var from = Vars.world.build(g.x(p + d), g.y(p + d));
                     if (from == null || from.team != team || !TransportNetwork.emits(from, wx, wy, item))
                         continue;
@@ -105,7 +110,8 @@ final class PlacementRules {
                     if (end >= g.size || end - p > d * g.bridgeRange || !g.free[end] || !g.bridgeFree[end]
                             || g.axis[end] != 0)
                         continue;
-                    var plans = line(g.belt == null ? Blocks.conveyor : g.belt, g.x(p), g.y(p), d == 1 ? 1 : 0, d == 1 ? 0 : 1, 1 + (end - p) / d);
+                    var plans = line(g.belt == null ? Blocks.conveyor : g.belt, g.x(p), g.y(p), d == 1 ? 1 : 0,
+                            d == 1 ? 0 : 1, 1 + (end - p) / d);
                     plans.first().block.handlePlacementLine(plans);
                     if (plans.size == 2 && plans.first().block == Blocks.itemBridge
                             && plans.peek().block == Blocks.itemBridge) {

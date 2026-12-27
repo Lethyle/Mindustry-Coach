@@ -10,8 +10,25 @@ import java.util.List;
  */
 public class LayoutGrid {
     public final int left, bottom, width, height, size, side, offset;
+
+    public boolean receiver(int p) {
+        return footprint.isEmpty() ? destination[p] : footprint.get(p);
+    }
+
+    public boolean crossesApproach(int p, int q) {
+        if (footprint.isEmpty() || RouteCoordination.entrance(this, p))
+            return false;
+        int normal = Math.abs(q - p) == 1 ? width : 1;
+        return footprint.get(p + 2 * normal) || p >= 2 * normal && footprint.get(p - 2 * normal);
+    }
+
+    public boolean throughPort(int p, int q) {
+        return !receiver(q) && RouteCoordination.entrance(this, p);
+    }
+
     public final boolean[] free, destination, protectedTiles, bridgeFree;
     public final boolean[] installedPath, connected, target;
+    public final java.util.Map<Integer, Integer> retained = new java.util.HashMap<>();
     public mindustry.world.Block belt;
     public float unitRate, beltRate;
     public final float[] residual;
@@ -34,7 +51,8 @@ public class LayoutGrid {
     public boolean requireRoute = true;
     public boolean requireBridge;
     // Snapshot the constraints used by the final route pass for offline replay.
-    public final java.util.BitSet production = new java.util.BitSet(), corridor = new java.util.BitSet();
+    public final java.util.BitSet footprint = new java.util.BitSet(), production = new java.util.BitSet(),
+            corridor = new java.util.BitSet();
     public String interactions = "";
     final int[] rim, outward;
     final java.util.BitSet existingJunctions = new java.util.BitSet();

@@ -16,6 +16,9 @@ final class PlanBrowser {
     }
 
     void showOverlay() {
+        // An explicit switch to planning gives the wheel back to camera zoom.
+        // Leave construction orders and schematic selections untouched.
+        Vars.control.input.block = null;
         renderer.requestPreview();
     }
 
@@ -23,13 +26,14 @@ final class PlanBrowser {
         var plan = HeatmapGenerator.activePlan();
         if (!renderer.planRequested() || plan == null || !renderer.visible())
             return false;
-        String result = NativeQueue.submit(
-                HeatmapGenerator.layout.subset(drills, collection));
+        String result = NativeQueue.submit(HeatmapGenerator.layout.subset(drills, collection));
         if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked ")
                 || result.startsWith("Cannot place "))
             HeatmapGenerator.refreshSelection(true);
         mod.ui.PlannerNotice.show(result, 4f);
         boolean accepted = result.startsWith("Queued ") || result.equals("Already built or queued");
+        if (accepted)
+            HeatmapGenerator.clearEdits();
         if (collection && accepted) {
             HeatmapGenerator.continueDelivery();
         } else if (drills && accepted) {

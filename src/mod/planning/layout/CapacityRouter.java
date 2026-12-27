@@ -193,7 +193,7 @@ final class CapacityRouter {
 
     private boolean nearDestination(int p) {
         for (int d : dirs)
-            if (g.destination[p + d])
+            if (g.receiver(p + d))
                 return true;
         return false;
     }

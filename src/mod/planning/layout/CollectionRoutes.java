@@ -13,7 +13,7 @@ public final class CollectionRoutes {
     private final int[] maxSteps, seeds, targets;
     private int seedCount, range;
     private boolean protect, installedOnly;
-    boolean jumpOccupied;
+    boolean jumpOccupied, preferRim;
     float reuseDemand, requiredCapacity;
 
     private boolean reuse(int p) {
@@ -22,6 +22,10 @@ public final class CollectionRoutes {
 
     private final boolean[] receiver;
     int linkCount, sacrificed;
+
+    private boolean besideProducer(int p, boolean[] occupied) {
+        return occupied[p - 1] || occupied[p + 1] || occupied[p - site.width] || occupied[p + site.width];
+    }
 
     private boolean open(int p) {
         return (site.residual[p] <= 0 || site.residual[p] + .00001f >= requiredCapacity)
@@ -149,6 +153,12 @@ public final class CollectionRoutes {
                             continue;
                         if (range == 1 && !site.allows(q, d))
                             continue;
+                        // Equal-depth parents are settled before their children. Prefer
+                        // the parent along the drill boundary without lengthening the route.
+                        if (preferRim && range == 1 && next[q] > 0 && depth[q] == depth[p] + 1 && depth[q] > 1
+                                && site.requiredTarget[q] == 0 && !receiver[next[q]] && site.axis[q] == 0
+                                && besideProducer(p, occupied) && !besideProducer(next[q], occupied))
+                            next[q] = p;
                         if (next[q] >= 0 || !open(q) || occupied[q] || (reserved != null && reserved[q]))
                             continue;
                         if (installedOnly && site.requiredTarget[q] == 0)

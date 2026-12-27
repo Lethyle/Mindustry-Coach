@@ -48,8 +48,7 @@ public final class PlanPreparation {
             if (entry.key.equals(q.target) && entry.tiles.size() <= LayoutSearch.ordinaryLimit)
                 click = -1;
         return Arrays.asList(epoch, q.target, click, drill, q.belt, q.bridges, q.lanes, q.delivery,
-                q.draft == null || q.draft.original == null || q.draft.deliveryOnly ? q.draft : q.draft.original,
-                q.queued, q.direction, q.exports, q.explore);
+                q.draft == null ? null : q.draft.plan, q.selectedExits, q.queued, q.direction, q.exports, q.explore);
     }
 
     private static List<?> context() {
@@ -58,6 +57,8 @@ public final class PlanPreparation {
         values.add(Vars.state.rules.buildCostMultiplier);
         for (var block : Vars.content.blocks())
             if (block instanceof Drill || block instanceof mindustry.world.blocks.distribution.Conveyor
+                    || block == mindustry.content.Blocks.router
+                    || block instanceof mindustry.world.blocks.distribution.OverflowGate
                     || block == mindustry.content.Blocks.itemBridge || block == mindustry.content.Blocks.junction)
                 values.add(mod.mining.MiningDemand.available(block));
         return values;
@@ -98,8 +99,6 @@ public final class PlanPreparation {
     }
 
     MiningLayout lookup(PlanCatalog.Query q, Drill drill, long epoch) {
-        if (q.draft != null && !Objects.equals(q.draft.destination, q.delivery))
-            return null;
         var id = key(q, drill, epoch, entries);
         Result hit = ready.get(id);
         if (hit == null || epoch != HeatmapGenerator.changeVersion() || !context().equals(rules))
@@ -137,8 +136,7 @@ public final class PlanPreparation {
         if (catalog.entries().isEmpty() || Vars.state.isMenu() || Vars.player == null)
             return;
         boolean inspecting = inspected != null;
-        Object target = inspecting ? Arrays.asList(current.original == null ? current : current.original,
-                current.destination, current.transport, current.deliveryOnly) : HeatmapGenerator.hovering;
+        Object target = inspecting ? Collections.singletonList(current) : HeatmapGenerator.hovering;
         if (epoch == version && !inspecting && !(focus instanceof List) && !Objects.equals(focus, target)) {
             focus = target;
             idle = false;
@@ -169,6 +167,26 @@ public final class PlanPreparation {
             last = current;
             hint = HeatmapGenerator.hint;
         }
+        if (inspecting && current.handEdited)
+            return;
+        var destination = HeatmapGenerator.destinationHover;
+        if (inspecting && destination != null && current.editable() && current.key().equals(inspected)
+                && catalog.query().target != null) {
+            var q = catalog.query();
+            q.draft = current;
+            q.exports = current.connectedCount();
+            q.selectedExits = HeatmapGenerator.destinationExits;
+            q.direction = -1;
+            q.delivery = destination;
+            var id = key(q, drill, epoch, entries);
+            if (!attempted.contains(id) && !ready.containsKey(id)) {
+                cancel();
+                if (attempted.size() >= LIMIT)
+                    attempted.remove(attempted.iterator().next());
+                start(q, drill, worker, snapshot);
+                return;
+            }
+        }
         if (idle || job != null && !job.isDone() || attempted.size() >= LIMIT)
             return;
         if (inspecting) {
@@ -177,8 +195,8 @@ public final class PlanPreparation {
             if (catalog.query().target == null)
                 return;
             var choices = new ArrayList<PlanCatalog.Query>();
-            for (int count : new int[] { current.exports() - 1, current.exports() + 1 }) {
-                if (count < 1 || count > current.minimumExports())
+            for (int count : new int[] { current.connectedCount() - 1, current.connectedCount() + 1 }) {
+                if (count < 0 || count > current.exports())
                     continue;
                 var q = catalog.query();
                 q.draft = current;

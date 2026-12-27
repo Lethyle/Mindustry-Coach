@@ -11,10 +11,10 @@ author: "Lethyle"
 main: "mod.TileDetection"
 
 #the mod description as seen in the mod dialog
-description: "A mod that uses a trained neural network to analyze maps and assist with building suggestions and resource planning. Work in progress."
+description: "Select an ore vein to preview drill layouts, compare estimated throughput and route resources to your core or another destination. Drag planned conveyors to reroute them, or Ctrl-drag to add a branch. Queue the whole plan or build it in stages. Work in progress."
 
 #the mod version
-version: None
+version: "0.1.2"
 
 hidden: true
 

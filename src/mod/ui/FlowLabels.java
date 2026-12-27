@@ -22,10 +22,11 @@ final class FlowLabels {
     private FontCache cache;
     private MiningLayout owner;
     private final Set<Link> ends = new HashSet<>();
-    Link focus, pinned;
+    Link focus, mapFocus;
+    final Set<Link> pinned = new LinkedHashSet<>();
 
-    Link active() {
-        return focus == null ? pinned : focus;
+    boolean highlighted(Link e) {
+        return e != null && (focus == e || mapFocus == e || pinned.contains(e));
     }
 
     private static final class Label {
@@ -62,7 +63,8 @@ final class FlowLabels {
         ends.clear();
         owners.clear();
         if (owner != layout) {
-            focus = pinned = null;
+            focus = null;
+            pinned.clear();
             owner = layout;
         }
         if (layout == null || !layout.editable())
@@ -78,6 +80,7 @@ final class FlowLabels {
         }
         for (var e : graph.collection)
             edges.put(key(e), e);
+        var delivery = new HashSet<Link>(graph.delivery);
         for (var e : graph.delivery)
             edges.put(key(e), e);
         for (var e : edges.values())
@@ -86,34 +89,68 @@ final class FlowLabels {
             var exit = output.exit;
             if (exit.kind < 0)
                 continue;
-            for (Link e = exit; e != null && owners.putIfAbsent(key(e), exit) == null; e = edges.get(next(e))) {
+            var pending = new ArrayDeque<Link>();
+            pending.add(exit);
+            while (!pending.isEmpty()) {
+                var e = pending.remove();
+                if (owners.putIfAbsent(key(e), exit) != null)
+                    continue;
+                var forward = edges.get(next(e));
+                if (forward != null)
+                    pending.add(forward);
+                for (int fork : layout.forks.getOrDefault(key(e), Collections.emptyList()))
+                    if (edges.containsKey(fork))
+                        pending.add(edges.get(fork));
             }
         }
+        var outlets = new HashSet<Integer>();
+        layout.forks.values().forEach(outlets::addAll);
+        for (int p : layout.devices.keySet())
+            if (edges.containsKey(p))
+                outlets.add(next(edges.get(p)));
+        Set<Integer> parked = layout.parkedLinks();
         for (var e : edges.values()) {
             int k = key(e);
-            if (!open.contains(k))
+            if (!open.contains(k) || parked.contains(k) || layout.devices.containsKey(k))
                 continue;
             if (!edges.containsKey(next(e)))
                 ends.add(e);
-            int priority = e.demand > e.flow + .001f ? -1
+            int priority = layout.devices.containsKey(next(e)) || outlets.contains(k) ? 0
                     : owners.get(k) == e ? 0
                             : !edges.containsKey(next(e)) ? 1
                                     : e.kind == 2 || incoming.getOrDefault(k, 0) > 1 ? 2
                                             : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
-            var rates = layout.evaluation == null ? null : layout.evaluation.values;
+            var rates = layout.evaluation == null ? null : layout.evaluation.displayed;
             float amount = rates == null ? e.flow : rates.getOrDefault(e, e.flow);
-            if (amount <= 0 && e.flow <= 0)
+            if (amount <= 0 && e.flow <= 0 && (rates == null || !rates.containsKey(e)))
                 continue;
-            if (amount < .01f && e.flow > .1f)
-                priority = -1;
-            labels.add(new Label(e, "~" + number(amount), !owners.containsKey(k) || owners.get(k) == e,
-                    priority, new Rect()));
+            if (amount < .005f && e.flow > .1f && layout.terminals.isEmpty()) {
+                // Mark the downstream end of a stalled run, not every tile.
+                Link next = edges.get(next(e));
+                if (rates != null && next != null && open.contains(key(next)) && next.flow > .1f
+                        && rates.getOrDefault(next, next.flow) < .005f && owners.get(k) != e
+                        && incoming.getOrDefault(k, 0) < 2)
+                    continue;
+                priority = owners.get(k) != null && layout.terminals.isEmpty() ? -1 : 2;
+            }
+            labels.add(new Label(e, "~" + number(amount), !delivery.contains(e), priority,
+                    new Rect()));
         }
         labels.sort(Comparator.comparingInt((Label a) -> a.priority).thenComparingInt(a -> key(a.edge)));
     }
 
+    Link outputAt(int key) {
+        Link exit = owners.get(key);
+        if (exit == null || key(exit) == key)
+            return exit;
+        for (var end : ends)
+            if (key(end) == key)
+                return exit;
+        return null;
+    }
+
     boolean selected(int key) {
-        return active() != null && owners.get(key) == active();
+        return highlighted(owners.get(key));
     }
 
     void draw(boolean collectionOnly) {
@@ -132,8 +169,7 @@ final class FlowLabels {
             boolean vertical = e.x == e.tx;
             float w = (vertical ? 20 : 60) * px, h = (vertical ? 60 : 20) * px;
             if (mode == 1 && owners.get(key(e)) != e && a.priority != 1 && !ends.contains(e)
-                    || mode == 2 && a.priority == 4
-                    || mode == 3 && a.priority == 4 && !a.local)
+                    || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
                 continue;
             var box = a.bounds;
             boolean fits = false;
@@ -155,12 +191,13 @@ final class FlowLabels {
             y = box.y + h / 2;
             box.grow(a.priority == 4 ? Math.max(50 * px, 3 * tile) : 6 * px);
             used.add(box);
-            if (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile ||
-                    Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile)
+            if (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
+                    || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile)
                 continue;
-            cache.setColor(a.priority < 0 ? arc.graphics.Color.orange
-                    : selected(key(e)) ? arc.graphics.Color.gold
-                            : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
+            cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
+                    : a.priority < 0 ? arc.graphics.Color.orange
+                            : a.text.equals("~0.00") ? arc.graphics.Color.lightGray
+                                    : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
             var glyph = cache.setText(a.text, 0, 0);
             float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);
             for (int page = 0; page < Fonts.outline.getRegions().size; page++) {

@@ -24,6 +24,7 @@ public final class PlanCatalog {
         }
     }
 
+    public Set<Integer> selectedExits = Collections.emptySet();
     public mod.mining.MiningLayout draft;
     public int direction = -1, exports;
     public Delivery delivery;
@@ -38,6 +39,7 @@ public final class PlanCatalog {
     }
 
     public static final class Query {
+        public Set<Integer> selectedExits = Collections.emptySet();
         public mod.mining.MiningLayout draft;
         public int direction = -1, exports;
         public Delivery delivery;
@@ -77,6 +79,7 @@ public final class PlanCatalog {
     public Query query() {
         Query q = new Query(selected, new HashSet<>(dismissed));
         q.draft = draft;
+        q.selectedExits = draft == null ? Collections.emptySet() : selectedExits;
         q.direction = direction;
         q.exports = exports;
         q.queued = queued;
@@ -113,6 +116,7 @@ public final class PlanCatalog {
     }
 
     private void clearSite() {
+        selectedExits = Collections.emptySet();
         draft = null;
         direction = -1;
         exports = 0;

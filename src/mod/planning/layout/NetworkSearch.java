@@ -6,7 +6,7 @@ import java.util.*;
  * Compare independently rebuilt collector trees for the same production
  * footprints.
  */
-final class NetworkSearch {
+public final class NetworkSearch {
     private final LayoutGrid g;
     private final RouteQuality quality;
     private final BitSet contact = new BitSet(), ports = new BitSet(), used = new BitSet();
@@ -23,7 +23,7 @@ final class NetworkSearch {
         frontier = new int[g.size];
         dirs = new int[] { 1, g.width, -1, -g.width };
         for (int i = 0; i < g.size; i++)
-            if (g.destination[i])
+            if (g.receiver(i))
                 for (int d : dirs)
                     if (g.free[i + d])
                         ports.set(i + d);
@@ -53,6 +53,164 @@ final class NetworkSearch {
             }
         }
         return false;
+    }
+
+    private static void slide(LayoutGrid g, int[] previous, List<int[]> section, int at, int stride) {
+        for (var link : section) {
+            previous[2] = link[0] = g.x(at);
+            previous[3] = link[1] = g.y(at);
+            previous = link;
+            at += stride;
+        }
+    }
+
+    // Shift plain runs toward the producer.
+    // Stop a free delivery tail at its first usable entrance. Never move a
+    // pickup, split a merge or change an installed or explicitly pinned link.
+    public static void compact(LayoutGrid g, LayoutResult r) {
+        if (r.links.isEmpty() || !g.retained.isEmpty()
+                || r.links.stream().anyMatch(a -> g.installedPath[(a[1] - g.bottom) * g.width + a[0] - g.left]))
+            return;
+        var rim = RouteCoordination.producerRim(g, r);
+        var quality = new RouteQuality(g);
+        var occupied = new BitSet();
+        for (var xy : r.placements) {
+            int p = quality.pos(xy[0] + g.offset, xy[1] + g.offset);
+            for (int c : g.cells)
+                occupied.set(p + c);
+        }
+        var links = new HashMap<Integer, int[]>();
+        var inputs = new HashMap<Integer, Integer>();
+        for (int[] a : r.links) {
+            links.put(quality.pos(a[0], a[1]), a);
+            inputs.merge(quality.pos(a[2], a[3]), 1, Integer::sum);
+        }
+        var observer = new ProductionGraph.Builder(g);
+        if (!quality.assess(r, observer))
+            return;
+        // A slide can expose another corner earlier in construction order.
+        // Each move adds one rim cell and never takes one away.
+        boolean moved;
+        do {
+            moved = false;
+            for (int[] a : r.links) {
+                int p = quality.pos(a[0], a[1]), q = quality.pos(a[2], a[3]);
+                if (!links.containsKey(p) || a[5] != 0 || g.installedPath[p] || g.requiredTarget[p] != 0
+                        || g.axis[p] != 0 || g.destination[q])
+                    continue;
+                // Move a straight section as one transaction. Intermediate corners
+                // need not touch a drill if the final slide gains a pickup.
+                int shift = p - q, along = 0;
+                var section = new ArrayList<int[]>();
+                for (int u = q;; u += along) {
+                    var b = links.get(u);
+                    if (b == null || b[5] != 0 || b[4] != 0 || inputs.get(u) != 1 || rim.get(u)
+                            || g.installedPath[u] || g.axis[u] != 0 || g.requiredTarget[u] != 0 || g.target[u]
+                            || b.length > 6 && b[6] != 0)
+                        break;
+                    int end = quality.pos(b[2], b[3]), corner = end + shift;
+                    if (along == 0)
+                        along = end - u;
+                    if (end - u != along || Math.abs(along) == Math.abs(shift) || occupied.get(corner)
+                            || links.containsKey(corner) || !g.free[corner] || g.installedPath[corner]
+                            || g.junction[corner] || g.axis[corner] != 0 || g.requiredTarget[corner] != 0
+                            || g.protectedTiles[corner] || g.target[corner] || g.production.get(corner)
+                            || g.destination[corner] || RouteCoordination.entrance(g, corner))
+                        break;
+                    section.add(b);
+                    if (!rim.get(corner))
+                        continue;
+                    float load = r.overload;
+                    slide(g, a, section, p + along, along);
+                    if (quality.assess(r, new ProductionGraph.Builder(g)) && r.overload <= load + .00001f) {
+                        int old = q;
+                        for (var link : section) {
+                            int next = quality.pos(link[0], link[1]);
+                            links.remove(old);
+                            links.put(next, link);
+                            inputs.remove(old);
+                            inputs.put(next, 1);
+                            old += along;
+                        }
+                        moved = true;
+                        break;
+                    }
+                    slide(g, a, section, q, along);
+                    r.overload = load;
+                }
+            }
+        } while (moved);
+        quality.assess(r, new ProductionGraph.Builder(g));
+        // Re-root a tree at an earlier entrance. Reverse the run up to
+        // its last merge, keeping all feeders, then drop the unused tail.
+        for (var start : new ArrayList<>(r.links)) {
+            int p = quality.pos(start[0], start[1]);
+            if (start[4] != 0 || !RouteCoordination.entrance(g, p) || !r.links.contains(start))
+                continue;
+            var run = new ArrayList<int[]>();
+            int keep = 1, u = p;
+            while (links.containsKey(u) && !g.installedPath[u] && g.axis[u] == 0 && g.requiredTarget[u] == 0
+                    && !g.target[u] && links.get(u)[5] == 0) {
+                var step = links.get(u);
+                run.add(step);
+                if (inputs.getOrDefault(u, 0) > 1 || rim.get(u))
+                    keep = run.size();
+                u = quality.pos(step[2], step[3]);
+            }
+            if (!g.destination[u] || run.size() <= keep)
+                continue;
+            int dest = p;
+            for (int d : new int[] { 1, g.width, -1, -g.width })
+                if (g.destination[p + d]) {
+                    dest = p + d;
+                    break;
+                }
+            if (dest == p)
+                continue;
+            var trial = new LayoutResult();
+            trial.placements.addAll(r.placements);
+            trial.links.addAll(r.links);
+            trial.links.removeAll(run);
+            for (int k = 0; k < keep; k++) {
+                var a = run.get(k);
+                trial.links.add(new int[] { a[0], a[1], g.x(dest), g.y(dest), k == 0 ? 1 : 0, 0 });
+                dest = quality.pos(a[0], a[1]);
+            }
+            if (quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload + .00001f) {
+                r.links.clear();
+                r.links.addAll(trial.links);
+                quality.assess(r, new ProductionGraph.Builder(g));
+                break;
+            }
+        }
+        // Compare an unrestricted delivery from the same pickup tree. A
+        // shorter approach must preserve accessible ports and adjacent sites.
+        if (r.links.stream().noneMatch(a -> a[4] == 1) || g.hasResidual)
+            return;
+        var measured = new ProductionGraph.Builder(g);
+        if (!quality.assess(r, measured))
+            return;
+        var graph = measured.finish(0);
+        if (graph.delivery.isEmpty() || graph.outputs.stream().anyMatch(o -> o.exit.kind < 0))
+            return;
+        var alt = CollectorRouting.route(g, graph, graph.outputs.size(), -1, false);
+        if (alt == null || alt.overload > r.overload + .00001f
+                || alt.sacrificed > r.sacrificed || alt.bridgeCount != r.bridgeCount)
+            return;
+        var access = new NetworkSearch(g);
+        int[] before = access.costs(r), after = access.costs(alt);
+        if (after[4] + 24 * after[2] >= before[4] + 24 * before[2] || after[1] > before[1] || after[2] > before[2]
+                || after[5] > before[5])
+            return;
+        for (var link : alt.links) {
+            int p = quality.pos(link[0], link[1]);
+            if (g.production.get(p) && !links.containsKey(p))
+                return;
+        }
+        r.links.clear();
+        r.links.addAll(alt.links);
+        r.sacrificed = alt.sacrificed;
+        quality.assess(r, new ProductionGraph.Builder(g));
     }
 
     private LayoutResult seed(LayoutResult r, boolean preserve) {
@@ -300,7 +458,7 @@ final class NetworkSearch {
                 cross++;
             if (a[5] == 1 && !contact.get(p))
                 remote++;
-            if (ports.get(p) && !g.destination[pos(a[2], a[3])])
+            if (ports.get(p) && !g.receiver(pos(a[2], a[3])))
                 lost++;
         }
         for (int[] xy : r.placements) {

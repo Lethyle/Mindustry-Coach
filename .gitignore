@@ -161,3 +161,11 @@ android/libs/
 /.gradle/
 /bin/
 __pycache__/
+
+# Local development and investigations
+/.vscode/
+/tools/
+/roadmap.md
+/coach-cases/
+*.npy
+*.npz

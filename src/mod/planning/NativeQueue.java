@@ -7,6 +7,10 @@ import mindustry.world.Build;
 
 /** One-shot append. Never manage a player's queue after submission. */
 public final class NativeQueue {
+    public static void constructionOrder(List<PlanStep> steps) {
+        steps.sort(Comparator.comparing(s -> s.role));
+    }
+
     public static String submit(BuildPlan plan) {
         var unit = Vars.player.unit();
         if (unit == null || Vars.player.dead() || !unit.canBuild())
@@ -26,7 +30,7 @@ public final class NativeQueue {
         for (int i = 0; i < plan.steps.size(); i++)
             if (progress.state(i) == PlanStep.State.OPEN)
                 pending.add(plan.steps.get(i));
-        pending.sort(Comparator.comparing(s -> s.role));
+        constructionOrder(pending);
         var batch = new ArrayList<mindustry.entities.units.BuildPlan>();
         Rect a = new Rect(), b = new Rect();
         outer: for (PlanStep step : pending) {

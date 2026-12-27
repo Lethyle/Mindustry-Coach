@@ -25,7 +25,7 @@ public final class LayoutFixture {
         total = n;
     }
 
-    private static final int version = 0x434f4103;
+    private static final int version = 0x434f4104;
 
     private static boolean[][] flags(LayoutGrid g) {
         return new boolean[][] { g.free, g.destination, g.protectedTiles, g.bridgeFree, g.installedPath, g.connected,
@@ -37,11 +37,14 @@ public final class LayoutFixture {
     }
 
     public byte[] encode() throws IOException {
-        if (grid.neighbor == null && grid.additionalNeighbors.isEmpty()) return encodeLocal();
+        if (grid.neighbor == null && grid.additionalNeighbors.isEmpty())
+            return encodeLocal();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bytes.write(encodeLocal());
-        if (grid.neighbor != null) bytes.write(grid.neighbor.encode());
-        for (LayoutFixture other : grid.additionalNeighbors) bytes.write(other.encode());
+        if (grid.neighbor != null)
+            bytes.write(grid.neighbor.encode());
+        for (LayoutFixture other : grid.additionalNeighbors)
+            bytes.write(other.encode());
         return bytes.toByteArray();
     }
 
@@ -76,7 +79,7 @@ public final class LayoutFixture {
                 out.writeInt(p);
             out.writeBoolean(g.requireBridge);
             out.writeUTF(g.interactions);
-            for (BitSet mask : Arrays.asList(g.production, g.corridor)) {
+            for (BitSet mask : Arrays.asList(g.production, g.corridor, g.footprint)) {
                 byte[] data = mask.toByteArray();
                 out.writeInt(data.length);
                 out.write(data);
@@ -92,7 +95,7 @@ public final class LayoutFixture {
     private static LayoutFixture read(InputStream source, boolean allowNeighbor) throws IOException {
         DataInputStream in = new DataInputStream(source);
         int format = in.readInt();
-        if (format != version && format != 0x434f4102 && format != 0x434f4101)
+        if (format != version && format != 0x434f4103 && format != 0x434f4102 && format != 0x434f4101)
             throw new IOException("Unknown fixture version");
         int total = in.readInt(), x = in.readInt(), y = in.readInt(), w = in.readInt(), h = in.readInt(),
                 side = in.readInt(), offset = in.readInt();
@@ -132,12 +135,15 @@ public final class LayoutFixture {
                 g.existingJunctions.set(p);
             }
         }
-        if (format == version) {
+        if (format >= 0x434f4103) {
             g.requireBridge = in.readBoolean();
             g.interactions = in.readUTF();
-            for (BitSet mask : Arrays.asList(g.production, g.corridor)) {
+            for (BitSet mask : Arrays.asList(g.production, g.corridor, g.footprint)) {
+                if (mask == g.footprint && format < version)
+                    break;
                 int count = in.readInt();
-                if (count < 0 || count > (g.size + 7) / 8) throw new IOException("Invalid route mask");
+                if (count < 0 || count > (g.size + 7) / 8)
+                    throw new IOException("Invalid route mask");
                 byte[] data = new byte[count];
                 in.readFully(data);
                 mask.or(BitSet.valueOf(data));
@@ -161,6 +167,8 @@ public final class LayoutFixture {
     public LayoutResult replay(LayoutTrace trace) {
         grid.trace = trace;
         LayoutResult result = new LayoutSearch(grid).solve(total);
+        if (result != null)
+            NetworkSearch.compact(grid, result);
         if (trace != null)
             trace.finish();
         return result;

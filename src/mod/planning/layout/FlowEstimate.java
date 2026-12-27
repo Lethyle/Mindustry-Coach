@@ -15,6 +15,12 @@ public final class FlowEstimate {
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
+
+    // One extra isolated replay at a time, sharing the existing preview worker.
+    public static <T> Future<T> background(Callable<T> work) {
+        return worker.submit(work);
+    }
+
     private Future<?> task;
 
     public boolean cancelled() {
@@ -26,14 +32,27 @@ public final class FlowEstimate {
             task.cancel(true);
     }
 
-    public volatile Map<Link, Float> values;
+    public volatile Map<Link, Float> values, displayed;
     public volatile boolean finished;
+    public volatile double received = Double.NaN;
 
-    public static synchronized FlowEstimate request(java.util.function.Supplier<Map<Link, Float>> compute) {
+    public static FlowEstimate completed(ProductionGraph graph, Map<Link, Float> values, float received) {
+        FlowEstimate estimate = new FlowEstimate();
+        estimate.values = values;
+        estimate.received = received;
+        estimate.displayed = graph.displayRates(values, received);
+        estimate.finished = true;
+        return estimate;
+    }
+
+    public static synchronized FlowEstimate request(ProductionGraph graph,
+            java.util.function.Supplier<Map<Link, Float>> compute, java.util.function.DoubleSupplier delivered) {
         FlowEstimate estimate = new FlowEstimate();
         estimate.task = worker.submit(() -> {
             try {
                 estimate.values = compute.get();
+                estimate.received = delivered.getAsDouble();
+                estimate.displayed = graph.displayRates(estimate.values, estimate.received);
             } catch (CancellationException cancelled) {
                 // A different preview superseded this one.
             } catch (RuntimeException failure) {
@@ -51,7 +70,7 @@ public final class FlowEstimate {
         int n, count;
         float min = 1;
         Belt next;
-        boolean side;
+        boolean side, closed;
 
         Belt(Link link) {
             this.link = link;
@@ -83,7 +102,7 @@ public final class FlowEstimate {
             for (int i = n - 1; i >= 0; i--) {
                 float gap = i == n - 1 ? speed : Math.max(0, pos[i + 1] - .4f - pos[i]);
                 pos[i] = Math.min(limit, pos[i] + Math.min(speed, gap));
-                if (pos[i] >= 1 && (next == null || next.accept(side))) {
+                if (pos[i] >= 1 && (next == null ? !closed : next.accept(side))) {
                     count++;
                     n = i;
                 } else
@@ -136,6 +155,10 @@ public final class FlowEstimate {
     }
 
     public static Map<Link, Float> simulate(ProductionGraph graph, float speed) {
+        return simulate(graph, speed, Collections.emptySet());
+    }
+
+    public static Map<Link, Float> simulate(ProductionGraph graph, float speed, Set<Integer> reserved) {
         if (speed <= 0 || graph.outputs.stream().anyMatch(o -> o.exit.kind < 0))
             return null;
         Map<Long, Belt> cells = new LinkedHashMap<>();
@@ -145,6 +168,7 @@ public final class FlowEstimate {
         Belt[] belts = cells.values().toArray(new Belt[0]);
         for (Belt b : belts) {
             var e = b.link;
+            b.closed = reserved.contains(arc.math.geom.Point2.pack(e.x, e.y));
             b.next = cells.get(key(e.tx, e.ty));
             if (b.next != null) {
                 Link t = b.next.link;

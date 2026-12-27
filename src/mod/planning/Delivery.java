@@ -98,6 +98,8 @@ public final class Delivery {
         Arrays.fill(g.residual, 0);
         g.hasResidual = false;
         for (int p = 0; p < g.size; p++) {
+            if (rotation >= 0 && building != null && inside(g.x(p), g.y(p)))
+                g.footprint.set(p);
             if (g.installedPath[p] || g.destination[p])
                 g.free[p] = g.bridgeFree[p] = false;
             if (!protectOutputs())

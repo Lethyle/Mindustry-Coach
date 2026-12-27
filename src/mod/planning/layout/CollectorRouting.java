@@ -107,7 +107,10 @@ public final class CollectorRouting {
             int p = pos(a.x, a.y);
             if (p < 0 || occupied.get(p) || g.destination[p])
                 return null;
-            if (a.kind == 0 && !g.free[p] && !g.installedPath[p] || a.kind == 2 && !g.junction[p]
+            if (locked && g.retained.containsKey(p)) {
+                if (g.retained.get(p) != pos(a.tx, a.ty))
+                    return null;
+            } else if (a.kind == 0 && !g.free[p] && !g.installedPath[p] || a.kind == 2 && !g.junction[p]
                     || (a.kind == 1 || a.kind == 3) && !g.bridgeFree[p])
                 return null;
             links.put(p, new int[] { a.x, a.y, a.tx, a.ty, 0, a.kind });

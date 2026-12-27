@@ -70,6 +70,13 @@ final class TransportOptimizer {
                 routes.reuseDemand = 0;
             }
             partition(pack, base, n, n, false);
+            // Equal-length paths may change drill contacts and capacity. Compete
+            // against the original forest, preserving its feasible placement.
+            if (n > 1 && best != null && best.coverage <= coverage && !g.hasResidual) {
+                routes.preferRim = true;
+                partition(pack, base, n, n, false);
+                routes.preferRim = false;
+            }
             if (g.hasResidual && (best == null || best.overload > .00001f || best.ports > 0)) {
                 // Seed the search only from trunks with room for the whole group.
                 // This leaves an independent corridor available around busy lines.
@@ -167,7 +174,8 @@ final class TransportOptimizer {
             }
             CollectionRoutes tree = routes;
             // Cut positions change the collected producers, not the initial reverse paths.
-            if (start == 0 && !consolidate && routes.reuseDemand == 0 && routes.requiredCapacity == 0) {
+            if (!routes.preferRim && start == 0 && !consolidate && routes.reuseDemand == 0
+                    && routes.requiredCapacity == 0) {
                 if (first == null) {
                     first = new CollectionRoutes(g);
                     first.jumpOccupied = g.localBridges;

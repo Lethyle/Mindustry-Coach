@@ -21,9 +21,21 @@ public final class PlanningCase {
 
     public PlanningCase(MiningLayout layout) throws IOException {
         plan = layout;
-        input = new LayoutFixture(layout.input, layout.total).encode();
-        LayoutResult result = LayoutFixture.read(new ByteArrayInputStream(input)).replay(trace);
-        matches = LayoutTrace.same(result, layout.drills, layout.links);
+        var fixture = LayoutFixture
+                .read(new ByteArrayInputStream(new LayoutFixture(layout.input, layout.total).encode()));
+        var g = fixture.grid;
+        g.retained.putAll(layout.input.retained);
+        if (layout.edit != null)
+            layout.edit.restore(g);
+        input = fixture.encode();
+        boolean edited = !layout.reserved.isEmpty() || !layout.assignments.isEmpty();
+        LayoutResult result = edited ? null : layout.edit == null ? fixture.replay(trace) : layout.edit.replay(g);
+        if (result != null && layout.destination != null && !layout.destination.finish(result.links))
+            result = null;
+        matches = result != null && LayoutTrace.same(result, layout.drills, layout.links);
+        // Replay explains the search. Opening diagnostics must show the exact
+        // selected build subset, even for an alternative or a partial queue.
+        trace.published(layout.drills, layout.links, layout.coverage);
     }
 
     public static final class State {
@@ -100,6 +112,66 @@ public final class PlanningCase {
                 if (original == null) {
                     entry(z, "grid.bin", input);
                     text(z, "timing.txt", plan.timing);
+                    var ports = new StringBuilder("x,y,connected,destinationX,destinationY,rotation\n");
+                    if (plan.editable())
+                        for (var out : plan.graph().outputs) {
+                            var e = out.exit;
+                            var d = plan.assignments.getOrDefault(arc.math.geom.Point2.pack(e.x, e.y),
+                                    plan.destination);
+                            ports.append(e.x).append(',').append(e.y).append(',').append(plan.connected(e)).append(',')
+                                    .append(d == null ? ",," : d.x + "," + d.y + "," + d.rotation).append('\n');
+                        }
+                    text(z, "outputs.csv", ports.toString());
+                    var blocks = new StringBuilder("x,y,block,rotation\n");
+                    for (var step : plan.plan.steps)
+                        blocks.append(step.x).append(',').append(step.y).append(',').append(step.block.name).append(',')
+                                .append(step.rotation).append('\n');
+                    text(z, "planned-blocks.csv", blocks.toString());
+                    if (!plan.forks.isEmpty()) {
+                        var splits = new StringBuilder("x,y,block,branchX,branchY,filter\n");
+                        for (var fork : plan.forks.entrySet())
+                            for (int side : fork.getValue()) {
+                                int from = fork.getKey(), to = side;
+                                var device = plan.devices.get(from);
+                                splits.append(arc.math.geom.Point2.x(from)).append(',')
+                                        .append(arc.math.geom.Point2.y(from))
+                                        .append(',')
+                                        .append(device.name).append(',').append(arc.math.geom.Point2.x(to)).append(',')
+                                        .append(arc.math.geom.Point2.y(to)).append(',');
+                                if (device instanceof mindustry.world.blocks.distribution.Sorter)
+                                    splits.append(plan.filters.getOrDefault(from,
+                                            mod.mining.MiningDemand.item(plan.graph().resource)).name);
+                                splits.append('\n');
+                            }
+                        text(z, "branches.csv", splits.toString());
+                    }
+                    var details = new StringBuilder("candidate,delivery,stalled,blockedPorts,cost,links,hash\n");
+                    int index = 0;
+                    for (var m : plan.options)
+                        details.append(++index).append(',').append(m.measuredDelivery).append(',').append(m.stalled)
+                                .append(',').append(m.blockedPorts).append(',').append(m.cost).append(',')
+                                .append(m.links.size()).append(',').append(Arrays.deepHashCode(m.links.toArray()))
+                                .append('\n');
+                    text(z, "ranking.csv", details.toString());
+                    if (plan.edit != null) {
+                        var e = plan.edit;
+                        var seed = new StringBuilder("face " + e.face + " count " + e.count + " locked " + e.locked
+                                + " compact " + e.compact + "\n");
+                        for (var a : e.seed.collection)
+                            seed.append(a.x + " " + a.y + " " + a.tx + " " + a.ty + " " + a.kind + " " + a.flow + "\n");
+                        for (var o : e.seed.outputs)
+                            seed.append("exit " + o.exit.x + " " + o.exit.y + " " + o.exit.flow + "\n");
+                        text(z, "edit.txt", seed.toString());
+                    }
+                    var evaluation = plan.evaluation;
+                    if (evaluation != null && evaluation.values != null) {
+                        var rates = new StringBuilder("x,y,tx,ty,rate\n");
+                        for (var part : Arrays.asList(plan.graph().collection, plan.graph().delivery))
+                            for (var a : part)
+                                rates.append(a.x + "," + a.y + "," + a.tx + "," + a.ty + "," + evaluation.values.get(a)
+                                        + "\n");
+                        text(z, "rates.csv", rates.toString());
+                    }
                     npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "case.txt",
                             "Format 1\nMap " + state.map + "\nGame build " + state.build + "\nPlan " + plan.key()

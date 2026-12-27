@@ -75,6 +75,13 @@ public final class PlanStep {
                 Role.PRIMARY, rotation, null);
     }
 
+    /**
+     * Receiver and junction rotations are placeholders. Follow the planned edge.
+     */
+    public int outputDirection() {
+        return output == null || output.span ? -1 : Tile.relativeTo(x, y, output.x, output.y);
+    }
+
     public static Block blockOf(Building b) {
         return b instanceof ConstructBuild ? ((ConstructBuild) b).current : b.block;
     }

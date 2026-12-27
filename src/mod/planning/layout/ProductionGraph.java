@@ -3,8 +3,8 @@ package mod.planning.layout;
 import java.util.*;
 
 /**
- * Immutable partition of one validated, directed transport network.
- * Each output is the final collecting tile before an independent delivery run.
+ * Immutable partition of one validated, directed transport network. Each output
+ * is the final collecting tile before an independent delivery run.
  */
 public final class ProductionGraph {
     public final int resource;
@@ -22,6 +22,66 @@ public final class ProductionGraph {
         this.delivery = delivery;
     }
 
+    // Propagate the last measured rate upstream within each uninterrupted
+    // stream. Merges and producer contacts start a new stream at their tile.
+    Map<Link, Float> displayRates(Map<Link, Float> raw) {
+        return displayRates(raw, Double.NaN);
+    }
+
+    Map<Link, Float> displayRates(Map<Link, Float> raw, double received) {
+        if (raw == null)
+            return null;
+        Map<Long, Link> previous = new HashMap<>();
+        Set<Long> boundaries = new HashSet<>();
+        for (var producer : producers)
+            for (var contact : producer.contacts)
+                boundaries.add(key(contact[0], contact[1]));
+        for (var part : Arrays.asList(collection, delivery))
+            for (Link e : part) {
+                long target = key(e.tx, e.ty);
+                if (previous.put(target, e) != null)
+                    boundaries.add(target);
+            }
+        Map<Link, Float> result = new IdentityHashMap<>(raw);
+        // Builder inserts links in topological order, but the collection /
+        // delivery partition can separate them. Walk backwards from each end.
+        Set<Link> interior = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Link e : raw.keySet()) {
+            long at = key(e.x, e.y);
+            Link upstream = previous.get(at);
+            if (!boundaries.contains(at) && upstream != null && upstream.kind != Link.SPLITTER
+                    && upstream.capacity == e.capacity && raw.containsKey(upstream))
+                interior.add(upstream);
+            else
+                previous.remove(at);
+        }
+        for (Link end : raw.keySet())
+            if (!interior.contains(end))
+                for (Link e = end; e != null; e = previous.get(key(e.x, e.y)))
+                    result.put(e, raw.get(end));
+        // A finite window can drain inventory accumulated during warmup.
+        // Bound sustained exports by production, preserving the measured split.
+        double supply = 0, exported = 0;
+        for (var producer : producers)
+            supply += producer.supply;
+        // The simulation counts actual sink arrivals. Spare splitters can also
+        // look like endpoints even when their side discharge feeds another port.
+        if (Double.isFinite(received))
+            exported = received;
+        else
+            for (var out : outputs)
+                exported += result.getOrDefault(out.exit, out.exit.flow);
+        if (exported > supply && supply > 0 && outputs.stream().allMatch(o -> result.containsKey(o.exit))) {
+            float factor = (float) (supply / exported);
+            for (var out : outputs)
+                result.put(out.exit, result.get(out.exit) * factor);
+            for (var e : delivery)
+                if (result.containsKey(e))
+                    result.put(e, result.get(e) * factor);
+        }
+        return result;
+    }
+
     public static final class Producer {
         public final int x;
         public final int y;
@@ -36,6 +96,7 @@ public final class ProductionGraph {
     }
 
     public static final class Link {
+        public static final int SPLITTER = 4;
         public final int x;
         public final int y;
         public final int tx;
@@ -72,8 +133,8 @@ public final class ProductionGraph {
     }
 
     /**
-     * Reverse independent straight pickup rows as a candidate. The normal
-     * route evaluator recalculates flow and validates every downstream tile.
+     * Reverse independent straight pickup rows as a candidate. The normal route
+     * evaluator recalculates flow and validates every downstream tile.
      */
     public Optional<ProductionGraph> reverseRows() {
         Map<Long, Link> at = new HashMap<>();
@@ -99,8 +160,10 @@ public final class ProductionGraph {
                 return Optional.empty();
             ports.add(new Output(last, o.upstream));
         }
-        return at.isEmpty() ? Optional.of(new ProductionGraph(resource, producers, freeze(rows),
-                freeze(ports), Collections.emptyList())) : Optional.empty();
+        return at.isEmpty()
+                ? Optional.of(
+                        new ProductionGraph(resource, producers, freeze(rows), freeze(ports), Collections.emptyList()))
+                : Optional.empty();
     }
 
     private static long key(int x, int y) {
@@ -123,16 +186,13 @@ public final class ProductionGraph {
             for (Link a : part) {
                 int p = (a.y - grid.bottom) * grid.width + a.x - grid.left;
                 int q = (a.ty - grid.bottom) * grid.width + a.tx - grid.left;
-                if (a.x < grid.left + 1 || a.x >= grid.left + grid.width - 1
-                        || a.y < grid.bottom + 1 || a.y >= grid.bottom + grid.height - 1
-                        || a.tx < grid.left || a.tx >= grid.left + grid.width
-                        || a.ty < grid.bottom || a.ty >= grid.bottom + grid.height
-                        || a.kind < 0 || a.kind > 3 || !grid.allows(p, q - p)
-                        || grid.requiredTarget[p] != 0 && grid.requiredTarget[p] != q
+                if (a.x < grid.left + 1 || a.x >= grid.left + grid.width - 1 || a.y < grid.bottom + 1
+                        || a.y >= grid.bottom + grid.height - 1 || a.tx < grid.left || a.tx >= grid.left + grid.width
+                        || a.ty < grid.bottom || a.ty >= grid.bottom + grid.height || a.kind < 0 || a.kind > 3
+                        || !grid.allows(p, q - p) || grid.requiredTarget[p] != 0 && grid.requiredTarget[p] != q
                         || a.kind == 0 && !grid.free[p] && !grid.installedPath[p]
                         || a.kind == 2 && !grid.junction[p] && !grid.existingJunctions.get(p)
-                        || a.kind == 1 && (!grid.bridgeFree[p] || !grid.bridgeFree[q]
-                                || a.tx != a.x && a.ty != a.y
+                        || a.kind == 1 && (!grid.bridgeFree[p] || !grid.bridgeFree[q] || a.tx != a.x && a.ty != a.y
                                 || Math.abs(a.tx - a.x) + Math.abs(a.ty - a.y) > grid.bridgeRange)
                         || a.kind != 1 && Math.abs(a.tx - a.x) + Math.abs(a.ty - a.y) != 1)
                     throw new IllegalArgumentException("Invalid route geometry");
@@ -140,6 +200,66 @@ public final class ProductionGraph {
             }
         }
         return analyze(grid, plan, resource);
+    }
+
+    /**
+     * Preserve immutable producer contacts and handoffs for independently routed
+     * tails.
+     */
+    public ProductionGraph tails(List<Link> runs) {
+        return new ProductionGraph(resource, producers, collection, outputs, freeze(runs));
+    }
+
+    /** Preserve output order while moving the spare handoff onto a new splitter. */
+    public ProductionGraph moveOutput(Link exit, Link inlet, Link turn, Link port, List<Link> branch) {
+        var local = new ArrayList<>(collection);
+        local.remove(turn);
+        int index = local.indexOf(exit);
+        local.set(index, inlet);
+        local.add(index + 1, port);
+        local.addAll(branch);
+        var ports = new ArrayList<>(outputs);
+        ports.replaceAll(o -> o.exit == exit ? new Output(port, o.upstream) : o);
+        return new ProductionGraph(resource, producers, freeze(local), freeze(ports), delivery);
+    }
+
+    /**
+     * A local bypass leaves both export sockets and their delivery runs in place.
+     */
+    public ProductionGraph bypass(Link splitter, List<Link> branch) {
+        return splice(Collections.emptySet(), branch, true, splitter);
+    }
+
+    /**
+     * Splice a plain run between fixed contacts, or add a new discharge at a
+     * splitter.
+     */
+    public ProductionGraph relocate(Output port, Set<Link> replaced, List<Link> run, int index) {
+        var local = new ArrayList<>(collection);
+        var routes = new ArrayList<>(delivery);
+        local.removeAll(replaced);
+        routes.removeAll(replaced);
+        local.addAll(run.subList(0, index + 1));
+        routes.addAll(run.subList(index + 1, run.size()));
+        var ports = new ArrayList<>(outputs);
+        ports.set(ports.indexOf(port), new Output(run.get(index), port.upstream));
+        return new ProductionGraph(resource, producers, freeze(local), freeze(ports), freeze(routes));
+    }
+
+    public ProductionGraph splice(Set<Link> replaced, List<Link> run, boolean local, Link split) {
+        var pickups = new ArrayList<>(collection);
+        var routes = new ArrayList<>(delivery);
+        var ports = new ArrayList<>(outputs);
+        if (split != null) {
+            var list = pickups.contains(split) ? pickups : routes;
+            var fork = new Link(split.x, split.y, split.tx, split.ty, Link.SPLITTER, split.flow, split.capacity);
+            list.set(list.indexOf(split), fork);
+            ports.replaceAll(o -> o.exit == split ? new Output(fork, o.upstream) : o);
+        }
+        var part = local ? pickups : routes;
+        part.removeAll(replaced);
+        part.addAll(run);
+        return new ProductionGraph(resource, producers, freeze(pickups), freeze(ports), freeze(routes));
     }
 
     public static ProductionGraph analyze(LayoutGrid grid, LayoutResult plan, int resource) {
@@ -177,8 +297,9 @@ public final class ProductionGraph {
 
         void direct(int p, int q, float amount) {
             var a = producers.get(p);
-            outputs.add(new Output(new Link(a.x, a.y, g.x(q), g.y(q), -1, amount,
-                    g.destination[q] ? amount : g.residual[q]), Collections.singletonList(a)));
+            outputs.add(new Output(
+                    new Link(a.x, a.y, g.x(q), g.y(q), -1, amount, g.destination[q] ? amount : g.residual[q]),
+                    Collections.singletonList(a)));
         }
 
         void contact(int p, int q) {
@@ -223,8 +344,8 @@ public final class ProductionGraph {
             }
             List<Link> local = new ArrayList<>(), delivery = new ArrayList<>();
             links.forEach((p, link) -> (tails.contains(p) ? delivery : local).add(link));
-            return new ProductionGraph(resource, freeze(producers.values()), freeze(local),
-                    freeze(outputs), freeze(delivery));
+            return new ProductionGraph(resource, freeze(producers.values()), freeze(local), freeze(outputs),
+                    freeze(delivery));
         }
     }
 }

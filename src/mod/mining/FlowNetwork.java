@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0
  * Adapted from Anuken/Mindustry v160.9 (Conveyor, Drill, BuildingComp, Edges,
  * BufferedItemBridge, ItemBridge, ItemBuffer, DirectionalItemBuffer, Junction and
- * OverflowGate). https://github.com/Anuken/Mindustry/tree/v160.9/core/src/mindustry
+ * OverflowGate and Router). https://github.com/Anuken/Mindustry/tree/v160.9/core/src/mindustry
  * Fixed-tick single-resource execution with local clock, links and inventory.
  * Only capture reads the world. Replay omits campaign, graphics and random effects.
  */
@@ -34,6 +34,10 @@ final class FlowNetwork {
     final Tiles tiles = new Tiles();
     final Building[] nodes;
     int tick, received;
+    // Measurement indices stay immutable while the active group swaps and appends.
+    private Building[] active;
+    private int size;
+    boolean fixedOrder;
 
     static final class Spec {
         int x, y, rot, link = -1, ore;
@@ -41,6 +45,7 @@ final class FlowNetwork {
         Item item;
         float delay;
         int[] near;
+        boolean demand, nonmatching;
 
         Spec(Block b, int x, int y, int rot) {
             block = b;
@@ -267,7 +272,7 @@ final class FlowNetwork {
         final float itemSpace = .4f;
         Item[] ids = new Item[3];
         float[] ys = new float[3];
-        int len, mid;
+        int len, mid, idle;
         float speed, minitem = 1;
         Building next;
         Belt nextc;
@@ -342,6 +347,9 @@ final class FlowNetwork {
         }
 
         void insert(Item item, boolean rear) {
+            if (idle >= 60)
+                active[size++] = this;
+            idle = 0;
             items.add(item, 1);
             if (rear) {
                 add(0);
@@ -596,8 +604,45 @@ final class FlowNetwork {
         }
     }
 
+    // One carried item and a round-robin cursor per resource (single item here).
+    class Distributor extends Building {
+        Item held;
+        Tile from;
+        int cursor;
+        float speed, time;
+
+        boolean acceptItem(Building source, Item item) {
+            return source.team == team && held == null;
+        }
+
+        void handleItem(Building source, Item item) {
+            held = item;
+            from = source.tile;
+            time = 0;
+        }
+
+        void updateTile() {
+            if (held == null)
+                return;
+            time += delta() / speed;
+            for (int i = 0; i < proximity.size; i++) {
+                int k = (cursor + i) % proximity.size;
+                Building other = proximity.get(k);
+                if (other.tile == from && from.block == Blocks.overflowGate || !other.acceptItem(this, held))
+                    continue;
+                if (time >= 1f || !(other instanceof Distributor || other.instantTransfer)) {
+                    cursor = (k + 1) % proximity.size;
+                    other.handleItem(this, held);
+                    held = null;
+                    count++;
+                }
+                return;
+            }
+        }
+    }
+
     class Gate extends Building {
-        boolean invert;
+        boolean invert, sorter;
 
         public boolean acceptItem(Building source, Item item) {
             Building to = getTileTarget(item, source, false);
@@ -622,6 +667,10 @@ final class FlowNetwork {
             boolean fromInst = src.instantTransfer, canForward = to != null && to.team == team
                     && !(fromInst && to.instantTransfer) && to.acceptItem(this, item), inv = invert == enabled;
 
+            // Coach configures sorters for the single mined item. Unlike a priority
+            // gate, a filter never falls back to the other direction under pressure.
+            if (sorter && !inv)
+                return canForward ? to : null;
             if (!canForward || inv) {
                 Building a = nearby(Mathf.mod(from - 1, 4));
                 Building b = nearby(Mathf.mod(from + 1, 4));
@@ -631,7 +680,7 @@ final class FlowNetwork {
                         && b.acceptItem(this, item);
 
                 if (!ac && !bc) {
-                    return inv && canForward ? to : null;
+                    return !sorter && inv && canForward ? to : null;
                 }
 
                 if (ac && !bc) {
@@ -685,6 +734,15 @@ final class FlowNetwork {
                 z.capacity = c.capacity;
                 z.buffer = new DirectionalItemBuffer(z.capacity);
                 b = z;
+            } else if (s.block == Blocks.router) {
+                Distributor router = new Distributor();
+                router.speed = ((Router) s.block).speed;
+                b = router;
+            } else if (s.block instanceof Sorter filter) {
+                Gate z = new Gate();
+                z.sorter = true;
+                z.invert = filter.invert ^ s.nonmatching;
+                b = z;
             } else if (s.block instanceof OverflowGate) {
                 OverflowGate c = (OverflowGate) s.block;
                 Gate z = new Gate();
@@ -716,7 +774,7 @@ final class FlowNetwork {
                 ((ItemBridgeBuild) b).bind();
             if (b instanceof Belt) {
                 Belt z = (Belt) b;
-                z.next = z.nearby(b.rotation);
+                z.next = specs[i].demand ? new Sink() : z.nearby(b.rotation);
                 if (z.next instanceof Belt) {
                     Belt n = (Belt) z.next;
                     z.nextc = n;
@@ -724,7 +782,8 @@ final class FlowNetwork {
                     z.lateral = (n.rotation & 1) != (z.rotation & 1);
                 }
             }
-            if (specs[i].near == null && (b instanceof DrillNode || b instanceof ItemBridgeBuild)) {
+            if (specs[i].near == null
+                    && (b instanceof DrillNode || b instanceof Distributor || b instanceof ItemBridgeBuild)) {
                 int n = b.block.size, x = b.tile.x + b.block.sizeOffset, y = b.tile.y + b.block.sizeOffset;
                 for (int k = 0; k < n; k++) {
                     neighbor(b, x - 1, y + k);
@@ -760,44 +819,117 @@ final class FlowNetwork {
             return null;
         for (int[] link : layout.links) {
             int p = (link[1] - g.bottom) * g.width + link[0] - g.left;
-            if (g.installedPath[p])
+            if (link[0] >= g.left && link[0] < g.left + g.width && p >= 0 && p < g.size && g.installedPath[p]
+                    && !(layout.deliveryOnly && g.retained.containsKey(p)))
                 return null;
         }
-        var steps = layout.transport ? MiningPlanAdapter.steps(layout, belt) : layout.plan.steps;
+        var steps = new ArrayList<>(layout.transport ? MiningPlanAdapter.steps(layout, belt) : layout.plan.steps);
+        mod.planning.NativeQueue.constructionOrder(steps);
         var specs = new ArrayList<Spec>();
         var sinks = new LinkedHashMap<Integer, Spec>();
+        boolean assumesDemand = false;
         var item = MiningDemand.item(layout.graph().resource);
         for (var step : steps) {
             Block b = step.block;
             Spec s = new Spec(b, step.x, step.y, step.rotation);
+            s.nonmatching = b instanceof Sorter && step.config != item;
             if (b == Blocks.mechanicalDrill || b == Blocks.pneumaticDrill || b == Blocks.laserDrill
                     || b == Blocks.blastDrill) {
                 s.item = item;
                 s.ore = g.score[(s.y + g.offset - g.bottom) * g.width + s.x + g.offset - g.left];
                 s.delay = ((Drill) b).getDrillTime(item);
             } else if (b != belt && b != Blocks.itemBridge && b != Blocks.junction && b != Blocks.overflowGate
-                    && b != Blocks.underflowGate)
+                    && b != Blocks.underflowGate && b != Blocks.router && !(b instanceof Sorter))
                 return null;
             var out = step.output;
             if (out != null && out.terminal) {
                 var core = mindustry.Vars.world.build(out.x, out.y);
-                if (core == null || !(core.block instanceof mindustry.world.blocks.storage.CoreBlock))
+                if (core != null && core.block instanceof mindustry.world.blocks.storage.CoreBlock)
+                    sinks.putIfAbsent(core.pos(), new Spec(core.block, core.tileX(), core.tileY(), 0));
+                else if (b == belt && layout.assigned(out.x, out.y)) {
+                    // The destination is outside this network. Only this belt may feed it.
+                    s.demand = assumesDemand = true;
+                } else
                     return null;
-                sinks.putIfAbsent(core.pos(), new Spec(core.block, core.tileX(), core.tileY(), 0));
             } else if (out != null && out.span)
                 s.link = pos(out.x, out.y);
             specs.add(s);
         }
-        if (sinks.isEmpty())
+        if (!assumesDemand && sinks.isEmpty() && layout.connectedCount() != 0)
             return null;
         specs.addAll(sinks.values());
-        return new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));
+        var network = new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));
+        network.identify(((Conveyor) belt).speed);
+        return network;
     }
 
     // Compare consecutive minutes across the whole network, including newly starved
     // side feeds.
+    float delivered;
+
+    // Cache completed measurements only. Node order affects drill discharge and
+    // merge priority. Keep exact ordered inputs and remap counts to each graph.
+    private static final Map<java.nio.IntBuffer, float[]> recent = Collections
+            .synchronizedMap(new LinkedHashMap<java.nio.IntBuffer, float[]>(128, .75f, true) {
+                protected boolean removeEldestEntry(Map.Entry<java.nio.IntBuffer, float[]> entry) {
+                    return size() > 128;
+                }
+            });
+    private java.nio.IntBuffer signature;
+
+    private void identify(float speed) {
+        if (nodes.length > 512)
+            return;
+        var key = java.nio.IntBuffer.allocate(nodes.length * 12 + 1);
+        key.put(Float.floatToIntBits(speed));
+        for (Building b : nodes) {
+            key.put(b.block.id).put(pos(b.tile.x, b.tile.y)).put(b.rotation).put(b.tile.size).put(b.rotate ? 1 : 0)
+                    .put(b.instantTransfer ? 1 : 0);
+            if (b instanceof Belt)
+                key.put(Float.floatToIntBits(((Belt) b).speed)).put(((Belt) b).next instanceof Sink ? 1 : 0);
+            else if (b instanceof DrillNode) {
+                var d = (DrillNode) b;
+                key.put(d.dominantItem.id).put(d.dominantItems).put(Float.floatToIntBits(d.delay))
+                        .put(Float.floatToIntBits(d.warmupSpeed)).put(d.dumpTime);
+            } else if (b instanceof ItemBridgeBuild) {
+                var bridge = (ItemBridgeBuild) b;
+                key.put(bridge.link).put(Float.floatToIntBits(bridge.speed)).put(bridge.buffer.buffer.length);
+            } else if (b instanceof Cross) {
+                var cross = (Cross) b;
+                key.put(Float.floatToIntBits(cross.speed)).put(cross.capacity);
+            } else if (b instanceof Distributor)
+                key.put(Float.floatToIntBits(((Distributor) b).speed));
+            else if (b instanceof Gate)
+                key.put(((Gate) b).invert ? 1 : 0);
+            key.put(b.block.itemCapacity);
+        }
+        key.flip();
+        signature = key.asReadOnlyBuffer();
+    }
+
     Map<Link, Float> measure(ProductionGraph graph, float speed) {
+        var key = !fixedOrder && signature != null && signature.get(0) == Float.floatToIntBits(speed) ? signature
+                : null;
+        float[] counts = key == null ? null : recent.get(key);
+        if (counts == null) {
+            counts = sample(speed);
+            if (key != null)
+                recent.put(key, counts);
+        }
+        delivered = counts[nodes.length];
+        Map<Link, Float> rates = new IdentityHashMap<>();
+        for (var part : Arrays.asList(graph.collection, graph.delivery))
+            for (Link link : part) {
+                Tile t = tiles.get(link.x, link.y);
+                if (t != null)
+                    rates.put(link, counts[t.build.order]);
+            }
+        return rates;
+    }
+
+    private float[] sample(float speed) {
         advance(Math.max(7200, (int) Math.ceil(nodes.length / speed)));
+        int priorReceived = 0;
         int[] previous = new int[nodes.length];
         for (int window = 0; window < 6; window++) {
             resetCounts();
@@ -808,34 +940,42 @@ final class FlowNetwork {
                 if (Math.abs(a - b) > 2 || (a == 0) != (b == 0))
                     stable = false;
             }
+            delivered = (priorReceived + received) / 120f;
+            priorReceived = received;
             if (stable || window == 5)
                 break;
             for (int i = 0; i < nodes.length; i++)
                 previous[i] = nodes[i].count;
         }
-        Map<Link, Float> rates = new IdentityHashMap<>();
-        for (var part : Arrays.asList(graph.collection, graph.delivery))
-            for (Link link : part) {
-                Tile t = tiles.get(link.x, link.y);
-                if (t != null)
-                    rates.put(link, (t.build.count + previous[t.build.order]) / 120f);
-            }
-        return rates;
+        float[] counts = new float[nodes.length + 1];
+        for (int i = 0; i < nodes.length; i++)
+            counts[i] = (nodes[i].count + previous[i]) / 120f;
+        counts[nodes.length] = delivered;
+        return counts;
     }
 
     void advance(int ticks) {
+        if (active == null) {
+            active = nodes.clone();
+            size = active.length;
+        }
         while (ticks-- > 0) {
             if ((tick & 63) == 0 && Thread.currentThread().isInterrupted())
                 throw new java.util.concurrent.CancellationException();
             tick++;
-            for (Building b : nodes) {
+            for (int i = 0; i < size; i++) {
+                Building b = active[i];
                 if (b instanceof Belt) {
                     Belt belt = (Belt) b;
                     if (belt.len == 0) {
                         belt.minitem = 1;
                         belt.mid = 0;
-                    } else
+                        if (!fixedOrder && ++belt.idle == 60)
+                            active[i--] = active[--size];
+                    } else {
+                        belt.idle = 0;
                         belt.updateTile();
+                    }
                 } else
                     b.updateTile();
             }

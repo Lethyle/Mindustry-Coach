@@ -1,7 +1,6 @@
 package mod.mining;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /** A suggestion, never a request to modify the player's queue. */
 public final class MiningLayout {
@@ -22,7 +21,7 @@ public final class MiningLayout {
 
     public List<MiningLayout> options = java.util.Collections.singletonList(this);
     public String strategy = "Recommended";
-    int cost;
+    public int cost;
     public String timing = "";
     public String status = "";
 
@@ -46,8 +45,8 @@ public final class MiningLayout {
     }
 
     /**
-     * Analyze only published options requested by the editor. Pinned exits
-     * append a physical belt on the virtual destination after validation.
+     * Analyze only published options requested by the editor. Pinned exits append a
+     * physical belt on the virtual destination after validation.
      */
     public mod.planning.layout.ProductionGraph network() {
         var route = new mod.planning.layout.LayoutResult();
@@ -73,6 +72,106 @@ public final class MiningLayout {
 
     public mod.planning.layout.FlowEstimate evaluation;
 
+    public static final class Edit {
+        public final mod.planning.layout.ProductionGraph seed;
+        public final int count, face;
+        public final boolean locked, compact;
+        private final java.util.BitSet production, corridor;
+
+        Edit(mod.planning.layout.ProductionGraph seed, int count, int face, boolean locked, boolean compact,
+                mod.planning.layout.LayoutGrid grid) {
+            this.seed = seed;
+            this.count = count;
+            this.face = face;
+            this.locked = locked;
+            this.compact = compact;
+            production = (java.util.BitSet) grid.production.clone();
+            corridor = (java.util.BitSet) grid.corridor.clone();
+        }
+
+        public void restore(mod.planning.layout.LayoutGrid g) {
+            g.production.clear();
+            g.production.or(production);
+            g.corridor.clear();
+            g.corridor.or(corridor);
+        }
+
+        public mod.planning.layout.LayoutResult replay(mod.planning.layout.LayoutGrid g) {
+            restore(g);
+            var r = mod.planning.layout.CollectorRouting.route(g, seed, count, face, locked);
+            if (r != null && compact)
+                mod.planning.layout.NetworkSearch.compact(g, r);
+            return r;
+        }
+    }
+
+    // A disconnected exit remains a physical collector, including its pickup belt.
+    public java.util.Set<Integer> reserved = java.util.Collections.emptySet();
+    public java.util.Map<Integer, mod.planning.Delivery> assignments = java.util.Collections.emptyMap();
+    MiningLayout complete;
+    public java.util.Map<Integer, mindustry.world.Block> devices = java.util.Collections.emptyMap();
+    public Map<Integer, mindustry.type.Item> filters = Collections.emptyMap();
+    public Map<Integer, List<Integer>> forks = Collections.emptyMap();
+    public Map<Integer, mod.planning.Delivery> terminals = Collections.emptyMap();
+    public boolean handEdited;
+    java.util.function.Function<MiningLayout, mod.planning.BuildPlan> describe;
+
+    public boolean connected(mod.planning.layout.ProductionGraph.Link e) {
+        return !reserved.contains(arc.math.geom.Point2.pack(e.x, e.y));
+    }
+
+    /** Stop at a splitter. Its other discharge still feeds the active network. */
+    public Set<Integer> parkedLinks() {
+        if (reserved.isEmpty())
+            return Collections.emptySet();
+        Set<Integer> parked = new HashSet<>(reserved);
+        parked.removeAll(forks.keySet());
+
+        var upstream = new HashMap<Integer, List<Integer>>();
+        for (var e : graph().collection)
+            if (!forks.containsKey(arc.math.geom.Point2.pack(e.x, e.y)))
+                upstream.computeIfAbsent(arc.math.geom.Point2.pack(e.tx, e.ty), unused -> new ArrayList<>())
+                        .add(arc.math.geom.Point2.pack(e.x, e.y));
+        var queue = new ArrayDeque<>(parked);
+        while (!queue.isEmpty())
+            for (int p : upstream.getOrDefault(queue.remove(), Collections.emptyList()))
+                if (parked.add(p))
+                    queue.add(p);
+        return parked;
+    }
+
+    boolean assigned(int x, int y) {
+        if (destination != null && accepts(destination, x, y))
+            return true;
+        for (var d : terminals.values())
+            if (accepts(d, x, y))
+                return true;
+        for (var d : assignments.values())
+            if (accepts(d, x, y))
+                return true;
+        return false;
+    }
+
+    private static boolean accepts(mod.planning.Delivery d, int x, int y) {
+        return d.building == null ? d.tx() == x && d.ty() == y : d.inside(x, y);
+    }
+
+    public int connectedCount() {
+        return exports() - reserved.size();
+    }
+
+    void replaceGraph(mod.planning.layout.ProductionGraph graph) {
+        cached = graph;
+        edit = null;
+        evaluation = null;
+        measuredDelivery = Float.NaN;
+        stalled = 0;
+    }
+
+    public Edit edit;
+    public float measuredDelivery = Float.NaN;
+    public int stalled, blockedPorts;
+
     public void evaluateFlow() {
         if (evaluation != null && evaluation.cancelled())
             evaluation = null;
@@ -83,9 +182,10 @@ public final class MiningLayout {
             var graph = graph();
             var network = FlowNetwork.capture(this);
             float speed = ((mindustry.world.blocks.distribution.Conveyor) block).speed;
-            evaluation = mod.planning.layout.FlowEstimate.request(() -> network == null
-                    ? mod.planning.layout.FlowEstimate.simulate(graph, speed)
-                    : network.measure(graph, speed));
+            evaluation = mod.planning.layout.FlowEstimate.request(graph,
+                    () -> network == null ? mod.planning.layout.FlowEstimate.simulate(graph, speed, reserved)
+                            : network.measure(graph, speed),
+                    () -> network == null ? Double.NaN : network.delivered);
         }
     }
 
@@ -110,8 +210,8 @@ public final class MiningLayout {
     public int minimumExports() {
         if (lanes > 0)
             return lanes;
-        double supply = graph().outputs.stream().filter(o -> o.exit.kind >= 0)
-                .mapToDouble(o -> o.exit.flow).sum() + overload;
+        double supply = graph().outputs.stream().filter(o -> o.exit.kind >= 0).mapToDouble(o -> o.exit.flow).sum()
+                + overload;
         return input.beltRate <= 0 ? 0 : (int) Math.ceil((supply - .00001) / input.beltRate);
     }
 
@@ -139,6 +239,15 @@ public final class MiningLayout {
     MiningLayout copy() {
         MiningLayout route = new MiningLayout();
         route.original = original;
+        route.complete = complete;
+        route.devices = devices;
+        route.forks = forks;
+        route.filters = filters;
+        route.terminals = terminals;
+        route.describe = describe;
+        route.handEdited = handEdited;
+        route.assignments = assignments;
+        route.reserved = reserved;
         route.direction = direction;
         route.destination = destination;
         route.transport = transport;
@@ -159,6 +268,11 @@ public final class MiningLayout {
         route.snapshot = snapshot;
         route.plan = plan;
         route.cached = cached;
+        route.edit = edit;
+        route.evaluation = evaluation;
+        route.measuredDelivery = measuredDelivery;
+        route.stalled = stalled;
+        route.blockedPorts = blockedPorts;
         return route;
     }
 

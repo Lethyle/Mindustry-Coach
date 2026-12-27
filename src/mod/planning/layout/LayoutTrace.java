@@ -112,8 +112,17 @@ public final class LayoutTrace {
 
     public void finish() {
         active.clear();
-        if (selected == null)
-            throw new IllegalStateException("No ranked result");
+    }
+
+    public void published(List<int[]> placements, List<int[]> links, int coverage) {
+        LayoutResult snapshot = new LayoutResult();
+        snapshot.coverage = coverage;
+        snapshot.placements.addAll(placements);
+        snapshot.links.addAll(links);
+        selected = new Candidate();
+        selected.decision = "Published plan";
+        selected.stages.add(new Frame(snapshot, "Published layout"));
+        candidates.add(selected);
     }
 
     public static boolean same(LayoutResult r, List<int[]> placements, List<int[]> links) {
@@ -123,7 +132,8 @@ public final class LayoutTrace {
 
     public void report(PrintWriter w) {
         w.println("Omitted records " + omitted);
-        if (!routeNeighbors.isEmpty()) w.println("Route neighbors (independent coverage) " + routeNeighbors);
+        if (!routeNeighbors.isEmpty())
+            w.println("Route neighbors (independent coverage) " + routeNeighbors);
         w.println("Edges [x,y,nextX,nextY,terminal,kind] 0 belt 1 sender 2 junction 3 receiver");
         int i = 0;
         for (Candidate c : candidates) {

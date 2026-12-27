@@ -104,11 +104,16 @@ final class PlanDebug {
 
     private void step(int i) {
         stage = Math.floorMod(i, current().stages.size());
+        if (current() == data.trace.selected) {
+            preview = data.plan.plan;
+            return;
+        }
         List<PlanStep> steps = new ArrayList<>();
         var v = frame().view;
         for (int[] a : v.placements)
             steps.add(new PlanStep(data.plan.drill, a[0], a[1]));
-        ItemRoutes.appendSteps(v.links, steps);
+        ItemRoutes.appendSteps(v.links, steps,
+                data.plan.input.belt == null ? mindustry.content.Blocks.conveyor : data.plan.input.belt);
         preview = new BuildPlan(steps);
     }
 

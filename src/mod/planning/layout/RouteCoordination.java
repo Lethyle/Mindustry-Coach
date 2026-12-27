@@ -45,9 +45,10 @@ public final class RouteCoordination {
     // alignment.
     // FIFO ties preserve caller direction order without relying on heap stability.
     private static final class Path implements Comparable<Path> {
-        final int cell, conflicts, effort, parallel, order;
+        final int cell, conflicts, effort, parallel, order, distance;
 
-        Path(int cell, int conflicts, int effort, int parallel, int order) {
+        Path(int cell, int conflicts, int effort, int parallel, int order, int distance) {
+            this.distance = distance;
             this.cell = cell;
             this.conflicts = conflicts;
             this.effort = effort;
@@ -58,7 +59,9 @@ public final class RouteCoordination {
         public int compareTo(Path other) {
             int diff = Integer.compare(conflicts, other.conflicts);
             if (diff == 0)
-                diff = Integer.compare(effort, other.effort);
+                diff = Integer.compare(effort + distance, other.effort + other.distance);
+            if (diff == 0)
+                diff = Integer.compare(distance, other.distance);
             if (diff == 0)
                 diff = Integer.compare(other.parallel, parallel);
             return diff == 0 ? Integer.compare(order, other.order) : diff;
@@ -67,6 +70,10 @@ public final class RouteCoordination {
 
     static int conflict(LayoutGrid g, int p) {
         return g.production.get(p) && !g.corridor.get(p) ? 1 : 0;
+    }
+
+    static boolean entrance(LayoutGrid g, int p) {
+        return g.receiver(p - 1) || g.receiver(p + 1) || g.receiver(p - g.width) || g.receiver(p + g.width);
     }
 
     static int effort(LayoutGrid g, int p) {
@@ -93,13 +100,21 @@ public final class RouteCoordination {
         return path(g, start, turn, prev, align, allowed, p -> g.destination[p]);
     }
 
-    static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align,
-            IntPredicate allowed, IntPredicate goal) {
+    public static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
+            IntPredicate goal) {
+        return path(g, start, turn, prev, align, allowed, goal, null);
+    }
+
+    /**
+     * Point and footprint previews can supply an admissible distance to the goal.
+     */
+    public static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
+            IntPredicate goal, IntUnaryOperator distance) {
         int[] dirs = { 1, g.width, -1, -g.width };
         Path[] best = new Path[g.size];
         var open = new java.util.PriorityQueue<Path>();
         int order = 0;
-        open.add(best[start] = new Path(start, 0, 0, 0, order++));
+        open.add(best[start] = new Path(start, 0, 0, 0, order++, 0));
         while (!open.isEmpty()) {
             Path path = open.remove();
             int u = path.cell;
@@ -115,10 +130,12 @@ public final class RouteCoordination {
                     continue;
                 if (!goal.test(v) && (g.destination[v] || !g.free[v] || g.installedPath[v] || !allowed.test(v)))
                     continue;
-                if (best[v] != null && best[v].compareTo(path) <= 0)
+                if (distance == null && best[v] != null && best[v].compareTo(path) <= 0)
                     continue;
-                Path next = new Path(v, path.conflicts + conflict(g, u), path.effort + effort(g, u),
-                        path.parallel + (align && alongside(g, u, v) ? 1 : 0), order++);
+                Path next = new Path(v, path.conflicts + conflict(g, u),
+                        path.effort + effort(g, u) + (g.throughPort(u, v) ? 24 : g.crossesApproach(u, v) ? 3 : 0),
+                        path.parallel + (align && alongside(g, u, v) ? 1 : 0), order++,
+                        distance == null ? 0 : distance.applyAsInt(v));
                 if (best[v] != null && best[v].compareTo(next) <= 0)
                     continue;
                 prev[v] = u;
