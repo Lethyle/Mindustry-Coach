@@ -30,6 +30,9 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
 
     mod.planning.layout.RouteContext context;
 
+    float baseline;
+    String diagnostics = "";
+
     public boolean fullyServed() {
         return fixed.stream().allMatch(p -> connected[p]);
     }
@@ -97,8 +100,17 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
         }
         var item = MiningDemand.item(oreId);
         resource = item.localizedName;
-        for (int p : fixed)
-            connected[p] = network.served(Vars.world.build(anchorX(p), anchorY(p)));
+        var report = new StringBuilder();
+        baseline = 0;
+        for (int p : fixed) {
+            var b = Vars.world.build(anchorX(p), anchorY(p));
+            connected[p] = network.served(b);
+            baseline += network.allocated(b);
+            report.append(anchorX(p)).append(',').append(anchorY(p)).append(" served=").append(connected[p])
+                    .append(" allocated=").append(network.allocated(b)).append(" ").append(network.diagnostic(b))
+                    .append('\n');
+        }
+        diagnostics = report.toString();
         unitRate = 60f / drill.getDrillTime(item);
         mod.planning.layout.ItemRoutes.capture(this, team, network, item);
     }

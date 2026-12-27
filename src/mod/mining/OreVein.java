@@ -7,6 +7,7 @@ final class OreVein {
     int oreType;
 
     String original;
+
     boolean extensive() {
         return tiles.size() > mod.planning.layout.LayoutSearch.ordinaryLimit;
     }
@@ -22,7 +23,8 @@ final class OreVein {
     }
 
     String key() {
-        if (original != null) return original;
+        if (original != null)
+            return original;
         return "mine-" + oreType + "-" + tiles.get(0);
     }
 

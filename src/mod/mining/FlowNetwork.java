@@ -3,7 +3,7 @@
  * Adapted from Anuken/Mindustry v160.9 (Conveyor, Drill, BuildingComp, Edges,
  * BufferedItemBridge, ItemBridge, ItemBuffer, DirectionalItemBuffer, Junction and
  * OverflowGate and Router). https://github.com/Anuken/Mindustry/tree/v160.9/core/src/mindustry
- * Fixed-tick single-resource execution with local clock, links and inventory.
+ * Fixed-tick transport simulation with local clock, links and inventory.
  * Only capture reads the world. Replay omits campaign, graphics and random effects.
  */
 package mod.mining;
@@ -34,6 +34,9 @@ final class FlowNetwork {
     final Tiles tiles = new Tiles();
     final Building[] nodes;
     int tick, received;
+    // Buffered transfers and interval checks use the same float clock in Mindustry.
+    private final double epoch;
+    private float now;
     // Measurement indices stay immutable while the active group swaps and appends.
     private Building[] active;
     private int size;
@@ -45,7 +48,7 @@ final class FlowNetwork {
         Item item;
         float delay;
         int[] near;
-        boolean demand, nonmatching;
+        boolean demand;
 
         Spec(Block b, int x, int y, int rot) {
             block = b;
@@ -91,19 +94,30 @@ final class FlowNetwork {
         return edge == null ? tile : edge;
     }
 
-    // Single-item runs only. No global inventory bookkeeping.
-    static class Stock {
+    // Keep single-resource storage compact. Only mixed inventories need bins.
+    class Stock {
+        int[] bins;
+        int cursor;
         Item item;
         int size;
 
         void add(Item i, int n) {
-            if (size > 0 && item != i)
-                throw new AssertionError();
+            if (bins == null && size > 0 && item != i) {
+                bins = new int[all.size];
+                bins[item.id] = size;
+            }
+            if (bins != null)
+                bins[i.id] += n;
             item = i;
             size += n;
         }
 
         void remove(Item i, int n) {
+            if (bins != null) {
+                bins[i.id] -= n;
+                if (bins[i.id] < 0)
+                    throw new AssertionError();
+            }
             size -= n;
             if (size < 0)
                 throw new AssertionError();
@@ -114,15 +128,25 @@ final class FlowNetwork {
         }
 
         boolean has(Item i) {
-            return size > 0 && i == item;
+            return has(i.id);
         }
 
         boolean has(int i) {
-            return size > 0 && i == item.id;
+            return bins == null ? size > 0 && i == item.id : bins[i] > 0;
         }
 
         Item take() {
-            size--;
+            if (bins != null) {
+                for (int k = 0; k < bins.length; k++) {
+                    int id = (cursor + k) % bins.length;
+                    if (bins[id] > 0) {
+                        item = all.get(id);
+                        break;
+                    }
+                }
+            }
+            cursor = item.id + 1;
+            remove(item, 1);
             return item;
         }
     }
@@ -135,15 +159,15 @@ final class FlowNetwork {
         Block block;
         Tile tile;
         Stock items = new Stock();
-        int[] last = new int[3];
+        float[] last = new float[3];
         Seq<Building> proximity = new Seq<>();
 
         boolean timer(int i, float delay) {
             // New buildings in an established world can fire immediately.
             // Anchor subsequent intervals to their first actual update.
-            if (last[i] != 0 && tick - last[i] < delay)
+            if (last[i] != 0 && now - last[i] < delay)
                 return false;
-            last[i] = tick;
+            last[i] = now;
             return true;
         }
 
@@ -234,19 +258,22 @@ final class FlowNetwork {
                 return false;
 
             int dump = this.cdump;
-            // Each network carries one resource.
-            Item item = items.item;
+            Item single = todump != null ? todump : items.bins == null ? items.item : null;
             for (int i = 0; i < proximity.size; i++) {
                 Building other = proximity.get((i + dump) % proximity.size);
-                boolean accepted = other.acceptItem(this, item) && canDump(other, item);
-                if (accepted) {
-                    other.handleItem(this, item);
-                    items.remove(item, 1);
-                    count++;
+                for (int k = 0; k < (single == null ? all.size : 1); k++) {
+                    if (single == null && !items.has(k))
+                        continue;
+                    Item item = single == null ? all.get(k) : single;
+                    if (other.acceptItem(this, item) && canDump(other, item)) {
+                        other.handleItem(this, item);
+                        items.remove(item, 1);
+                        count++;
+                        incrementDump(proximity.size);
+                        return true;
+                    }
                 }
                 incrementDump(proximity.size);
-                if (accepted)
-                    return true;
             }
             return false;
         }
@@ -272,8 +299,8 @@ final class FlowNetwork {
     class Belt extends Building {
         final int capacity = 3;
         final float itemSpace = .4f;
-        Item[] ids = new Item[3];
-        float[] ys = new float[3];
+        Item item0, item1, item2;
+        float y0, y1, y2;
         int len, mid, idle;
         float speed, minitem = 1;
         Building next;
@@ -286,29 +313,31 @@ final class FlowNetwork {
 
             if (len == 0)
                 return;
-            float nextMax = aligned ? 1f - Math.max(itemSpace - nextc.minitem, 0) : 1f;
+            float nextMax = aligned && nextc.minitem < itemSpace ? 1f - (itemSpace - nextc.minitem) : 1f;
             float moved = speed * edelta();
 
-            for (int i = len - 1; i >= 0; i--) {
-                float nextpos = (i == len - 1 ? 100f : ys[i + 1]) - itemSpace;
-                float maxmove = Mathf.clamp(nextpos - ys[i], 0, moved);
+            // Three ordered slots. A successful transfer frees the lead position
+            // immediately, so the following slot can advance this tick.
+            if (len == 3)
+                y2 = move(2, y2, 0, nextMax, moved);
+            if (len >= 2)
+                y1 = move(1, y1, y2, nextMax, moved);
+            y0 = move(0, y0, y1, nextMax, moved);
+        }
 
-                ys[i] += maxmove;
-
-                if (ys[i] > nextMax)
-                    ys[i] = nextMax;
-                if (ys[i] > 0.5 && i > 0)
-                    mid = i - 1;
-
-                if (ys[i] >= 1f && pass(ids[i])) {
-                    // remove last item
-                    items.remove(ids[i], len - i);
-                    len = Math.min(i, len);
-                } else if (ys[i] < minitem) {
-                    minitem = ys[i];
-                }
-            }
-
+        private float move(int i, float y, float ahead, float limit, float distance) {
+            if (i + 1 < len)
+                distance = Mathf.clamp(ahead - itemSpace - y, 0, distance);
+            y += distance;
+            if (y > limit)
+                y = limit;
+            if (i > 0 && y > .5f)
+                mid = i - 1;
+            if (y >= 1f && pass(i == 0 ? item0 : i == 1 ? item1 : item2))
+                len = i;
+            else if (y < minitem)
+                minitem = y;
+            return y;
         }
 
         public boolean pass(Item item) {
@@ -352,24 +381,23 @@ final class FlowNetwork {
             if (idle >= 60)
                 active[size++] = this;
             idle = 0;
-            items.add(item, 1);
-            if (rear) {
-                add(0);
-                ys[0] = 0;
-                ids[0] = item;
-            } else { // idx = mid
-                add(mid);
-                ys[mid] = 0.5f;
-                ids[mid] = item;
+            // Side input enters before the first item past the midpoint.
+            boolean second = !rear && mid == 1;
+            if (len == 2) {
+                item2 = item1;
+                y2 = y1;
             }
-        }
-
-        public final void add(int o) {
-            for (int i = Math.max(o + 1, len); i > o; i--) {
-                ids[i] = ids[i - 1];
-                ys[i] = ys[i - 1];
+            if (second) {
+                item1 = item;
+                y1 = .5f;
+            } else {
+                if (len > 0) {
+                    item1 = item0;
+                    y1 = y0;
+                }
+                item0 = item;
+                y0 = rear ? 0 : .5f;
             }
-
             len++;
         }
     }
@@ -433,7 +461,7 @@ final class FlowNetwork {
         }
 
         public void accept(Item item, short data) {
-            buffer[index++] = TimeItem.get(data, item.id, tick);
+            buffer[index++] = TimeItem.get(data, item.id, now);
         }
 
         public void accept(Item item) {
@@ -445,7 +473,7 @@ final class FlowNetwork {
                 long l = buffer[0];
                 float time = TimeItem.time(l);
 
-                if (tick >= time + speed || tick < time) {
+                if (now >= time + speed || now < time) {
                     return all.get(TimeItem.item(l));
                 }
             }
@@ -475,7 +503,7 @@ final class FlowNetwork {
         public void accept(int buffer, Item item) {
             if (!accepts(buffer))
                 return;
-            buffers[buffer][indexes[buffer]++] = BufferItem.get(item.id, tick);
+            buffers[buffer][indexes[buffer]++] = BufferItem.get(item.id, now);
         }
 
     }
@@ -574,7 +602,7 @@ final class FlowNetwork {
                     long l = buffer.buffers[i][0];
                     float time = BufferItem.time(l);
 
-                    if (tick >= time + speed / timeScale || tick < time) {
+                    if (now >= time + speed / timeScale || now < time) {
 
                         Item item = all.get(BufferItem.item(l));
                         Building dest = nearby(i);
@@ -608,11 +636,11 @@ final class FlowNetwork {
         }
     }
 
-    // One carried item and a round-robin cursor per resource (single item here).
+    // One carried item and a round-robin cursor per resource.
     class Distributor extends Building {
         Item held;
         Tile from;
-        int cursor;
+        final byte[] cycles = new byte[all.size];
         float speed, time;
 
         boolean acceptItem(Building source, Item item) {
@@ -630,12 +658,12 @@ final class FlowNetwork {
                 return;
             time += delta() / speed;
             for (int i = 0; i < proximity.size; i++) {
-                int k = (cursor + i) % proximity.size;
+                int k = (cycles[held.id] + i) % proximity.size;
                 Building other = proximity.get(k);
                 if (other.tile == from && from.block == Blocks.overflowGate || !other.acceptItem(this, held))
                     continue;
                 if (time >= 1f || !(other instanceof Distributor || other.instantTransfer)) {
-                    cursor = (k + 1) % proximity.size;
+                    cycles[held.id] = (byte) ((k + 1) % proximity.size);
                     other.handleItem(this, held);
                     held = null;
                     count++;
@@ -647,6 +675,7 @@ final class FlowNetwork {
 
     class Gate extends Building {
         boolean invert, sorter;
+        Item filter;
 
         public boolean acceptItem(Building source, Item item) {
             Building to = getTileTarget(item, source, false);
@@ -671,10 +700,13 @@ final class FlowNetwork {
             boolean fromInst = src.instantTransfer, canForward = to != null && to.team == team
                     && !(fromInst && to.instantTransfer) && to.acceptItem(this, item), inv = invert == enabled;
 
-            // Coach configures sorters for the single mined item. Unlike a priority
-            // gate, a filter never falls back to the other direction under pressure.
-            if (sorter && !inv)
-                return canForward ? to : null;
+            // Sorters use the incoming travel direction for their side-selection bit.
+            if (sorter) {
+                if ((item == filter) != inv)
+                    return canForward ? to : null;
+                from = (from + 2) % 4;
+                inv = true;
+            }
             if (!canForward || inv) {
                 Building a = nearby(Mathf.mod(from - 1, 4));
                 Building b = nearby(Mathf.mod(from + 1, 4));
@@ -703,6 +735,11 @@ final class FlowNetwork {
     }
 
     FlowNetwork(Seq<Item> all, Spec[] specs) {
+        this(all, specs, 0);
+    }
+
+    FlowNetwork(Seq<Item> all, Spec[] specs, double epoch) {
+        this.epoch = epoch;
         this.all = all;
         nodes = new Building[specs.length];
         int j = 0;
@@ -745,7 +782,8 @@ final class FlowNetwork {
             } else if (s.block instanceof Sorter filter) {
                 Gate z = new Gate();
                 z.sorter = true;
-                z.invert = filter.invert ^ s.nonmatching;
+                z.invert = filter.invert;
+                z.filter = s.item;
                 b = z;
             } else if (s.block instanceof OverflowGate) {
                 OverflowGate c = (OverflowGate) s.block;
@@ -836,7 +874,8 @@ final class FlowNetwork {
         for (var step : steps) {
             Block b = step.block;
             Spec s = new Spec(b, step.x, step.y, step.rotation);
-            s.nonmatching = b instanceof Sorter && step.config != item;
+            if (b instanceof Sorter && step.config instanceof Item)
+                s.item = (Item) step.config;
             if (b == Blocks.mechanicalDrill || b == Blocks.pneumaticDrill || b == Blocks.laserDrill
                     || b == Blocks.blastDrill) {
                 s.item = item;
@@ -903,8 +942,8 @@ final class FlowNetwork {
                 key.put(Float.floatToIntBits(cross.speed)).put(cross.capacity);
             } else if (b instanceof Distributor)
                 key.put(Float.floatToIntBits(((Distributor) b).speed));
-            else if (b instanceof Gate)
-                key.put(((Gate) b).invert ? 1 : 0);
+            else if (b instanceof Gate g)
+                key.put(g.invert ? 1 : 0).put(g.filter == null ? -1 : g.filter.id);
             key.put(b.block.itemCapacity);
         }
         key.flip();
@@ -964,13 +1003,18 @@ final class FlowNetwork {
 
     void advance(int ticks) {
         if (active == null) {
-            active = nodes.clone();
-            size = active.length;
+            // Passive gates still transfer items but have no slot to swap when a belt
+            // sleeps.
+            active = new Building[nodes.length];
+            for (Building b : nodes)
+                if (b.block.update)
+                    active[size++] = b;
         }
         while (ticks-- > 0) {
             if ((tick & 63) == 0 && Thread.currentThread().isInterrupted())
                 throw new java.util.concurrent.CancellationException();
             tick++;
+            now = (float) (epoch + tick);
             for (int i = 0; i < size; i++) {
                 Building b = active[i];
                 if (b instanceof Belt) {

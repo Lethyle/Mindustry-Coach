@@ -22,7 +22,9 @@ public final class MiningLayout {
     public List<MiningLayout> options = java.util.Collections.singletonList(this);
     public String strategy = "Recommended";
     public int cost;
-    public String timing = "";
+    public String timing = "", diagnostics = "";
+    public float baseline = Float.NaN;
+    public Set<Integer> manual = Collections.emptySet();
     public String status = "";
 
     public MiningLayout() {
@@ -275,6 +277,9 @@ public final class MiningLayout {
         route.sacrificed = sacrificed;
         route.input = input;
         route.snapshot = snapshot;
+        route.baseline = baseline;
+        route.diagnostics = diagnostics;
+        route.manual = manual;
         route.plan = plan;
         route.cached = cached;
         route.edit = edit;

@@ -19,6 +19,19 @@ public final class TransportNetwork {
     private final Map<Integer, Building> next = new HashMap<>();
     private final Map<Integer, Float> load = new HashMap<>();
     private final Map<Integer, Set<Item>> cargo = new HashMap<>();
+    private final Map<Integer, Float> allocated = new HashMap<>();
+    private final Map<Integer, String> contacts = new HashMap<>();
+
+    public float allocated(Building drill) {
+        return drill == null ? 0 : allocated.getOrDefault(drill.pos(), 0f);
+    }
+
+    public String diagnostic(Building drill) {
+        if (drill == null)
+            return "missing";
+        return contacts.getOrDefault(drill.pos(), drill.block.name + " enabled=" + drill.enabled + " no active source");
+    }
+
     private final Set<Integer> served = new HashSet<>();
     private final Set<Item> supplied = new HashSet<>();
     private final Set<Item> produced = new HashSet<>();
@@ -157,6 +170,15 @@ public final class TransportNetwork {
             float requested = remaining;
             visits = 0;
             remaining = allocate(outputs, remaining);
+            allocated.put(d.pos(), requested - remaining);
+            var report = new StringBuilder(item.name).append(" ore=").append(d.dominantItems)
+                    .append(" requested=").append(requested).append(" remaining=").append(remaining);
+            for (var b : d.proximity)
+                if (b.block.outputsItems() || b instanceof CoreBuild)
+                    report.append(" ").append(b.tileX()).append(",").append(b.tileY()).append("/")
+                            .append(b.block.name)
+                            .append(!accepts(b, d) ? ":reject" : outputs.contains(b) ? ":routed" : ":dead-end");
+            contacts.put(d.pos(), report.toString());
             if (remaining < requested)
                 supplied.add(item);
             if (remaining <= .00001f)

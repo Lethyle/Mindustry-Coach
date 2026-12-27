@@ -88,6 +88,11 @@ public final class ProductionGraph {
         public final float supply;
         final List<int[]> contacts = new ArrayList<>();
 
+        private void contact(int x, int y, int left, int bottom, int side) {
+            contacts.add(new int[] { x, y, Integer.compare(x, Math.max(left, Math.min(x, left + side - 1))),
+                    Integer.compare(y, Math.max(bottom, Math.min(y, bottom + side - 1))) });
+        }
+
         private Producer(int x, int y, float supply) {
             this.x = x;
             this.y = y;
@@ -262,6 +267,37 @@ public final class ProductionGraph {
         return new ProductionGraph(resource, producers, freeze(pickups), freeze(ports), freeze(routes));
     }
 
+    // Slides preserve existing pickups but can expose another side of a drill.
+    public ProductionGraph withPickups(List<Link> run, LayoutGrid grid) {
+        Map<Producer, Producer> changed = new IdentityHashMap<>();
+        for (Producer p : producers) {
+            int left = p.x + grid.offset, bottom = p.y + grid.offset;
+            for (Link e : run) {
+                int dx = Math.max(0, Math.max(left - e.x, e.x - left - grid.side + 1));
+                int dy = Math.max(0, Math.max(bottom - e.y, e.y - bottom - grid.side + 1));
+                if (dx + dy != 1 || p.contacts.stream().anyMatch(c -> c[0] == e.x && c[1] == e.y))
+                    continue;
+                Producer copy = changed.computeIfAbsent(p, old -> {
+                    Producer fresh = new Producer(old.x, old.y, old.supply);
+                    fresh.contacts.addAll(old.contacts);
+                    return fresh;
+                });
+                copy.contact(e.x, e.y, left, bottom, grid.side);
+            }
+        }
+        if (changed.isEmpty())
+            return this;
+        var updated = new ArrayList<>(producers);
+        updated.replaceAll(p -> changed.getOrDefault(p, p));
+        var ports = new ArrayList<Output>();
+        for (Output port : outputs) {
+            var sources = new ArrayList<>(port.upstream);
+            sources.replaceAll(p -> changed.getOrDefault(p, p));
+            ports.add(new Output(port.exit, freeze(sources)));
+        }
+        return new ProductionGraph(resource, freeze(updated), collection, freeze(ports), delivery);
+    }
+
     public static ProductionGraph analyze(LayoutGrid grid, LayoutResult plan, int resource) {
         var copy = new LayoutResult();
         copy.placements.addAll(plan.placements);
@@ -304,9 +340,7 @@ public final class ProductionGraph {
 
         void contact(int p, int q) {
             int x = g.x(q), y = g.y(q);
-            producers.get(p).contacts
-                    .add(new int[] { x, y, Integer.compare(x, Math.max(g.x(p), Math.min(x, g.x(p) + g.side - 1))),
-                            Integer.compare(y, Math.max(g.y(p), Math.min(y, g.y(p) + g.side - 1))) });
+            producers.get(p).contact(x, y, g.x(p), g.y(p), g.side);
             collecting.add(q);
             sources.computeIfAbsent(q, k -> new LinkedHashSet<>()).add(producers.get(p));
         }

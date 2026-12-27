@@ -33,6 +33,53 @@ public final class ConveyorEdit {
     private List<int[]> path = Collections.emptyList();
     private List<Block> devices = Collections.emptyList();
 
+    private static Block[] splitters() {
+        return new Block[] { Blocks.router, Blocks.overflowGate, Blocks.underflowGate, Blocks.sorter,
+                Blocks.invertedSorter };
+    }
+
+    public static String branchHint() {
+        boolean locked = false;
+        for (Block b : splitters()) {
+            if (MiningDemand.available(b))
+                return null;
+            if (!b.unlockedNowHost() && !b.isBanned() && b.environmentBuildable())
+                locked = true;
+        }
+        return locked ? "Research a router, gate or sorter to branch" : "No branch blocks allowed here";
+    }
+
+    public String explanation() {
+        switch (result()) {
+            case "no-available-device":
+                String hint = branchHint();
+                return hint == null ? "No splitter fits this connection" : hint;
+            case "occupied-waypoint":
+                return "This tile is occupied or beside a drill";
+            case "short-branch":
+                return "Drag farther to create a branch";
+            case "splitter-loop":
+                return "Branch would feed back into itself";
+            case "protected-anchor":
+                return "This connection must stay in place";
+            case "blocked-discharge":
+                return "Output tile is blocked";
+            case "active-pickup":
+                return "Keep this belt connected to its drills";
+            case "blocked-slide":
+                return "Segment blocked. Shift+drag to reroute";
+            default:
+                return branch ? "No clear branch from this belt" : "No clear route through that tile";
+        }
+    }
+
+    public String researchHint;
+    public boolean slide;
+
+    public boolean output() {
+        return handoff != null;
+    }
+
     public static ConveyorEdit begin(MiningLayout layout, int x, int y, boolean branch) {
         if (layout.describe == null || !layout.editable() || Vars.world.build(x, y) != null)
             return null;
@@ -216,11 +263,15 @@ public final class ConveyorEdit {
     public boolean replaced(int x, int y) {
         if (!offset.isEmpty())
             return (pressed.x == x && pressed.y == y) || (offset.get(0)[0] == x && offset.get(0)[1] == y);
-        return replaced.contains(edges.get(pack(x, y)));
+        return replaced.contains(edges.get(pack(x, y))) || redirected.contains(edges.get(pack(x, y)));
     }
 
     private boolean free(int pos) {
-        if (occupied.contains(pos) || rim.contains(pos))
+        return free(pos, false);
+    }
+
+    private boolean free(int pos, boolean pickup) {
+        if (occupied.contains(pos) || !pickup && rim.contains(pos))
             return false;
         return clearance.computeIfAbsent(pos, p -> {
             int x = Point2.x(p), y = Point2.y(p);
@@ -288,9 +339,276 @@ public final class ConveyorEdit {
         return false;
     }
 
+    private boolean parallel(Link e) {
+        return e.tx - e.x == origin.tx - origin.x && e.ty - e.y == origin.ty - origin.y;
+    }
+
+    public List<Link> segment() {
+        List<Link> run = new ArrayList<>(replaced);
+        int start = run.indexOf(origin), stop = start;
+        if (start < 0)
+            return Collections.emptyList();
+        while (start > 0 && parallel(run.get(start - 1)))
+            start--;
+        while (stop + 1 < run.size() && parallel(run.get(stop + 1)))
+            stop++;
+        return run.subList(start, stop + 1);
+    }
+
+    private boolean line(List<Integer> tiles, int x, int y) {
+        int p = tiles.get(tiles.size() - 1), cx = Point2.x(p), cy = Point2.y(p);
+        if (x != cx && y != cy)
+            return false;
+        while (cx != x || cy != y) {
+            cx += Integer.compare(x, cx);
+            cy += Integer.compare(y, cy);
+            int q = pack(cx, cy);
+            if (tiles.size() > 1 && tiles.get(tiles.size() - 2) == q)
+                tiles.remove(tiles.size() - 1);
+            else if (tiles.contains(q))
+                return false;
+            else
+                tiles.add(q);
+        }
+        return true;
+    }
+
+    private boolean slideFree(int pos) {
+        return free(pos, local && handoff == null);
+    }
+
+    private List<Integer> slideRun(Delivery dest) {
+        var straight = segment();
+        if (straight.isEmpty())
+            return null;
+        Link a = straight.get(0), b = straight.get(straight.size() - 1);
+        boolean vertical = origin.x == origin.tx;
+        int dx = vertical ? dest.x - a.x : 0, dy = vertical ? 0 : dest.y - a.y;
+        if (dx == 0 && dy == 0)
+            return null;
+        List<Integer> tiles = new ArrayList<>();
+        tiles.add(key(first));
+        for (Link e : replaced) {
+            if (e == a && (!line(tiles, a.x + dx, a.y + dy) || !line(tiles, b.tx + dx, b.ty + dy)))
+                return null;
+            if ((!straight.contains(e) || e == b) && !line(tiles, e.tx, e.ty))
+                return null;
+        }
+        if (tiles.size() < 2 || tiles.get(0) != key(first) || tiles.get(tiles.size() - 1) != next(last))
+            return null;
+        for (int i = 1; i < tiles.size() - 1; i++)
+            if (!slideFree(tiles.get(i)))
+                return null;
+        for (Link e : replaced)
+            if (rim.contains(key(e)) && !tiles.contains(key(e)))
+                return null;
+        return tiles;
+    }
+
+    // Retain both ends when obstacles prevent translating a whole straight.
+    private List<Integer> bendSlide(Delivery dest) {
+        var straight = segment();
+        boolean vertical = origin.x == origin.tx;
+        int offset = vertical ? dest.x - origin.x : dest.y - origin.y;
+        if (offset == 0 || straight.isEmpty())
+            return null;
+        int pivot = straight.indexOf(origin);
+        if (pivot < 0 || !slideFree(shift(origin, offset, vertical)))
+            return null;
+        int start = pivot, stop = pivot;
+        // The shifted interval must contain the grabbed cross-section.
+        while (start > 0 && slideFree(shift(straight.get(start - 1), offset, vertical)))
+            start--;
+        while (stop + 1 < straight.size() && slideFree(shift(straight.get(stop + 1), offset, vertical)))
+            stop++;
+        while (start <= pivot && !connector(straight.get(start), offset, vertical))
+            start++;
+        while (stop >= pivot && !connector(straight.get(stop), offset, vertical))
+            stop--;
+        if (start >= stop || start > pivot || stop < pivot)
+            return null;
+        List<Integer> tiles = new ArrayList<>();
+        tiles.add(key(first));
+        for (Link e : replaced) {
+            if (e == straight.get(start)) {
+                int a = shift(e, offset, vertical), b = shift(straight.get(stop), offset, vertical);
+                if (!line(tiles, Point2.x(a), Point2.y(a)) || !line(tiles, Point2.x(b), Point2.y(b)))
+                    return null;
+            }
+            if (e == straight.get(stop) && !line(tiles, e.x, e.y))
+                return null;
+            int index = straight.indexOf(e);
+            if ((index < start || index >= stop) && !line(tiles, e.tx, e.ty))
+                return null;
+        }
+        for (int i = 1; i + 1 < tiles.size(); i++)
+            if (!slideFree(tiles.get(i)) && !replaced.contains(edges.get(tiles.get(i))))
+                return null;
+        return tiles;
+    }
+
+    private int shift(Link e, int delta, boolean vertical) {
+        return pack(e.x + (vertical ? delta : 0), e.y + (vertical ? 0 : delta));
+    }
+
+    private boolean connector(Link e, int offset, boolean vertical) {
+        for (int i = offset; i != 0; i -= Integer.signum(offset))
+            if (!slideFree(shift(e, i, vertical)))
+                return false;
+        return true;
+    }
+
+    // Splice from the nearest eligible part of the old line. Keep the opposite
+    // end intact and forbid doubling back through the retained portion.
+    private List<Integer> reconnect(Window w, int cursor, boolean reverse, boolean building) {
+        var order = new ArrayList<>(replaced);
+        if (reverse)
+            Collections.reverse(order);
+        int best = Integer.MAX_VALUE, at = 0;
+        for (int i = 0; i < order.size(); i++) {
+            Link e = order.get(i);
+            int dist = Math.abs(e.x - Point2.x(cursor)) + Math.abs(e.y - Point2.y(cursor));
+            if (e.x <= w.left || e.y <= w.bottom || e.x >= w.left + w.width - 1 || e.y >= w.bottom + w.height - 1
+                    || w.forbidden.contains(key(e)))
+                continue;
+            if (dist < best) {
+                at = i;
+                best = dist;
+            }
+        }
+        if (best == Integer.MAX_VALUE)
+            return null;
+        var keep = new ArrayList<Integer>();
+        for (int i = 0; i < at; i++)
+            keep.add(key(order.get(i)));
+        w.forbidden.addAll(keep);
+        var leg = key(order.get(at)) == cursor ? new ArrayList<>(Collections.singletonList(cursor))
+                : w.route(key(order.get(at)), cursor, building);
+        w.forbidden.removeAll(keep);
+        if (leg == null)
+            return null;
+        keep.addAll(leg);
+        if (reverse)
+            Collections.reverse(keep);
+        return keep;
+    }
+
+    public boolean changesManual() {
+        if (base.manual.isEmpty() || path.isEmpty() || branch || !endpoint && handoff == null)
+            return false;
+        var unchanged = new HashSet<Integer>();
+        for (var a : path) {
+            int p = pack(a[0], a[1]);
+            var e = edges.get(p);
+            if (e != null && next(e) == pack(a[2], a[3]))
+                unchanged.add(p);
+        }
+        for (int p : base.manual)
+            if (p != key(origin) && (replaced.contains(edges.get(p)) || redirected.contains(edges.get(p)))
+                    && !unchanged.contains(p))
+                return true;
+        return false;
+    }
+
+    private final Set<Link> redirected = new LinkedHashSet<>();
+
+    // Reverse the path from the chosen feeder to its original merge. Side feeds
+    // still reach the same output, and only its delivery suffix needs routing.
+    private boolean moveUpstream(Link pick) {
+        if (first != origin)
+            return reject("protected-anchor");
+        var graph = base.graph();
+        var run = new ArrayList<int[]>();
+        for (Link e = pick; e != origin; e = edges.get(next(e))) {
+            if (e == null || !graph.collection.contains(e) || e.kind != 0 || !redirected.add(e)
+                    || base.devices.containsKey(key(e)) || Vars.world.build(e.x, e.y) != null)
+                return reject("protected-anchor");
+            run.add(new int[] { e.tx, e.ty, e.x, e.y, 0, 0 });
+        }
+        Collections.reverse(run);
+        Link anchor = edges.get(next(last));
+        if (anchor == null || anchor.kind != 0 || base.devices.containsKey(key(anchor))
+                || base.devices.containsKey(key(origin)))
+            return reject("protected-anchor");
+        var receiver = Vars.world.build(anchor.tx, anchor.ty);
+        boolean flexible = receiver instanceof mindustry.world.blocks.storage.CoreBlock.CoreBuild
+                && anchor.kind == 0 && !fixed.contains(key(anchor)) && base.destination == null
+                && !base.assignments.containsKey(key(origin)) && !base.terminals.containsKey(key(anchor));
+        if (flexible && base.manual.isEmpty()) {
+            for (int d = 0; d < 4; d++) {
+                int at = key(pick);
+                for (int n = 0; n <= replaced.size() + 1; n++) {
+                    int q = near(at, d);
+                    if (Vars.world.build(q) == receiver) {
+                        redirected.add(anchor);
+                        for (int v = key(pick); v != q; v = near(v, d)) {
+                            int w = near(v, d);
+                            run.add(new int[] { Point2.x(v), Point2.y(v), Point2.x(w), Point2.y(w), w == q ? 1 : 0,
+                                    0 });
+                        }
+                        path = Collections.unmodifiableList(run);
+                        return true;
+                    }
+                    if (q == key(origin) || (!free(q) && q != key(anchor)))
+                        break;
+                    at = q;
+                }
+            }
+        }
+        int x = pick.x, y = pick.y;
+        var w = new Window(Math.min(x, anchor.x) - 2, Math.min(y, anchor.y) - 2,
+                Math.max(x, anchor.x) + 2, Math.max(y, anchor.y) + 2);
+        w.forbidden.add(key(origin));
+        var leg = reconnect(w, key(pick), true, false);
+        if (leg != null)
+            leg.add(key(anchor));
+        else
+            leg = w.route(key(pick), key(anchor), false);
+        if (leg == null)
+            return reject("waypoint-unreachable");
+        for (int i = 1; i < leg.size(); i++) {
+            int v = leg.get(i - 1), q = leg.get(i);
+            run.add(new int[] { Point2.x(v), Point2.y(v), Point2.x(q), Point2.y(q), 0, 0 });
+        }
+        path = Collections.unmodifiableList(run);
+        return true;
+    }
+
+    // When dragging a corner output backwards along its discharge axis, slide
+    // its single feeder and keep the original downstream run intact.
+    private boolean slideInlet(Delivery dest) {
+        Link feed = incoming.get(key(origin));
+        if (feed == null || fixed.contains(key(feed)) || rim.contains(key(feed))
+                || !base.graph().collection.contains(feed)
+                || (feed.x == feed.tx) == (origin.x == origin.tx)
+                || (origin.x == origin.tx ? dest.x != origin.x : dest.y != origin.y))
+            return false;
+        for (Link e : edges.values())
+            if (e != feed && next(e) == key(origin))
+                return false;
+        var inlet = new ConveyorEdit(base, feed, false, false, null, Collections.emptyList());
+        if (inlet.last != feed)
+            return false;
+        var tiles = inlet.slideRun(dest);
+        if (tiles == null || tiles.size() < 3 || tiles.get(tiles.size() - 2) != pack(dest.x, dest.y))
+            return false;
+        redirected.addAll(inlet.replaced);
+        var run = new ArrayList<int[]>();
+        for (int i = 1; i < tiles.size(); i++) {
+            int p = tiles.get(i - 1), q = tiles.get(i);
+            run.add(new int[] { Point2.x(p), Point2.y(p), Point2.x(q), Point2.y(q), 0, 0 });
+        }
+        for (Link e : replaced)
+            run.add(new int[] { e.x, e.y, e.tx, e.ty, 0, 0 });
+        path = Collections.unmodifiableList(run);
+        return true;
+    }
+
     public boolean preview(Delivery dest) {
         if (version == mod.HeatmapGenerator.changeVersion() && Objects.equals(dest, target))
             return !path.isEmpty();
+        researchHint = null;
+        redirected.clear();
         rejection = null;
         target = dest;
         path = Collections.emptyList();
@@ -300,13 +618,20 @@ public final class ConveyorEdit {
             return reject("invalid-target");
         int from = key(first), cursor = pack(dest.x, dest.y), end = next(last);
         boolean moving = endpoint || branch;
+        if (handoff != null && cursor != key(origin) && base.graph().collection.contains(edges.get(cursor)))
+            return moveUpstream(edges.get(cursor));
         if (cursor == key(origin)
                 || (!moving && (dest.building != null || handoff == null && fixed.contains(key(origin))
                         || !edges.containsKey(end))))
             return reject("protected-anchor");
         if (moving && !dest.valid(MiningDemand.item(base.graph().resource), base.input.belt))
             return reject("invalid-discharge");
-        if (dest.rotation >= 0 && (!free(cursor) || cursor == from || !moving && cursor == end))
+        boolean shifting = slide && !moving && handoff == null;
+        if (shifting && rim.contains(key(origin)))
+            return reject("active-pickup");
+        if (slide && handoff != null && !occupied.contains(cursor) && slideInlet(dest))
+            return true;
+        if (!shifting && dest.rotation >= 0 && (!free(cursor) || cursor == from || !moving && cursor == end))
             return reject("occupied-waypoint");
         if (branch && (!edges.containsKey(next(origin)) || base.parkedLinks().contains(key(origin))))
             return reject("inactive-or-terminal");
@@ -340,8 +665,16 @@ public final class ConveyorEdit {
         if (branch && sideConflict(from))
             return reject("splitter-neighbor");
         List<Integer> tiles;
-        if (moving) {
-            tiles = w.route(from, cursor, dest.rotation < 0);
+        if (shifting) {
+            tiles = slideRun(dest);
+            if (tiles == null)
+                tiles = bendSlide(dest);
+            if (tiles == null)
+                return reject("blocked-slide");
+        } else if (moving) {
+            tiles = endpoint ? reconnect(w, cursor, false, dest.rotation < 0) : null;
+            if (tiles == null)
+                tiles = w.route(from, cursor, dest.rotation < 0);
             if (tiles == null)
                 return reject("no-route");
             if (dest.rotation >= 0)
@@ -351,7 +684,21 @@ public final class ConveyorEdit {
         } else {
             // Try both leg orders. Never revisit a tile or fold back at the waypoint.
             tiles = null;
-            for (int pass = 0; pass < 2; pass++) {
+            if (handoff != null && first == origin) {
+                w.forbidden.add(from);
+                tiles = reconnect(w, cursor, true, false);
+                if (tiles != null) {
+                    tiles.add(end);
+                    w.forbidden.clear();
+                    w.forbidden.addAll(tiles);
+                    var head = w.route(from, cursor, false);
+                    if (head == null)
+                        tiles = null;
+                    else
+                        tiles.addAll(0, head.subList(0, head.size() - 1));
+                }
+            }
+            for (int pass = 0, tries = tiles == null ? 2 : 0; pass < tries; pass++) {
                 w.forbidden.clear();
                 int a = pass == 0 ? from : end, b = pass == 0 ? end : from;
                 w.forbidden.add(b);
@@ -381,8 +728,7 @@ public final class ConveyorEdit {
                     return reject("splitter-loop");
             var available = new ArrayList<Block>();
             var feed = incoming.get(from);
-            for (Block block : new Block[] { Blocks.router, Blocks.overflowGate, Blocks.underflowGate, Blocks.sorter,
-                    Blocks.invertedSorter }) {
+            for (Block block : splitters()) {
                 if (!MiningDemand.available(block)
                         || !Build.validPlace(block, Vars.player.team(), origin.x, origin.y, 0))
                     continue;
@@ -406,6 +752,39 @@ public final class ConveyorEdit {
             result.add(new int[] { Point2.x(p), Point2.y(p), Point2.x(n), Point2.y(n),
                     moving && i + 2 == tiles.size() ? 1 : 0, 0 });
         }
+        if (endpoint && dest.rotation >= 0 && !Blocks.junction.unlockedNowHost()
+                && Blocks.junction.environmentBuildable() && !Blocks.junction.isBanned()
+                && tiles.size() > Math.abs(x - ex) + Math.abs(y - ey) + 2) {
+            // Compare short orthogonal alternatives only after a legal route is ready.
+            for (boolean horizontal : new boolean[] { true, false }) {
+                List<Integer> candidate = new ArrayList<>();
+                candidate.add(from);
+                if (!line(candidate, horizontal ? ex : x, horizontal ? y : ey)
+                        || !line(candidate, ex, ey))
+                    continue;
+                int crossings = 0;
+                for (int i = 1; i < candidate.size() - 1; i++) {
+                    int p = candidate.get(i);
+                    if (free(p))
+                        continue;
+                    Link cross = edges.get(p), input = incoming.get(p);
+                    if (cross == null || input == null || cross.kind != 0 || fixed.contains(p)
+                            || rim.contains(p) || !edges.containsKey(next(cross))
+                            || cross.tx - input.x != 2 * (cross.tx - cross.x)
+                            || cross.ty - input.y != 2 * (cross.ty - cross.y)
+                            || candidate.get(i + 1) - p != p - candidate.get(i - 1)
+                            || (cross.x == cross.tx) == (Point2.x(candidate.get(i + 1)) == cross.x)) {
+                        crossings = -1;
+                        break;
+                    }
+                    crossings++;
+                }
+                if (crossings > 0) {
+                    researchHint = "Junction research may shorten this crossing";
+                    break;
+                }
+            }
+        }
         path = Collections.unmodifiableList(result);
         return true;
     }
@@ -418,7 +797,19 @@ public final class ConveyorEdit {
         var m = draft.copy();
         m.handEdited = true;
         m.strategy = branch ? "Branch" : "Rerouted";
-        m.links.removeIf(a -> replaced.contains(edges.get(pack(a[0], a[1]))));
+        var removedLinks = new LinkedHashSet<>(replaced);
+        removedLinks.addAll(redirected);
+        var manual = new LinkedHashSet<>(base.manual);
+        for (var e : removedLinks)
+            manual.remove(key(e));
+        for (var a : path) {
+            int p = pack(a[0], a[1]);
+            var old = edges.get(p);
+            if (old == null || next(old) != pack(a[2], a[3]) || base.manual.contains(p))
+                manual.add(p);
+        }
+        m.manual = Collections.unmodifiableSet(manual);
+        m.links.removeIf(a -> removedLinks.contains(edges.get(pack(a[0], a[1]))));
         var run = new ArrayList<Link>();
         if (branch) {
             var forks = new LinkedHashMap<>(base.forks);
@@ -456,10 +847,12 @@ public final class ConveyorEdit {
             if (assignments.containsKey(key(origin)))
                 assignments.put(key(run.get(index)), assignments.remove(key(origin)));
             m.assignments = Collections.unmodifiableMap(assignments);
-            m.replaceGraph(base.graph().relocate(handoff, replaced, run, index));
+            m.replaceGraph(base.graph().relocate(handoff, removedLinks, run, index));
         } else
             m.replaceGraph(draft.graph().splice(replaced, run, local,
                     branch ? origin : null));
+        if (local && slide)
+            m.replaceGraph(m.graph().withPickups(run, m.input));
         return rebuild(m);
     }
 

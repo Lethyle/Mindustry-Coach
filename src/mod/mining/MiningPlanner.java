@@ -12,6 +12,7 @@ import mod.world.WorldSnapshot;
 import static mod.world.TileChannels.*;
 
 public final class MiningPlanner {
+    public volatile String stage = "Reading map...";
     enum Protection {
         FULL, IGNORE, RESOURCE, LOCAL
     }
@@ -56,12 +57,30 @@ public final class MiningPlanner {
                     && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(prior.plan)))
                 return prior;
             answer = resolver.resolve(reusable ? prior : null, () -> {
-                var result = search(snapshot.call(), true, prior, drill, query);
+                stage = "Reading map...";
+                var world = snapshot.call();
+                stage = "Planning drills and routes...";
+                var result = search(world, true, prior, drill, query);
+                if (result != prior && query != null) {
+                    for (var m : result.options) {
+                        if (m.snapshot == null)
+                            m.snapshot = world;
+                        m.diagnostics = "Request " + query.target + " tile=" + query.click + " belt=" + query.belt
+                                + " bridges=" + query.bridges + " drill=" + drill + " direction=" + query.direction
+                                + " destination="
+                                + (query.delivery == null ? "auto" : query.delivery.x + "," + query.delivery.y)
+                                + "\n" + m.diagnostics;
+                    }
+                }
                 if (query == null || result.plan == null || result == prior || result == query.queued
-                        || result.options.stream().allMatch(m -> Float.isFinite(m.measuredDelivery)))
+                        || result.options.size() < 2 && Float.isFinite(result.measuredDelivery))
                     return result;
+                stage = "Checking output rates...";
                 var choices = new ArrayList<>(result.options);
-                rank(choices);
+                if (choices.stream().anyMatch(m -> !Float.isFinite(m.measuredDelivery)))
+                    rank(choices);
+                else
+                    uniquePlans(choices);
                 for (var option : choices)
                     option.options = Collections.unmodifiableList(choices);
                 return choices.get(0);
@@ -75,12 +94,29 @@ public final class MiningPlanner {
         }
     }
 
+    private static void uniquePlans(List<MiningLayout> choices) {
+        var seen = new HashSet<Map<Integer, List<Object>>>();
+        choices.removeIf(m -> {
+            if (m.plan == null || m.plan.steps.isEmpty())
+                return false;
+            var blocks = new HashMap<Integer, List<Object>>();
+            for (var step : m.plan.steps) {
+                int pos = arc.math.geom.Point2.pack(step.x, step.y);
+                if (blocks.put(pos, Arrays.asList(step.block, step.rotation, step.config,
+                        m.filters.get(pos))) != null)
+                    return false;
+            }
+            return !seen.add(blocks);
+        });
+    }
+
     // Capture live dependencies together. Only private networks advance on the
     // worker.
     private static void rank(List<MiningLayout> choices) throws Exception {
         if (choices.isEmpty())
             return;
         long start = System.nanoTime();
+        uniquePlans(choices);
         var pending = PlanRecovery.onGameThread(() -> {
             var jobs = new LinkedHashMap<MiningLayout, FlowNetwork>();
             for (var m : choices) {
@@ -344,6 +380,15 @@ public final class MiningPlanner {
                         site.configure(query, demand.network);
                         return null;
                     });
+                    if (explicit && !site.fixed.isEmpty() && site.fullyServed() && site.delivery == null
+                            && site.fixed.stream().mapToInt(p -> site.score[p]).sum() >= vein.tiles.size()) {
+                        var done = new MiningLayout("Already mined. All drills have delivery routes");
+                        done.diagnostics = site.diagnostics;
+                        done.vein = vein;
+                        done.input = site;
+                        done.total = vein.tiles.size();
+                        return done;
+                    }
                     if (site.fixed.isEmpty() || (!explicit && site.fullyServed()))
                         continue;
                     if (routes != null)
@@ -412,7 +457,7 @@ public final class MiningPlanner {
                     return expand(result, query, map, blocked, cores, ore, destinations, routes, demand);
             }
         }
-        return new MiningLayout(explicit ? "No feasible layout here"
+        return new MiningLayout(explicit ? "No valid drill site or delivery route"
                 : live && veins.stream().allMatch(v -> demand.priority(v) == 2) ? "Core supply routes detected"
                         : "No suitable mining plan");
     }
@@ -446,6 +491,10 @@ public final class MiningPlanner {
     private static MiningLayout publishRoute(MiningSite site, LayoutGrid grid, OreVein vein, Drill type,
             WorldSnapshot snapshot, byte[] blocked, boolean live, LayoutResult route) {
         MiningLayout result = new MiningLayout(route, type);
+        if (!site.fixed.isEmpty())
+            result.baseline = site.baseline;
+        result.diagnostics = site.diagnostics + "Placements=" + grid.candidates.size() + " fixed=" + grid.fixed.size()
+                + " coverage=" + route.coverage + " links=" + route.links.size() + " neighbors=" + grid.interactions;
         result.destination = site.delivery;
         result.vein = vein;
         int width = snapshot.width;
@@ -460,7 +509,8 @@ public final class MiningPlanner {
             result.total = vein.tiles.size();
         }
         if (result.drills.isEmpty())
-            result.status = "No suitable mining plan";
+            result.status = grid.candidates.isEmpty() && grid.fixed.isEmpty() ? "No valid drill placement"
+                    : "No connected drill layout found";
         if (site.delivery != null && (!site.delivery.finish(result.links) || site.delivery.rotation >= 0
                 && result.coverage * grid.unitRate - result.overload > grid.beltRate + .00001f)) {
             result.drills.clear();
@@ -645,6 +695,17 @@ public final class MiningPlanner {
                         && Objects.equals(other.destination, q.delivery) && other.editable() && other.exports() == count
                         && options.stream().noneMatch(o -> MiningVariants.similar(o, other)))
                     options.add(other);
+        }
+        uniquePlans(options);
+        // Keep useful alternatives. Reject expensive detours to the same target
+        // when they provide no measurable delivery or coverage benefit.
+        if (all && options.size() > 1) {
+            var best = options.get(0);
+            options.removeIf(m -> m != best && m.links.size() > best.links.size() * 3 / 2
+                    && m.cost > best.cost && m.coverage <= best.coverage && m.blockedPorts >= best.blockedPorts
+                    && m.sacrificed >= best.sacrificed && m.stalled >= best.stalled && m.exports() == best.exports()
+                    && m.measuredDelivery <= best.measuredDelivery + 2f / 120f && m.reserved.equals(best.reserved)
+                    && Objects.equals(m.destination, best.destination));
         }
         if (options.size() > MiningVariants.LIMIT)
             options.subList(MiningVariants.LIMIT, options.size()).clear();

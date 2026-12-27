@@ -19,6 +19,7 @@ final class FlowLabels {
     private final List<Label> labels = new ArrayList<>();
     private final List<Rect> used = new ArrayList<>();
     private final Map<Integer, Link> owners = new HashMap<>();
+    private final Map<Integer, Link> edges = new HashMap<>();
     private FontCache cache;
     private MiningLayout owner;
     private final Set<Link> ends = new HashSet<>();
@@ -75,7 +76,7 @@ final class FlowLabels {
         if (layout == null || !layout.editable())
             return;
         var graph = layout.graph();
-        var edges = new LinkedHashMap<Integer, Link>();
+        edges.clear();
         var incoming = new HashMap<Integer, Integer>();
         var open = new HashSet<Integer>();
         for (int i = 0; i < plan.steps.size(); i++) {
@@ -172,15 +173,39 @@ final class FlowLabels {
             var e = a.edge;
             float x = e.x * tile, y = e.y * tile;
             boolean vertical = e.x == e.tx;
-            float w = (vertical ? 20 : 60) * px, h = (vertical ? 60 : 20) * px;
             if (mode == 1 && owners.get(key(e)) != e && a.priority != 1 && !ends.contains(e)
                     || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
                 continue;
+            var glyph = cache.setText(a.text, 0, 0);
+            float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);
+            float length = glyph.width * scale + 4 * px, height = glyph.height * scale + 4 * px;
+            boolean overview = height > tile || length > 3 * tile;
+            if (overview && a.priority > 1 && !selected(key(e))
+                    && (a.priority > 2 || tile < 9 * px))
+                continue;
+            if (overview)
+                vertical = false;
+            float w = vertical ? height : length, h = vertical ? length : height;
             var box = a.bounds;
             boolean fits = false;
-            for (int i = 0; i < (a.priority < 4 ? 3 : 1); i++) {
-                float offset = i == 0 ? 0 : (i == 1 ? 1 : -1) * Math.max(tile * .65f, 17 * px);
-                box.setCentered(x + (vertical ? offset : 0), y + (vertical ? 0 : offset), w, h);
+            int stepX = e.tx - e.x, stepY = e.ty - e.y;
+            var prev = edges.get(Point2.pack(e.x - stepX, e.y - stepY));
+            var after = edges.get(next(e));
+            boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
+            boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
+                    && after.ty - after.y == stepY;
+            for (int i = 0; i < (overview ? 5 : 3); i++) {
+                float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
+                if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile ||
+                        offset + length / 2 > (forward ? 1.5f : .5f) * tile))
+                    continue;
+                if (overview) {
+                    box.setCentered(x + (i == 3 ? w : i == 4 ? -w : 0), y + (i == 1 ? h : i == 2 ? -h : 0), w, h);
+                    if (Math.abs(box.x + w / 2 - Core.camera.position.x) + w / 2 > Core.camera.width / 2
+                            || Math.abs(box.y + h / 2 - Core.camera.position.y) + h / 2 > Core.camera.height / 2)
+                        continue;
+                } else
+                    box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
                 fits = true;
                 for (var other : used)
                     if (other.overlaps(box)) {
@@ -203,8 +228,7 @@ final class FlowLabels {
                     : a.priority < 0 ? arc.graphics.Color.orange
                             : (a.text.equals("0.00") || a.text.equals("~0.00")) ? arc.graphics.Color.lightGray
                                     : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
-            var glyph = cache.setText(a.text, 0, 0);
-            float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);
+            glyph = cache.setText(a.text, 0, 0);
             for (int page = 0; page < Fonts.outline.getRegions().size; page++) {
                 float[] vertices = cache.getVertices(page);
                 for (int j = 0; j < cache.getVertexCount(page); j += 6) {

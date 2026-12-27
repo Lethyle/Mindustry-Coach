@@ -59,9 +59,11 @@ public final class ItemRoutes {
                     && Build.validPlace(Blocks.itemBridge, team, grid.x(p), grid.y(p), 0);
             grid.free[p] = belt.unlockedNowHost() && Build.validPlace(belt, team, grid.x(p), grid.y(p), 0);
         }
-        if (belt == Blocks.conveyor) SideFeedIsolation.capture(grid, team, network);
+        if (belt == Blocks.conveyor)
+            SideFeedIsolation.capture(grid, team, network);
         PlacementRules.capture(grid, team, item);
-        if (belt == Blocks.conveyor) BeltGap.capture(grid, team, network);
+        if (belt == Blocks.conveyor)
+            BeltGap.capture(grid, team, network);
     }
 
     public static void appendSteps(List<int[]> links, List<PlanStep> steps) {

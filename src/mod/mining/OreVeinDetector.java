@@ -10,18 +10,22 @@ final class OreVeinDetector {
     // Use the same eight neighbors as deposit discovery, including diagonals.
     static java.util.Set<OreVein> underlyingSand(OreVein selected, List<OreVein> deposits,
             int width, int height, byte[] floors) {
-        if (floors == null || selected.sand()) return java.util.Collections.emptySet();
+        if (floors == null || selected.sand())
+            return java.util.Collections.emptySet();
         java.util.BitSet edge = new java.util.BitSet();
         for (int p : selected.tiles) {
-            if (floors[p] == 0 || floors[p] == selected.oreType) continue;
+            if (floors[p] == 0 || floors[p] == selected.oreType)
+                continue;
             int x = p % width, y = p / width;
-            for (int j = Math.max(0, y-1); j <= Math.min(height-1, y+1); j++)
-                for (int i = Math.max(0, x-1); i <= Math.min(width-1, x+1); i++) {
+            for (int j = Math.max(0, y - 1); j <= Math.min(height - 1, y + 1); j++)
+                for (int i = Math.max(0, x - 1); i <= Math.min(width - 1, x + 1); i++) {
                     int q = j * width + i;
-                    if (floors[q] == floors[p]) edge.set(q);
+                    if (floors[q] == floors[p])
+                        edge.set(q);
                 }
         }
-        if (edge.isEmpty()) return java.util.Collections.emptySet();
+        if (edge.isEmpty())
+            return java.util.Collections.emptySet();
         java.util.Set<OreVein> result = new java.util.HashSet<>();
         for (OreVein v : deposits)
             if (v.sand())

@@ -34,19 +34,31 @@ public final class HeatmapGenerator {
     }
 
     private static final Deque<MiningLayout> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
-    private static MiningLayout edited;
+    private static MiningLayout edited, original;
+
+    public static boolean canReset() {
+        return original != null && edited == layout && original != layout && historyVersion == changes
+                && !awaitingPlan();
+    }
+
+    public static boolean resetPlan() {
+        return canReset() && applyEdit(layout, original);
+    }
+
     private static long historyVersion;
 
     public static void clearEdits() {
         undo.clear();
         redo.clear();
-        edited = null;
+        original = edited = null;
     }
 
     private static void publishEdit(mod.planning.PlanCatalog.Query q, MiningLayout next) {
         if (q.draft != null) {
             if (edited != q.draft || historyVersion != changes)
                 clearEdits();
+            if (original == null)
+                original = q.draft;
             if (undo.size() >= 12)
                 undo.removeFirst();
             undo.addLast(q.draft);
@@ -124,6 +136,7 @@ public final class HeatmapGenerator {
         revision.incrementAndGet();
         if (stale || layout.plan == null || !Objects.equals(layout.key(), catalog.current())) {
             MiningLayout pending = new MiningLayout();
+            planner.stage = "Reading map...";
             pending.status = "Planning...";
             publish(pending);
         }
@@ -131,6 +144,11 @@ public final class HeatmapGenerator {
     }
 
     private static final MiningPlanner planner = new MiningPlanner();
+
+    public static String planningStage() {
+        return planner.stage;
+    }
+
     public static volatile MiningLayout layout = new MiningLayout();
     public static volatile List<int[]> placements = Collections.emptyList();
     private static final AtomicLong revision = new AtomicLong();

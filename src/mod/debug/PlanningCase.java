@@ -21,6 +21,11 @@ public final class PlanningCase {
 
     public PlanningCase(MiningLayout layout) throws IOException {
         plan = layout;
+        if (layout.input == null || layout.plan == null) {
+            input = layout.input == null ? null : new LayoutFixture(layout.input, layout.total).encode();
+            matches = false;
+            return;
+        }
         var fixture = LayoutFixture
                 .read(new ByteArrayInputStream(new LayoutFixture(layout.input, layout.total).encode()));
         var g = fixture.grid;
@@ -41,12 +46,19 @@ public final class PlanningCase {
     public static final class State {
         public final Path directory = Vars.dataDirectory.child("coach-cases").file().toPath();
         final WorldSnapshot world = new WorldScanner().capture();
-        final String buildings, queue, interactions;
+        final String buildings, queue, interactions, rules;
         final String map = Vars.state.map.name();
         final int build = mindustry.core.Version.build;
 
         public State(String interactions) {
             this.interactions = interactions;
+            var tech = new StringBuilder("block,unlocked,banned,environment\n");
+            for (var block : Vars.content.blocks())
+                if (block instanceof mindustry.world.blocks.production.Drill
+                        || block.category == mindustry.type.Category.distribution)
+                    tech.append(block.name).append(',').append(block.unlockedNowHost()).append(',')
+                            .append(block.isBanned()).append(',').append(block.environmentBuildable()).append('\n');
+            rules = tech.toString();
             StringBuilder b = new StringBuilder("x,y,block,rotation,team,bridgeTargetX,bridgeTargetY\n");
             for (var tile : Vars.world.tiles) {
                 var t = tile.build;
@@ -111,7 +123,17 @@ public final class PlanningCase {
         try {
             try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 text(z, "interactions.tsv", state.interactions);
-                if (original == null) {
+                text(z, "rules-at-export.csv", state.rules);
+                text(z, "diagnostics.txt", plan.diagnostics);
+                if (original == null && (plan.input == null || plan.plan == null)) {
+                    if (input != null)
+                        entry(z, "grid.bin", input);
+                    if (plan.snapshot != null)
+                        npy(z, dir, "solver-world.npy", plan.snapshot);
+                    text(z, "timing.txt", plan.timing);
+                    text(z, "case.txt", "Format 1\nMap " + state.map + "\nGame build " + state.build
+                            + "\nNo plan\n" + plan.status + "\n" + plan.diagnostics);
+                } else if (original == null) {
                     entry(z, "grid.bin", input);
                     text(z, "timing.txt", plan.timing);
                     var ports = new StringBuilder("x,y,connected,destinationX,destinationY,rotation\n");

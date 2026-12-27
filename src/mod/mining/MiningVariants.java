@@ -46,6 +46,7 @@ final class MiningVariants {
                             g.free[p] = g.bridgeFree[p] = false;
                             g.residual[p] = 0;
                         }
+                    g.hasResidual = false;
                     name = "Independent route";
                 } else {
                     int[] d = main.drills.get((i - 2) * main.drills.size() / 3);

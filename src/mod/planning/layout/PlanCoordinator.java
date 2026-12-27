@@ -89,7 +89,8 @@ final class PlanCoordinator {
         LayoutResult best = retry.get();
         if (allowRebuild && best == null && blocked && g.fixed.isEmpty() && plan.streams > 1)
             best = rebuild();
-        if (best == null || worsensCrossings(best)) return plan;
+        if (best == null || worsensCrossings(best))
+            return plan;
         return prefer(best, plan) ? best : plan;
     }
 
@@ -97,7 +98,7 @@ final class PlanCoordinator {
         long count = 0;
         for (int[] link : result.links) {
             int p = src(link);
-            count += RouteCoordination.conflict(g,p);
+            count += RouteCoordination.conflict(g, p);
         }
         return count;
     }
@@ -105,14 +106,17 @@ final class PlanCoordinator {
     private int adjacent(LayoutResult r) {
         int count = 0;
         for (int[] link : r.links) {
-            if (link[5] != 0) continue;
-            if (RouteCoordination.alongside(g, src(link), dst(link))) count++;
+            if (link[5] != 0)
+                continue;
+            if (RouteCoordination.alongside(g, src(link), dst(link)))
+                count++;
         }
         return count;
     }
 
     boolean conflict() {
-        if (conflicts(plan) > 0) return true;
+        if (conflicts(plan) > 0)
+            return true;
         for (int[] a : plan.links)
             if (avoid[src(a)] || !g.destination[dst(a)] && avoid[dst(a)])
                 return true;
@@ -151,10 +155,9 @@ final class PlanCoordinator {
             int dx = exit[2] - g.x(start), dy = exit[3] - g.y(start);
             int turn = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3);
             int[] prev = new int[g.size];
-            java.util.function.IntPredicate legal =
-                    v -> !avoid[v] && (tail.get(v) || incoming[v] < 2 && !occupied[v])
-                            && g.axis[v] == 0
-                            && (g.requiredTarget[v] == 0 || g.destination[g.requiredTarget[v]]);
+            java.util.function.IntPredicate legal = v -> !avoid[v] && (tail.get(v) || incoming[v] < 2 && !occupied[v])
+                    && g.axis[v] == 0
+                    && (g.requiredTarget[v] == 0 || g.destination[g.requiredTarget[v]]);
             int end = RouteCoordination.path(g, start, turn, prev, false, legal);
             if (end < 0)
                 continue;
@@ -181,13 +184,18 @@ final class PlanCoordinator {
     private boolean prefer(LayoutResult candidate, LayoutResult current) {
         if (!g.production.isEmpty()) {
             int comparison = Long.compare(conflicts(candidate), conflicts(current));
-            if (comparison != 0) return comparison < 0;
+            if (comparison != 0)
+                return comparison < 0;
             int effort = 0;
-            for (int[] link : candidate.links) effort += RouteCoordination.effort(g, src(link));
-            for (int[] link : current.links) effort -= RouteCoordination.effort(g, src(link));
-            if (effort != 0) return effort < 0;
+            for (int[] link : candidate.links)
+                effort += RouteCoordination.effort(g, src(link));
+            for (int[] link : current.links)
+                effort -= RouteCoordination.effort(g, src(link));
+            if (effort != 0)
+                return effort < 0;
             int diff = adjacent(candidate) - adjacent(current);
-            if (diff != 0) return diff > 0;
+            if (diff != 0)
+                return diff > 0;
         }
         return candidate.penalty < current.penalty;
     }
@@ -207,16 +215,19 @@ final class PlanCoordinator {
         copy.additionalNeighbors.clear();
         copy.cancelled = g.cancelled;
         for (int p = 0; p < g.size; p++)
-            if ((avoid[p] || RouteCoordination.conflict(g,p) > 0) && !g.destination[p]) {
+            if ((avoid[p] || RouteCoordination.conflict(g, p) > 0) && !g.destination[p]) {
                 copy.free[p] = copy.bridgeFree[p] = false;
                 copy.residual[p] = 0;
             }
+        // This repair accepts only the original footprint. Searching its subsets
+        // wastes delivery solves and can discard a valid repair for a different pack.
         copy.candidates.clear();
         for (int[] a : plan.placements) {
             int p = pos(a[0] + g.offset, a[1] + g.offset);
             if (!copy.clear(p))
                 return null;
-            copy.candidates.add(p);
+            if (!copy.fixed.contains(p))
+                copy.fixed.add(p);
         }
         int total = 0;
         for (boolean v : g.target)

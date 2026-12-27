@@ -44,7 +44,9 @@ final class PlanDebug {
                 + "\t" + HeatmapGenerator.changeVersion() + "\t" + layout.key()
                 + "\t" + (layout.options.indexOf(layout) + 1) + "/" + layout.options.size()
                 + "\t" + (edit == null ? "-"
-                        : (edit.branch ? "branch" : edit.endpoint ? "endpoint" : "route")
+                        : (edit.branch ? "branch"
+                                : edit.endpoint ? "endpoint"
+                                        : edit.output() ? "output" : edit.slide ? "slide" : "reroute")
                                 + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x + ","
                                 + edit.origin.y
                                 + " " + edit.result() + " length=" + edit.path().size()
@@ -106,7 +108,14 @@ final class PlanDebug {
         }
         var layout = HeatmapGenerator.layout;
         if (!renderer.planRequested() || layout.input == null || layout.plan == null) {
-            mod.ui.PlannerNotice.show("Preview a plan first", 3f);
+            if (layout.plan == null && layout.snapshot != null && !HeatmapGenerator.awaitingPlan()) {
+                try {
+                    save(false, new PlanningCase(layout));
+                } catch (Exception ex) {
+                    error(epoch, ex);
+                }
+            } else
+                mod.ui.PlannerNotice.show("Select a deposit first", 3f);
             return;
         }
         int token = epoch;
@@ -162,9 +171,12 @@ final class PlanDebug {
     }
 
     private void save(boolean solution) {
+        save(solution, solution ? baseline : data);
+    }
+
+    private void save(boolean solution, PlanningCase source) {
         int token = epoch, c = candidate + 1, s = stage + 1;
         var original = solution ? pending : null;
-        var source = solution ? baseline : data;
         if (source == null)
             return;
         busy = true;
@@ -178,7 +190,7 @@ final class PlanDebug {
                         if (token != epoch)
                             return;
                         busy = false;
-                        if (!solution) {
+                        if (!solution && source.plan.plan != null) {
                             pending = file;
                             baseline = source;
                             objective = source.plan.key();
@@ -214,9 +226,16 @@ final class PlanDebug {
         return pending != null;
     }
 
-    void toggleButton(Table row) {
-        row.button("Debug", mindustry.ui.Styles.defaultt, this::open).width(86).height(40).disabled(b -> busy)
-                .update(b -> b.setText(busy ? "Working..." : active() ? "Close" : "Debug"));
+    void toggleButton(Table row, arc.scene.ui.ImageButton.ImageButtonStyle style) {
+        // The font drawable always paints at its native glyph size.
+        var wrench = new arc.scene.style.TextureRegionDrawable(mindustry.gen.Icon.wrench.getRegion());
+        row.button(wrench, style, 22, this::open).size(40)
+                .checked(b -> active()).disabled(b -> busy)
+                .tooltip(active() ? "Close diagnostics"
+                        : HeatmapGenerator.layout.plan == null && HeatmapGenerator.layout.snapshot != null
+                                ? "Export the failed planning case"
+                                : "Inspect the plan and export a case")
+                .get();
 
     }
 

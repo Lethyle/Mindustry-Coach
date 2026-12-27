@@ -26,7 +26,10 @@ public final class MiningDemand {
     }
 
     public static boolean compatible(Drill drill, int id) {
-        Item ore = item(id);
+        return compatible(drill, item(id));
+    }
+
+    public static boolean compatible(Drill drill, Item ore) {
         return drill != null && ore != null && ore.hardness <= drill.tier
                 && (drill.blockedItems == null || !drill.blockedItems.contains(ore));
     }

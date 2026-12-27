@@ -123,7 +123,10 @@ final class PlacementRenderer {
         Events.run(EventType.Trigger.drawOver, this::render);
     }
 
-    mod.mining.ConveyorEdit gesture;
+    private static final Color editColor = Color.valueOf("9275ff");
+    private final java.util.Set<Integer> highlightedRun = new java.util.HashSet<>();
+    private mod.mining.ConveyorEdit highlightedEdit;
+    mod.mining.ConveyorEdit gesture, hoverEdit;
     mod.planning.Delivery hover;
     boolean legal;
 
@@ -136,7 +139,7 @@ final class PlacementRenderer {
             Draw.alpha(.18f);
             Fill.square(x, y, hover.size * s / 2);
             Draw.alpha(1f);
-            Lines.stroke(.075f * s);
+            Lines.stroke(OverlaySettings.stroke(.075f * s));
             Lines.square(x, y, hover.size * s / 2);
             if (hover.rotation >= 0) {
                 Draw.color(legal ? path : Color.scarlet);
@@ -209,11 +212,19 @@ final class PlacementRenderer {
                 if (e.kind < 0 || current.connected(e))
                     continue;
                 Draw.color(rates.highlighted(e) ? Color.gold : Color.lightGray);
-                Lines.stroke(.07f * Vars.tilesize);
+                Lines.stroke(OverlaySettings.stroke(.07f * Vars.tilesize));
                 Lines.square(e.x * Vars.tilesize, e.y * Vars.tilesize, .43f * Vars.tilesize, 45);
             }
             Draw.reset();
             Draw.z(old);
+        }
+        var highlight = gesture == null && !diagnostic && !drillsOnly ? hoverEdit : null;
+        if (highlight != highlightedEdit) {
+            highlightedEdit = highlight;
+            highlightedRun.clear();
+            if (highlight != null && !highlight.endpoint && !highlight.output())
+                for (var link : highlight.segment())
+                    highlightedRun.add(arc.math.geom.Point2.pack(link.x, link.y));
         }
         int style = OverlaySettings.style();
         float oldZ = Draw.z();
@@ -224,11 +235,11 @@ final class PlacementRenderer {
             if (diagnostic)
                 for (int[] edge : reused.edges) {
                     boolean exit = edge[4] == 1;
-                    Lines.stroke(s * (exit ? .065f : .044f));
+                    Lines.stroke(OverlaySettings.stroke(s * (exit ? .065f : .044f)));
                     Draw.color(Color.violet, exit ? .85f : .6f);
                     arrow(edge[0], edge[1], edge[2], edge[3], s);
                 }
-            Lines.stroke(s * .065f);
+            Lines.stroke(OverlaySettings.stroke(s * .065f));
             for (int i = 0; i < plan.steps.size(); i++) {
                 State state = progress.state(i);
                 if (state == State.DONE)
@@ -260,7 +271,9 @@ final class PlacementRenderer {
                 Draw.color(
                         conflict ? Color.scarlet
                                 : output.span ? spanColor
-                                        : !diagnostic && rates.selected(key) ? Color.gold : pickup ? collector : path,
+                                        : highlightedRun.contains(key) ? editColor
+                                                : !diagnostic && rates.selected(key) ? Color.gold
+                                                        : pickup ? collector : path,
                         alpha);
                 if (style == 0 || output.span || step.block == mindustry.content.Blocks.junction)
                     arrow(step.x, step.y, output.x, output.y, s);
@@ -270,22 +283,22 @@ final class PlacementRenderer {
                     if (dir >= 0)
                         OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha,
                                 style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0);
-                    Lines.stroke(s * .065f);
+                    Lines.stroke(OverlaySettings.stroke(s * .065f));
                 }
                 if (step.block == mindustry.content.Blocks.junction) {
                     Draw.color(conflict ? Color.scarlet : Color.orange, alpha);
                     Lines.square(x, y, s * .50f);
-                    Lines.stroke(s * .085f);
+                    Lines.stroke(OverlaySettings.stroke(s * .085f));
                     Lines.line(x - s * .32f, y, x + s * .32f, y);
                     Lines.line(x, y - s * .32f, x, y + s * .32f);
-                    Lines.stroke(s * .065f);
+                    Lines.stroke(OverlaySettings.stroke(s * .065f));
                     continue;
                 }
                 if (!diagnostic && current.devices.containsKey(key)) {
                     Draw.color(rates.selected(key) ? Color.gold : pickup ? collector : path, alpha);
-                    Lines.stroke(s * (style == 3 ? .045f : .075f));
+                    Lines.stroke(OverlaySettings.stroke(s * (style == 3 ? .045f : .075f)));
                     if (style == 2) {
-                        Draw.alpha(.14f * alpha);
+                        Draw.alpha(.06f * alpha);
                         Fill.square(x, y, .37f * s);
                         Draw.alpha(alpha);
                     }
@@ -305,10 +318,20 @@ final class PlacementRenderer {
                 if (output.span || output.terminal || step.block == mindustry.content.Blocks.itemBridge)
                     Lines.square(x, y, s * .32f);
             }
+            if (gesture == null && hoverEdit != null && !diagnostic && !drillsOnly) {
+                Draw.color(Color.gold);
+                Lines.stroke(OverlaySettings.stroke(.055f * s));
+                var e = hoverEdit.origin;
+                if (hoverEdit.output() || hoverEdit.endpoint)
+                    Lines.square(e.x * s, e.y * s, .42f * s, 45);
+
+                Draw.reset();
+            }
             if (gesture != null && gesture.target() != null) {
                 Draw.z(Layer.overlayUI);
-                Draw.color(gesture.path().isEmpty() ? Color.scarlet : Color.gold);
-                Lines.stroke(.085f * s);
+                Draw.color(
+                        gesture.path().isEmpty() ? Color.scarlet : gesture.changesManual() ? Color.orange : editColor);
+                Lines.stroke(OverlaySettings.stroke(.085f * s));
                 if (!gesture.path().isEmpty())
                     previewRun(gesture.offset(), style, s);
                 previewRun(gesture.path(), style, s);
@@ -324,6 +347,7 @@ final class PlacementRenderer {
     }
 
     private void previewRun(java.util.List<int[]> run, int style, float s) {
+        var tint = gesture.changesManual() ? Color.orange : editColor;
         int inlet = -1;
         for (var a : run) {
             int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
@@ -331,8 +355,8 @@ final class PlacementRenderer {
                 arrow(a[0], a[1], a[2], a[3], s);
             else {
                 int mask = (1 << dir) | (inlet < 0 ? 0 : 1 << inlet);
-                OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, Color.gold, .95f, true);
-                Draw.color(Color.gold);
+                OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, tint, .95f, true);
+                Draw.color(tint);
                 inlet = (dir + 2) % 4;
             }
         }

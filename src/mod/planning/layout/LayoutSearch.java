@@ -242,6 +242,7 @@ public final class LayoutSearch {
             if ((site.bridgeRange == 0 || total > ordinaryLimit)
                     && (optimizer.best == null || optimizer.best.coverage < total)
                     && site.fixed.isEmpty()) {
+                long fallback = System.nanoTime();
                 CoverageSearch lanes = new CoverageSearch(site);
                 for (int axis = 0; axis < 2; axis++)
                     for (int phase = 0; phase < (site.side * 2 + 1) * (total > ordinaryLimit ? 1 : 9); phase++) {
@@ -249,6 +250,7 @@ public final class LayoutSearch {
                             throw new java.util.concurrent.CancellationException();
                         lanes.laneSeed(axis, phase, optimizer);
                     }
+                mod.planning.PlanTiming.record("lanes", System.nanoTime() - fallback);
             }
             if (optimizer.best != null) {
                 var result = new TrunkMerge(site).reduce(optimizer.best);
@@ -299,7 +301,10 @@ public final class LayoutSearch {
             }
             return new LayoutResult();
         } finally {
-            mod.planning.PlanTiming.record("solve", System.nanoTime() - started);
+            long elapsed = System.nanoTime() - started;
+            mod.planning.PlanTiming.record("solve", elapsed);
+            mod.planning.PlanTiming.record("ore" + total + (site.fixed.isEmpty() ? "-search" : "-fixed")
+                    + (site.hasResidual ? "-reuse" : "-direct"), elapsed);
         }
     }
 

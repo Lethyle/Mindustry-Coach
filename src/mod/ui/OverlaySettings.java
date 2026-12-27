@@ -78,17 +78,21 @@ public final class OverlaySettings {
     }
 
     // Mask bits E,N,W,S. Only connected faces open the perimeter.
+    static float stroke(float width) {
+        return Math.max(width, Math.min(Vars.tilesize * .19f, 1.25f * Core.camera.width / Core.graphics.getWidth()));
+    }
+
     static void channel(int style, float x, float y, float s, int mask, int dir, Color color, float alpha,
             boolean mark) {
         float r = .42f * s;
         if (style == 2) {
-            Draw.color(Color.black, alpha * .18f);
+            Draw.color(Color.black, alpha * .07f);
             Fill.square(x, y, .49f * s);
-            Draw.color(color, alpha * .10f);
+            Draw.color(color, alpha * .04f);
             Fill.square(x, y, .49f * s);
         }
         Draw.color(color, alpha);
-        Lines.stroke(s * (style == 3 ? .05f : .058f));
+        Lines.stroke(stroke(s * (style == 3 ? .05f : .058f)));
         for (int i = 0; i < 4; i++) {
             int dx = arc.math.geom.Geometry.d4x(i), dy = arc.math.geom.Geometry.d4y(i);
             float a = x + dx * r, b = y + dy * r;
