@@ -1,5 +1,13 @@
 # What's new in Mindustry Coach
 
+## 0.1.5
+
+Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
+
+- Completed simulations now show two-decimal belt rates without a tilde. The panel identifies simulated output separately from estimates.
+- Estimated readings keep their tilde when a detailed simulation is unavailable.
+- Flow measurements now check that total delivery has settled alongside individual belt rates before stopping early.
+
 ## 0.1.4
 
 Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.

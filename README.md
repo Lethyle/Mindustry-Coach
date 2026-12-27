@@ -10,7 +10,7 @@ Plan a mine before spending resources. Select an ore vein, compare drill layouts
 
 ## Plan your first mine
 
-Press **Ctrl+P** and click an ore vein. Use the arrows to compare layouts by coverage, cost and estimated output. Yellow outlines mark drills. Teal belts collect ore and cyan belts deliver it. The gold diamond marks where collection ends and delivery begins.
+Press **Ctrl+P** and click an ore vein. Use the arrows to compare layouts by coverage, cost and output. Simulated rates show what the planned belts can carry under the assumed demand. A tilde (~) marks an estimate when detailed simulation is unavailable. Yellow outlines mark drills. Teal belts collect ore and cyan belts deliver it. The gold diamond marks where collection ends and delivery begins.
 
 Choose **Queue plan** to build everything. To build in stages, use **Drills only** or **Drills + collection**, then add delivery when ready. Hover over a partial build button to see which blocks it includes.
 

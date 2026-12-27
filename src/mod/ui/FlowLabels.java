@@ -53,6 +53,11 @@ final class FlowLabels {
         return Point2.pack(e.tx, e.ty);
     }
 
+    static String reading(MiningLayout layout, Link link, float amount) {
+        String value = number(amount);
+        return layout.simulated() && layout.evaluation.displayed.containsKey(link) ? value : "~" + value;
+    }
+
     static String number(float amount) {
         int value = Math.round(amount * 100f);
         return (value / 100) + "." + (value % 100 < 10 ? "0" : "") + value % 100;
@@ -133,7 +138,7 @@ final class FlowLabels {
                     continue;
                 priority = owners.get(k) != null && layout.terminals.isEmpty() ? -1 : 2;
             }
-            labels.add(new Label(e, "~" + number(amount), !delivery.contains(e), priority,
+            labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority,
                     new Rect()));
         }
         labels.sort(Comparator.comparingInt((Label a) -> a.priority).thenComparingInt(a -> key(a.edge)));
@@ -196,7 +201,7 @@ final class FlowLabels {
                 continue;
             cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
                     : a.priority < 0 ? arc.graphics.Color.orange
-                            : a.text.equals("~0.00") ? arc.graphics.Color.lightGray
+                            : (a.text.equals("0.00") || a.text.equals("~0.00")) ? arc.graphics.Color.lightGray
                                     : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
             var glyph = cache.setText(a.text, 0, 0);
             float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);

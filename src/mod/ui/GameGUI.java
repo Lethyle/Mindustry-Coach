@@ -705,7 +705,7 @@ public class GameGUI implements InputProcessor {
                 supplied += g.score[p];
         }
         float rate = Math.max(0, outputRate(layout) - supplied * g.unitRate);
-        return "[lightgray]Est. [green]+" + FlowLabels.number(rate) + "[]/s[]";
+        return (layout.simulated() ? "[lightgray]Sim. " : "[lightgray]Est. ") + "[green]+" + FlowLabels.number(rate) + "[]/s[]";
     }
 
     private static float outputRate(mod.mining.MiningLayout layout) {
@@ -775,7 +775,7 @@ public class GameGUI implements InputProcessor {
             float potential = layout.coverage * layout.input.unitRate;
             float output = outputRate(layout);
             float unused = potential - output;
-            text.append("\n[lightgray]Potential[] ").append(rate(potential)).append("\n[lightgray]Estimated out[] ")
+            text.append("\n[lightgray]Potential[] ").append(rate(potential)).append(layout.simulated() ? "\n[lightgray]Simulated out[] " : "\n[lightgray]Estimated out[] ")
                     .append(rate(output));
             if (!layout.reserved.isEmpty())
                 text.append("\n[lightgray]Active target[] ")
@@ -1109,7 +1109,7 @@ public class GameGUI implements InputProcessor {
                         if (layout.editable()) {
                             t.label(() -> layout.evaluation != null && !layout.evaluation.finished
                                     ? "[lightgray]Calculating flow..."
-                                    : "[lightgray]~ Estimated belt flow").left().row();
+                                    : layout.simulated() ? "[lightgray]Simulated belt flow" : "[lightgray]~ Estimated belt flow").left().row();
                             int number = 0;
                             for (var o : layout.graph().outputs) {
                                 if (o.exit.kind < 0)
@@ -1119,7 +1119,7 @@ public class GameGUI implements InputProcessor {
                                     row.add("[lightgray]Out " + index).width(62).left();
                                     row.add(new mindustry.ui.Bar(
                                             () -> !layout.connected(o.exit) ? inactive(layout, o.exit)
-                                                    : "~" + FlowLabels.number(flow(layout, o.exit)) + " / "
+                                                    : FlowLabels.reading(layout, o.exit, flow(layout, o.exit)) + " / "
                                                             + rate(o.exit.capacity),
                                             () -> renderer.highlighted(o.exit) ? arc.graphics.Color.gold : flowColor,
                                             () -> !layout.connected(o.exit) ? 0f

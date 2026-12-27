@@ -931,6 +931,10 @@ final class FlowNetwork {
         return rates;
     }
 
+    private static boolean steady(int a, int b) {
+        return Math.abs(a - b) <= 2 && (a == 0) == (b == 0);
+    }
+
     private float[] sample(float speed) {
         advance(Math.max(7200, (int) Math.ceil(nodes.length / speed)));
         int priorReceived = 0;
@@ -938,10 +942,10 @@ final class FlowNetwork {
         for (int window = 0; window < 6; window++) {
             resetCounts();
             advance(3600);
-            boolean stable = window > 0;
+            boolean stable = window > 0 && steady(received, priorReceived);
             for (int i = 0; i < nodes.length; i++) {
                 int a = nodes[i].count, b = previous[i];
-                if (Math.abs(a - b) > 2 || (a == 0) != (b == 0))
+                if (!steady(a, b))
                     stable = false;
             }
             delivered = (priorReceived + received) / 120f;

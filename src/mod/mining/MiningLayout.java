@@ -156,6 +156,11 @@ public final class MiningLayout {
         return d.building == null ? d.tx() == x && d.ty() == y : d.inside(x, y);
     }
 
+    public boolean simulated() {
+        var flow = evaluation;
+        return flow != null && flow.finished && Double.isFinite(flow.received) && flow.displayed != null;
+    }
+
     public float activeTarget() {
         return Math.min(coverage * input.unitRate, connectedCount() * input.beltRate);
     }
