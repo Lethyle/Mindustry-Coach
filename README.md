@@ -35,3 +35,7 @@ If a drag starts placing blocks, clear the selected building first. Move the poi
 **Potential** is what the drills could produce. **Estimated out** is what the planned routes could deliver if the destination keeps accepting items. The numbers along the belts are estimates in items per second. A merge can leave one input waiting even while the output runs at capacity.
 
 Open the mod settings to change the overlay style or how many flow values appear. See [what changed](CHANGELOG.md) for recent updates.
+
+## Report a routing problem
+
+Reproduce the issue, then open **Debug** and choose **Export**. Include what you expected to happen. The ZIP contains the map and build state, the plan, and up to 192 recent interactions while the plan was open. These include pointer positions, modifier keys, camera and interface state, and route decisions. Coach does not record typed messages. Review the export before sharing it.

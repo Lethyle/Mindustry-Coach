@@ -15,6 +15,48 @@ import java.util.concurrent.CompletableFuture;
 
 final class PlanDebug {
     private final PlacementRenderer renderer;
+    // Game-thread only. Keep a bounded, world-local history with no typed content.
+    private final Deque<String> interactions = new ArrayDeque<>();
+    private long started = System.nanoTime();
+    java.util.function.Supplier<String> mode = () -> "-";
+
+    private static String kind(Object o) {
+        return o == null ? "-" : o.getClass().getName();
+    }
+
+    void record(String event, int x, int y, String outcome) {
+        if (!renderer.planRequested() || Vars.state.isMenu())
+            return;
+        var layout = HeatmapGenerator.layout;
+        var pt = Core.input.mouseWorld(x, y);
+        int tx = mindustry.core.World.toTile(pt.x), ty = mindustry.core.World.toTile(pt.y);
+        var edit = renderer.gesture;
+        var block = Vars.control.input.block;
+        if (interactions.size() >= 192)
+            interactions.removeFirst();
+        interactions.addLast((System.nanoTime() - started) / 1000000 + "\t" + event + "\t" + outcome
+                + "\t" + x + "," + y + "\t" + tx + "," + ty + "\t" + Core.camera.position.x + ","
+                + Core.camera.position.y + "," + Core.camera.width + "\t" + mode.get()
+                + "\t" + Core.input.ctrl() + "\t" + Core.input.shift() + "\t" + Core.input.alt()
+                + "\t" + (block == null ? "-" : block.name) + "\t" + kind(Core.scene.hit(x, y, true))
+                + "\t" + kind(Core.scene.getKeyboardFocus()) + "\t" + kind(Core.scene.getScrollFocus())
+                + "\t" + Core.scene.hasDialog() + "\t" + HeatmapGenerator.awaitingPlan()
+                + "\t" + HeatmapGenerator.changeVersion() + "\t" + layout.key()
+                + "\t" + (layout.options.indexOf(layout) + 1) + "/" + layout.options.size()
+                + "\t" + (edit == null ? "-"
+                        : (edit.branch ? "branch" : edit.endpoint ? "endpoint" : "route")
+                                + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x + ","
+                                + edit.origin.y
+                                + " " + edit.result() + " length=" + edit.path().size()
+                                + (edit.target() == null ? "" : " rotation=" + edit.target().rotation)));
+    }
+
+    String history() {
+        return "ms\tevent\toutcome\tscreen\ttile\tcameraXYWidth\tmode\tctrl\tshift\talt\tblock\thit\tkeyboard"
+                + "\tscroll\tdialog\tpending\tworldRevision\tplan\toption\tedit\n"
+                + String.join("\n", interactions) + "\n";
+    }
+
     private PlanningCase data;
     private Path pending;
     private String objective;
@@ -32,6 +74,8 @@ final class PlanDebug {
     }
 
     void reset() {
+        interactions.clear();
+        started = System.nanoTime();
         epoch++;
         busy = false;
         pending = null;
@@ -125,7 +169,8 @@ final class PlanDebug {
             return;
         busy = true;
         try {
-            var state = new PlanningCase.State();
+            record("export", Core.input.mouseX(), Core.input.mouseY(), solution ? "solution" : "original");
+            var state = new PlanningCase.State(history());
             CompletableFuture.runAsync(() -> {
                 try {
                     Path file = source.save(state, original, c, s);

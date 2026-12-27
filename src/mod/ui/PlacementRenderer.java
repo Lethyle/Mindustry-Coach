@@ -309,18 +309,9 @@ final class PlacementRenderer {
                 Draw.z(Layer.overlayUI);
                 Draw.color(gesture.path().isEmpty() ? Color.scarlet : Color.gold);
                 Lines.stroke(.085f * s);
-                int inlet = -1;
-                for (var a : gesture.path()) {
-                    int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
-                    if (style == 0 || dir < 0)
-                        arrow(a[0], a[1], a[2], a[3], s);
-                    else {
-                        int mask = (1 << dir) | (inlet < 0 ? 0 : 1 << inlet);
-                        OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, Color.gold, .95f, true);
-                        Draw.color(Color.gold);
-                        inlet = (dir + 2) % 4;
-                    }
-                }
+                if (!gesture.path().isEmpty())
+                    previewRun(gesture.offset(), style, s);
+                previewRun(gesture.path(), style, s);
                 var dest = gesture.target();
                 Lines.square(dest.x * s, dest.y * s, .46f * s);
                 Lines.square(gesture.origin.x * s, gesture.origin.y * s, .46f * s, 45);
@@ -329,6 +320,21 @@ final class PlacementRenderer {
         } finally {
             Draw.reset();
             Draw.z(oldZ);
+        }
+    }
+
+    private void previewRun(java.util.List<int[]> run, int style, float s) {
+        int inlet = -1;
+        for (var a : run) {
+            int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
+            if (style == 0 || dir < 0)
+                arrow(a[0], a[1], a[2], a[3], s);
+            else {
+                int mask = (1 << dir) | (inlet < 0 ? 0 : 1 << inlet);
+                OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, Color.gold, .95f, true);
+                Draw.color(Color.gold);
+                inlet = (dir + 2) % 4;
+            }
         }
     }
 

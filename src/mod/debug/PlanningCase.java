@@ -41,11 +41,12 @@ public final class PlanningCase {
     public static final class State {
         public final Path directory = Vars.dataDirectory.child("coach-cases").file().toPath();
         final WorldSnapshot world = new WorldScanner().capture();
-        final String buildings, queue;
+        final String buildings, queue, interactions;
         final String map = Vars.state.map.name();
         final int build = mindustry.core.Version.build;
 
-        public State() {
+        public State(String interactions) {
+            this.interactions = interactions;
             StringBuilder b = new StringBuilder("x,y,block,rotation,team,bridgeTargetX,bridgeTargetY\n");
             for (var tile : Vars.world.tiles) {
                 var t = tile.build;
@@ -109,6 +110,7 @@ public final class PlanningCase {
         Path tmp = Files.createTempFile(dir, "writing-", ".tmp");
         try {
             try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
+                text(z, "interactions.tsv", state.interactions);
                 if (original == null) {
                     entry(z, "grid.bin", input);
                     text(z, "timing.txt", plan.timing);

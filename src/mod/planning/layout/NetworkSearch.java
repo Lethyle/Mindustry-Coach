@@ -71,6 +71,66 @@ public final class NetworkSearch {
         if (r.links.isEmpty() || !g.retained.isEmpty()
                 || r.links.stream().anyMatch(a -> g.installedPath[(a[1] - g.bottom) * g.width + a[0] - g.left]))
             return;
+        compactRuns(g, r);
+        if (r.bridgeCount > 0)
+            shortenLandings(g, r);
+    }
+
+    // Stop a single incoming span at the first clear landing. Keep the
+    // old receiver as a belt so its downstream route and turn stay intact.
+    private static void shortenLandings(LayoutGrid g, LayoutResult r) {
+        var quality = new RouteQuality(g);
+        var receivers = new HashMap<Integer, Integer>();
+        var shared = new BitSet();
+        var incoming = new BitSet();
+        for (int i = 0; i < r.links.size(); i++) {
+            var a = r.links.get(i);
+            int q = quality.pos(a[2], a[3]);
+            if (incoming.get(q))
+                shared.set(q);
+            incoming.set(q);
+            if (a[5] == 3)
+                receivers.put(quality.pos(a[0], a[1]), i);
+        }
+        for (int i = 0; i < r.links.size(); i++) {
+            var send = r.links.get(i);
+            if (send[5] != 1)
+                continue;
+            int p = quality.pos(send[0], send[1]), q = quality.pos(send[2], send[3]);
+            var index = receivers.get(q);
+            if (index == null || shared.get(q) || !g.free[q] || g.axis[q] != 0 || g.requiredTarget[q] != 0
+                    || g.requiredTarget[p] != 0 || g.protectedTiles[q] || g.target[q])
+                continue;
+            int step = Integer.signum(q - p) * (send[0] == send[2] ? g.width : 1);
+            for (int end = q - step; Math.abs(end - p) >= 2 * Math.abs(step); end -= step) {
+                if (!g.free[end] || !g.bridgeFree[end] || g.installedPath[end] || g.axis[end] != 0
+                        || g.requiredTarget[end] != 0 || g.target[end] || g.destination[end]
+                        || g.protectedTiles[end] || g.production.get(end) || g.throughPort(end, end + step)
+                        || g.crossesApproach(end, end + step))
+                    break;
+                var trial = new LayoutResult();
+                trial.placements.addAll(r.placements);
+                trial.links.addAll(r.links);
+                var belt = r.links.get(index).clone();
+                belt[5] = 0;
+                trial.links.set(index, belt);
+                var shorter = send.clone();
+                shorter[2] = g.x(end);
+                shorter[3] = g.y(end);
+                trial.links.set(i, shorter);
+                trial.links.add(new int[] { g.x(end), g.y(end), g.x(end + step), g.y(end + step), 0, 3 });
+                trial.bridgeCount = r.bridgeCount;
+                if (!quality.assess(trial, new ProductionGraph.Builder(g)) || trial.overload > r.overload + .00001f)
+                    break;
+                r.links.clear();
+                r.links.addAll(trial.links);
+                index = r.links.size() - 1;
+                quality.assess(r, new ProductionGraph.Builder(g));
+            }
+        }
+    }
+
+    private static void compactRuns(LayoutGrid g, LayoutResult r) {
         var rim = RouteCoordination.producerRim(g, r);
         var quality = new RouteQuality(g);
         var occupied = new BitSet();

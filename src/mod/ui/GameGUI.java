@@ -67,7 +67,12 @@ public class GameGUI implements InputProcessor {
     private void acceptBelt(mindustry.world.Block device) {
         var edit = renderer.gesture;
         cancelBelt();
-        if (edit != null && !HeatmapGenerator.applyEdit(edit.base, edit.finish(device)))
+        if (edit == null)
+            return;
+        boolean accepted = HeatmapGenerator.applyEdit(edit.base, edit.finish(device));
+        renderer.debug.record(device == null ? "route" : device.name, Core.input.mouseX(), Core.input.mouseY(),
+                accepted ? "applied" : "changed-or-blocked");
+        if (!accepted)
             PlannerNotice.show("Route changed or blocked", 2f);
     }
 
@@ -211,7 +216,10 @@ public class GameGUI implements InputProcessor {
     public boolean touchDragged(int x, int y, int pointer) {
         if (pointer != 0 || renderer.gesture == null || branchMenu != null)
             return false;
+        var previous = renderer.gesture.target();
         dragBelt(x, y);
+        if (!java.util.Objects.equals(previous, renderer.gesture.target()))
+            renderer.debug.record("drag", x, y, "preview");
         return true;
     }
 
@@ -308,6 +316,12 @@ public class GameGUI implements InputProcessor {
 
     @Override
     public boolean scrolled(float x, float y) {
+        boolean handled = scroll(x, y);
+        renderer.debug.record("wheel " + y, Core.input.mouseX(), Core.input.mouseY(), handled ? "rotate" : "pass");
+        return handled;
+    }
+
+    private boolean scroll(float x, float y) {
         var focus = Core.scene.getScrollFocus();
         if (focus != null && panel != null && focus.isDescendantOf(panel) && !Core.scene.hasMouse())
             Core.scene.setScrollFocus(null);
@@ -335,6 +349,12 @@ public class GameGUI implements InputProcessor {
     private int state = -1;
 
     public GameGUI() {
+        renderer.debug.mode = () -> (picking ? "pick"
+                : aiming ? "aim"
+                        : renderer.debug.active() ? "debug"
+                                : orienting ? "rotate" : filtering ? "filter" : branchMenu != null ? "device" : "plan")
+                + (expanded ? "+panel" : "") + (toolbar.visible ? "+toolbar" : "")
+                + (movementInput(KeyCode.mouseLeft) ? "+left-moves" : "");
         Events.on(mindustry.game.EventType.ClientLoadEvent.class, e -> OverlaySettings.install());
         Events.on(WorldLoadEvent.class, e -> Core.app.post(this::install));
         Events.on(StateChangeEvent.class, e -> {
@@ -527,6 +547,19 @@ public class GameGUI implements InputProcessor {
 
     @Override
     public boolean touchDown(int x, int y, int pointer, KeyCode button) {
+        boolean handled = press(x, y, pointer, button);
+        String result = handled ? "handled"
+                : !available() ? "ui-busy"
+                        : Core.scene.hasMouse(x, y) ? "over-ui"
+                                : Vars.control.input.block != null ? "building-selected"
+                                        : HeatmapGenerator.awaitingPlan()
+                                                ? "pending"
+                                                : renderer.debug.active() ? "debug" : "pass";
+        renderer.debug.record("down " + pointer + " " + button, x, y, result);
+        return handled;
+    }
+
+    private boolean press(int x, int y, int pointer, KeyCode button) {
         if (!available() || Core.scene.hasMouse(x, y) || pointer != 0)
             return false;
         if (renderer.gesture != null) {
@@ -630,11 +663,13 @@ public class GameGUI implements InputProcessor {
     public boolean touchUp(int x, int y, int pointer, KeyCode button) {
         if (pointer == 0 && renderer.gesture != null && branchMenu == null && button == KeyCode.mouseLeft) {
             if (!available() || !refreshGesture()) {
+                renderer.debug.record("up", x, y, "cancelled");
                 cancelBelt();
                 return true;
             }
             var edit = renderer.gesture;
             dragBelt(x, y);
+            renderer.debug.record("up", x, y, draggingBelt ? "drop" : "tap");
             if (!draggingBelt) {
                 if (tappedOutput != null)
                     renderer.pin(tappedOutput);
@@ -1157,7 +1192,7 @@ public class GameGUI implements InputProcessor {
             return true;
         if (old.base != HeatmapGenerator.layout || HeatmapGenerator.awaitingPlan())
             return false;
-        var next = mod.mining.ConveyorEdit.begin(old.base, old.origin.x, old.origin.y, old.branch);
+        var next = mod.mining.ConveyorEdit.begin(old.base, old.pressed.x, old.pressed.y, old.branch);
         if (next == null)
             return false;
         if (old.target() != null && !next.preview(old.target()) && branchMenu != null)
@@ -1171,9 +1206,11 @@ public class GameGUI implements InputProcessor {
         renderer.debug.updateTooltip();
         if (renderer.gesture != null) {
             if (!refreshGesture() || !filtering && !available() || !renderer.visible()
-                    || renderer.debug.active())
+                    || renderer.debug.active()) {
+                renderer.debug.record("cancel", Core.input.mouseX(), Core.input.mouseY(),
+                        renderer.gesture.current() ? "ui" : "world-or-plan");
                 cancelBelt();
-            else if (branchMenu != null)
+            } else if (branchMenu != null)
                 positionBranch();
         }
         float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();

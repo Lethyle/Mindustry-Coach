@@ -1,5 +1,14 @@
 # What's new in Mindustry Coach
 
+## 0.1.3
+
+Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
+
+- New plans prefer to land a bridge just past an obstacle and continue with ordinary belts where the route allows it.
+- You can now branch from a straight delivery belt beside another conveyor when there is room to move the splitter one tile sideways. The preview shows the detour before you confirm it.
+- Debug exports include recent planner interactions and UI state to help explain missed drags, blocked routes and zoom conflicts. The history stays local unless you share the export.
+- The in-game name is now **Mindustry Coach**. Your settings carry over.
+
 ## 0.1.2
 
 Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** from the release downloads.
