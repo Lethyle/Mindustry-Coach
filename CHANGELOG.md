@@ -1,5 +1,13 @@
 # What's new in Mindustry Coach
 
+## 0.1.6
+
+Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
+
+- Drag conveyor runs around obstacles. Hold Shift to preserve corners or Alt to route through the cursor. Hover a corner to see both connected runs.
+- Move collection points and destinations, branch with Ctrl-drag and use undo or redo to revisit edits.
+- Compare simulated belt flow and alternative drill layouts. Planner tools are disabled in PvP.
+
 ## 0.1.5
 
 Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.

@@ -14,7 +14,7 @@ main: "mod.TileDetection"
 description: "Select an ore vein to preview drill layouts, compare estimated throughput and route resources to your core or another destination. Drag planned conveyors to reroute them, or Ctrl-drag to add a branch. Queue the whole plan or build it in stages. Work in progress."
 
 #the mod version
-version: "0.1.5"
+version: "0.1.6"
 
 hidden: true
 
