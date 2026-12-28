@@ -52,6 +52,7 @@ final class DrillCoverageSearch {
 
     DrillCoverageSearch(LayoutGrid grid, int[] subset) {
         g = grid;
+        witness = new int[g.size];
         taken = new boolean[g.size];
         omitted = new boolean[g.size];
         targets = subset;
@@ -215,6 +216,7 @@ final class DrillCoverageSearch {
     private final boolean[] optionsForBound;
     private int[] claimed;
     private int generation;
+    private final int[] witness;
 
     // Each disjoint set of ore-only outlets costs at least one uncovered tile.
     private boolean outletBudget(int remaining) {
@@ -227,7 +229,8 @@ final class DrillCoverageSearch {
                 continue;
             for (int d : g.rim) {
                 int q = p + d;
-                if (!taken[q] && (!optionsForBound[q] || omitted[q] || claimed[q] == generation))
+                if (!taken[q] && (g.destination[q] || g.residual[q] > 0 || g.free[q] && g.axis[q] == 0)
+                        && (!optionsForBound[q] || omitted[q] || claimed[q] == generation))
                     continue outer;
             }
             if (--remaining < 0)
@@ -243,10 +246,15 @@ final class DrillCoverageSearch {
             int p = chosen[i];
             if (g.connected[p])
                 continue;
+            // Backtracking can free an old outlet. A cached witness stays valid
+            // exactly while its tile is free, even across sibling branches.
+            if (witness[p] != 0 && !taken[witness[p]])
+                continue;
             boolean found = false;
             for (int d : g.rim) {
                 int q = p + d;
-                if (!taken[q] && (g.destination[q] || g.free[q] && g.axis[q] == 0)) {
+                if (!taken[q] && (g.destination[q] || g.residual[q] > 0 || g.free[q] && g.axis[q] == 0)) {
+                    witness[p] = q;
                     found = true;
                     break;
                 }
@@ -333,6 +341,20 @@ final class DrillCoverageSearch {
                 }
                 if (p != 0) {
                     place(p);
+                    // Inspect provisional occupancy before changing the reverse index.
+                    // Failed moves need no conflict propagation or later undo.
+                    String failure = !accessible() ? "inaccessible"
+                            : !outletBudget(loss[depth]) ? "outletBound"
+                                    : count % 4 == 0 && !openLanes() ? "closedBranch" : null;
+                    if (failure != null) {
+                        SearchAudit.count(failure);
+                        SearchAudit.rejected(depth);
+
+                        for (int cell : g.cells)
+                            taken[p + cell] = false;
+                        count--;
+                        continue;
+                    }
                     for (int d : g.cells)
                         block(p + d, 1);
                 } else if (loss[depth] > 0 && cursor[depth] == options[k].length) {
@@ -348,17 +370,7 @@ final class DrillCoverageSearch {
                 move[depth] = p;
                 pivot[depth] = -1;
                 loss[depth] = loss[depth - 1] - (p < 0 ? 1 : 0);
-                if (p > 0) {
-                    if (!accessible())
-                        SearchAudit.count("inaccessible");
-                    else if (!outletBudget(loss[depth]))
-                        SearchAudit.count("outletBound");
-                    else if (count % 4 == 0 && !openLanes())
-                        SearchAudit.count("closedBranch");
-                    else
-                        continue;
-                    back();
-                }
+
             }
             return false;
         } finally {

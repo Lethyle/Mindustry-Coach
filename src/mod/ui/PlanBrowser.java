@@ -36,8 +36,9 @@ final class PlanBrowser {
         if (result.equals("World changed. Refreshing preview") || result.startsWith("Blocked ")
                 || result.startsWith("Cannot place "))
             HeatmapGenerator.refreshSelection(true);
-        mod.ui.PlannerNotice.show(result, 4f);
         boolean accepted = result.startsWith("Queued ") || result.equals("Already built or queued");
+        String warning = collection && accepted ? HeatmapGenerator.layout.collectionWarning() : "";
+        mod.ui.PlannerNotice.show(warning.isEmpty() ? result : result + "\n" + warning, 4f);
         if (accepted)
             HeatmapGenerator.clearEdits();
         if (collection && accepted) {

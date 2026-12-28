@@ -27,24 +27,53 @@ final class CollectionEdit {
     // A handoff is a boundary between collection and delivery. Moving it
     // along an already connected run need not change any conveyor.
     boolean relabel(Link pick) {
+        return relabel(pick, false);
+    }
+
+    // If physical rerouting failed, a merge inside the existing run
+    // can remain on delivery. Its incoming links and every belt stay put.
+    boolean relabel(Link pick, boolean preserveFeeds) {
         if (pick == null || edit.first != edit.origin || pick.kind != 0 || edit.base.devices.containsKey(key(pick))
                 || edit.base.graph().outputs.stream().anyMatch(port -> port.exit == pick))
             return false;
         var keep = new ArrayList<Link>();
-        if (!edit.replaced.contains(pick)) {
-            var graph = edit.base.graph();
+        // Walk beyond the routing window for a boundary-only move. A pickup
+        // or a side feed can stay exactly where it is on a delivery belt.
+        var graph = edit.base.graph();
+
+        // Stage colours can alternate after earlier edits. Follow the actual
+        // flow to determine direction before changing any stage assignments.
+        if (downstream(pick, keep)) {
+            if (!edit.edges.containsKey(next(pick)))
+                return false;
+            edit.redirected.addAll(keep);
+            for (Link e : edit.replaced)
+                if (!keep.contains(e))
+                    keep.add(e);
+        } else {
+            keep.clear();
+            // Passing an existing merge does not require reversing the trunk.
+            // Leave all side feeds in place on an ordinary boundary drag.
+            boolean passMerge = edit.slide && !edit.restricted && edit.target.building == null;
             for (Link e = pick; e != edit.origin; e = edit.edges.get(next(e))) {
-                if (e == null || !graph.collection.contains(e) || e.kind != 0 || keep.contains(e)
-                        || Vars.world.build(key(e)) != null || edit.base.devices.containsKey(key(e))
-                        || e != pick && (edit.fixed.contains(key(e)) || edit.rim.contains(key(e))))
+                if (e == null || e.kind != 0 || keep.contains(e) || Vars.world.build(key(e)) != null
+                        || edit.base.devices.containsKey(key(e)) || mod.planning.QueueTiles.contains(key(e))
+                        || !preserveFeeds && !passMerge && e != pick && edit.fixed.contains(key(e))
+                                && (edit.restricted || !edit.rim.contains(key(e))))
                     return false;
                 keep.add(e);
             }
-            if (edit.rim.contains(key(edit.origin)))
-                return false;
+            for (var port : graph.outputs)
+                if (keep.contains(port.exit))
+                    return false;
+
+            // A restricted drag keeps a real convergence at the selected tile.
+            // An ordinary pickup-row drag can leave a feeder on delivery.
             Link side = null;
             for (Link e : edit.edges.values()) {
-                if (next(e) != key(edit.origin) || keep.contains(e))
+                if (preserveFeeds
+                        || !edit.restricted && (edit.rim.contains(key(edit.origin)) || edit.rim.contains(key(pick)))
+                        || next(e) != key(edit.origin) || keep.contains(e))
                     continue;
                 if (side != null || keep.size() != 1 || !edit.parallel(pick) || edit.parallel(e)
                         || edit.fixed.contains(key(e)) || !graph.collection.contains(e))
@@ -64,13 +93,30 @@ final class CollectionEdit {
                 return joinInlet(tiles);
             }
             edit.redirected.addAll(keep);
+            keep.addAll(edit.replaced);
         }
-        keep.addAll(edit.replaced);
+        edit.boundary = keep;
         var run = new ArrayList<int[]>();
         for (Link e : keep)
             run.add(new int[] { e.x, e.y, e.tx, e.ty, 0, e.kind });
         edit.path = Collections.unmodifiableList(run);
         return true;
+    }
+
+    private boolean downstream(Link pick, List<Link> run) {
+        for (Link e = edit.origin; e != null && !run.contains(e); e = edit.edges.get(next(e))) {
+            int tile = key(e);
+            if (e.kind != 0 || edit.base.devices.containsKey(tile) || Vars.world.build(tile) != null
+                    || QueueTiles.contains(tile))
+                return false;
+            for (var port : edit.base.graph().outputs)
+                if (port.exit == e && e != edit.origin)
+                    return false;
+            run.add(e);
+            if (e == pick)
+                return true;
+        }
+        return false;
     }
 
     // Translate the first delivery leg with the merge. Extend the next
@@ -129,7 +175,8 @@ final class CollectionEdit {
                 return edit.reject("protected-anchor");
             run.add(new int[] { e.tx, e.ty, e.x, e.y, 0, 0 });
         }
-        // Each edge now points backwards. Reverse the list too so consecutive ends join.
+        // Each edge now points backwards. Reverse the list too so consecutive ends
+        // join.
         Collections.reverse(run);
         Link anchor = edit.edges.get(next(edit.last));
         if (anchor == null || anchor.kind != 0 || edit.base.devices.containsKey(key(anchor))

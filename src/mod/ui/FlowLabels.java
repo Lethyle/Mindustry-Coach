@@ -165,28 +165,36 @@ final class FlowLabels {
         return highlighted(owners.get(key));
     }
 
-    void draw(boolean collectionOnly) {
+    void draw(boolean collectionOnly, boolean screen) {
         int mode = OverlaySettings.mode();
         if (mode == 0 || labels.isEmpty())
             return;
         if (cache == null)
             cache = new FontCache(Fonts.outline, false);
         used.clear();
-        float px = Core.camera.width / Core.graphics.getWidth(), tile = Vars.tilesize;
+        float px = screen ? 1f : Core.camera.width / Core.graphics.getWidth(), tile = Vars.tilesize;
         for (var a : labels) {
             if (collectionOnly && !a.local)
                 continue;
             var e = a.edge;
             float x = e.x * tile, y = e.y * tile;
-            boolean vertical = e.x == e.tx;
+            boolean vertical = !screen && e.x == e.tx;
+            if (screen) {
+                // Project only the anchor. All subsequent sizing and collisions use pixels.
+                var anchor = Core.camera.project(x, y);
+                x = anchor.x;
+                y = anchor.y;
+                if (!(x >= 0 && x <= Core.graphics.getWidth() && y >= 0 && y <= Core.graphics.getHeight()))
+                    continue;
+            }
             if (mode == 1 && owners.get(key(e)) != e && a.priority != 1 && !ends.contains(e)
                     || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
                 continue;
             var glyph = cache.setText(a.text, 0, 0);
-            float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);
+            float scale = (screen ? 13f : Math.max(px * 10, Math.min(px * 14, tile * .4f))) / Math.max(1, glyph.height);
             float length = glyph.width * scale + 4 * px, height = glyph.height * scale + 4 * px;
             boolean overview = height > tile || length > 3 * tile;
-            if (overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
+            if (!screen && overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
                 continue;
             if (overview)
                 vertical = false;
@@ -199,15 +207,19 @@ final class FlowLabels {
             boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
             boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
                     && after.ty - after.y == stepY;
-            for (int i = 0; i < (overview ? 5 : 3); i++) {
+            for (int i = 0; i < (screen ? 1 : overview ? 5 : 3); i++) {
                 float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
                 if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
                         || offset + length / 2 > (forward ? 1.5f : .5f) * tile))
                     continue;
                 if (overview) {
                     box.setCentered(x + (i == 3 ? w : i == 4 ? -w : 0), y + (i == 1 ? h : i == 2 ? -h : 0), w, h);
-                    if (Math.abs(box.x + w / 2 - Core.camera.position.x) + w / 2 > Core.camera.width / 2
-                            || Math.abs(box.y + h / 2 - Core.camera.position.y) + h / 2 > Core.camera.height / 2)
+                    if (screen
+                            ? box.x < 0 || box.y < 0 || box.x + w > Core.graphics.getWidth()
+                                    || box.y + h > Core.graphics.getHeight()
+                            : Math.abs(box.x + w / 2 - Core.camera.position.x) + w / 2 > Core.camera.width / 2
+                                    || Math.abs(box.y + h / 2 - Core.camera.position.y) + h / 2 > Core.camera.height
+                                            / 2)
                         continue;
                 } else
                     box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
@@ -226,8 +238,8 @@ final class FlowLabels {
             y = box.y + h / 2;
             box.grow(a.priority == 4 ? Math.max(50 * px, 3 * tile) : 6 * px);
             used.add(box);
-            if (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
-                    || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile)
+            if (!screen && (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
+                    || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile))
                 continue;
             cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
                     : a.priority < 0 ? arc.graphics.Color.orange

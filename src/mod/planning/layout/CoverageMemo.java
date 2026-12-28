@@ -73,7 +73,7 @@ final class CoverageMemo {
     CoverageMemo(LayoutGrid g) {
         // Only these masks affect geometric feasibility. Bridge-enabled searches use
         // different target ordering and may accept enclosed lanes.
-        if (g.bridgeRange != 0 || !g.fixed.isEmpty() || g.size > 16384 || !g.requireRoute) {
+        if (!g.fixed.isEmpty() || g.size > 16384 || !g.requireRoute) {
             key = null;
             return;
         }
@@ -92,8 +92,8 @@ final class CoverageMemo {
             if (g.residual[p] > 0)
                 masks.set(p + 5 * g.size);
         }
-        key = Arrays.asList(g.width, g.height, g.left, g.bottom, g.side, g.offset, new ArrayList<>(g.candidates),
-                masks);
+        key = Arrays.asList(g.width, g.height, g.left, g.bottom, g.side, g.offset, g.bridgeRange,
+                new ArrayList<>(g.candidates), masks);
         synchronized (cache) {
             List<Slice> previous = cache.get(key);
             if (previous != null)
@@ -108,6 +108,7 @@ final class CoverageMemo {
         if (Thread.currentThread().isInterrupted())
             throw new java.util.concurrent.CancellationException();
         if (cursor < available) {
+            SearchAudit.count("memoSlice");
             Slice step = slices.get(cursor++);
             s.nodes = step.nodes;
             s.misses = step.misses;

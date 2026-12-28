@@ -9,7 +9,7 @@ import arc.Core;
 import arc.util.Log;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import mod.io.TileFiles;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
@@ -20,7 +20,7 @@ final class TileRequestWatcher {
     static void start(Runnable inspect) {
         // watch for changes to TileCheck files and trigger a check when modified
         try {
-            final Path dir = Paths.get(Vars.modDirectory.path());
+            final Path dir = java.nio.file.Files.createDirectories(TileFiles.directory());
             final WatchService watcher = dir.getFileSystem().newWatchService();
             dir.register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY,
                     StandardWatchEventKinds.ENTRY_DELETE);

@@ -20,7 +20,7 @@ import mindustry.world.blocks.ConstructBlock.ConstructBuild;
  */
 public final class PlanStep {
     public enum State {
-        OPEN, DONE, CONFLICT
+        OPEN, DONE, CONFLICT, QUEUED
     }
 
     public static final class Output {
@@ -92,6 +92,9 @@ public final class PlanStep {
     }
 
     public State check(Team team) {
+        State pending = QueueTiles.state(this);
+        if (pending != null)
+            return pending;
         Building match = null;
         int offset = block.sizeOffset;
         for (int dx = 0; dx < block.size; dx++)

@@ -37,8 +37,10 @@ final class PlanDetails {
         if (Double.isFinite(layout.evaluation.received))
             return Math.min((float) layout.evaluation.received, layout.coverage * layout.input.unitRate);
         float total = 0;
-        if (!layout.terminals.isEmpty() && layout.evaluation.values != null) {
-            // A branch taken upstream of the handoff does not pass its output meter.
+        if ((layout.handEdited || !layout.terminals.isEmpty()) && layout.evaluation.values != null
+                && layout.links.stream().anyMatch(a -> a[4] != 0)) {
+            // Branches can leave before the handoff and drill pickups can join
+            // after it. Use the actual discharge meters for the operation total.
             var ends = new java.util.HashSet<Integer>();
             for (var a : layout.links)
                 if (a[4] != 0)
@@ -94,6 +96,12 @@ final class PlanDetails {
         }
         if (layout.editable()) {
             var graph = layout.graph();
+            if (layout.handEdited) {
+                int missing = graph.missingPickups(false);
+                if (missing > 0)
+                    text.append("\n[orange]").append(missing)
+                            .append(missing == 1 ? " drill has no outlet[]" : " drills have no outlet[]");
+            }
             float potential = layout.coverage * layout.input.unitRate;
             float output = outputRate(layout);
             float unused = (Math.round(potential * 100) - Math.round(output * 100)) / 100f;

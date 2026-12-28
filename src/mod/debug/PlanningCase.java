@@ -13,6 +13,7 @@ import java.util.zip.*;
 import java.nio.charset.StandardCharsets;
 import mod.world.*;
 import mod.io.NpyWriter;
+import mod.io.TileFiles;
 import mod.mining.MiningLayout;
 import mod.planning.layout.*;
 import mindustry.Vars;
@@ -50,7 +51,7 @@ public final class PlanningCase {
     }
 
     public static final class State {
-        public final Path directory = Vars.dataDirectory.child("coach-cases").file().toPath();
+        public final Path directory = TileFiles.directory().resolve("cases");
         final WorldSnapshot world = new WorldScanner().capture();
         final String buildings, queue, interactions, rules;
         final String map = Vars.state.map.name();

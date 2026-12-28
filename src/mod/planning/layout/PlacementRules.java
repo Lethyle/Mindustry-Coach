@@ -91,7 +91,8 @@ public final class PlacementRules {
                     if (g.destination[p + d] || g.retained.getOrDefault(p + d, -1) == p)
                         continue;
                     var from = Vars.world.build(g.x(p + d), g.y(p + d));
-                    if (from == null || from.team != team || !TransportNetwork.emits(from, wx, wy, item))
+                    if ((from == null || from.team != team || !TransportNetwork.emits(from, wx, wy, item))
+                            && !mod.planning.QueueTiles.emits(g.x(p + d), g.y(p + d), wx, wy, item))
                         continue;
                     g.bridgeFree[p] = false;
                     int axis = Math.abs(d) == 1 ? g.width : 1;

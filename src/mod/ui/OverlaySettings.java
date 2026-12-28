@@ -84,6 +84,8 @@ public final class OverlaySettings {
 
     // Mask bits E,N,W,S. Only connected faces open the perimeter.
     static float stroke(float width) {
+        if (mod.compat.DepthustryView.terrainStrokes())
+            return width;
         return Math.max(width, Math.min(Vars.tilesize * .19f, 1.25f * Core.camera.width / Core.graphics.getWidth()));
     }
 

@@ -24,7 +24,7 @@ final class SegmentEdit {
     }
 
     boolean slideFree(int pos) {
-        return edit.free(pos, edit.local && edit.handoff == null);
+        return edit.free(pos, edit.handoff == null);
     }
 
     // Absorb a neighbouring parallel run only once its connecting leg
@@ -142,9 +142,6 @@ final class SegmentEdit {
         if (anchor != null && (anchor.kind != 0 || edit.base.devices.containsKey(key(anchor)))
                 && tiles.get(tiles.size() - 2) != key(edit.last))
             return null;
-        for (Link e : edit.replaced)
-            if (edit.rim.contains(key(e)) && !tiles.contains(key(e)))
-                return null;
         var protection = new HashSet<Integer>();
         for (int i = 1; i + 1 < tiles.size(); i++) {
             int p = tiles.get(i);

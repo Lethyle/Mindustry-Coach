@@ -74,6 +74,11 @@ final class PlanToolbar {
         costBox.clearChildren();
         if (values.isEmpty())
             return;
+        if (hud.renderer.collectionOnly) {
+            String warning = HeatmapGenerator.layout.collectionWarning();
+            if (!warning.isEmpty())
+                costBox.add(warning).row();
+        }
         var row = new Table();
         row.add(hud.renderer.drillsOnly ? "[lightgray]Drills"
                 : hud.renderer.collectionOnly

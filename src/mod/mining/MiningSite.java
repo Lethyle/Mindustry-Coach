@@ -92,7 +92,9 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
             candidates.clear();
             return;
         }
-        candidates.removeIf(p -> !Build.validPlace(drill, team, anchorX(p), anchorY(p), 0) || !canMine(p, drill));
+        mod.planning.QueueTiles.reserve(this);
+        candidates.removeIf(
+                p -> !clear(p) || !Build.validPlace(drill, team, anchorX(p), anchorY(p), 0) || !canMine(p, drill));
         for (int p = 0; p < size; p++) {
             if (!free[p] && p % width != 0 && p % width != width - 1 && p >= width && p < size - width
                     && Vars.world.build(x(p), y(p)) != null)
@@ -119,6 +121,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
         diagnostics = report.toString();
         unitRate = 60f / drill.getDrillTime(item);
         mod.planning.layout.ItemRoutes.capture(this, team, network, item);
+        mod.planning.QueueTiles.reserve(this);
     }
 
     private boolean canMine(int p, Drill drill) {

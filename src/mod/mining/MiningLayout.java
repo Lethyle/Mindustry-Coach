@@ -28,6 +28,9 @@ public final class MiningLayout {
     public List<MiningLayout> options = java.util.Collections.singletonList(this);
     public String strategy = "Recommended";
     public int cost;
+    // Intentionally omitted from copy(): only an immediate inverse may restore a
+    // drag.
+    ReverseDrag reverseDrag;
     public String timing = "", diagnostics = "";
     public float baseline = Float.NaN;
     public Set<Integer> manual = Collections.emptySet();
@@ -215,6 +218,15 @@ public final class MiningLayout {
         } catch (IllegalArgumentException unavailable) {
             return false;
         }
+    }
+
+    public String collectionWarning() {
+        if (!handEdited || deliveryOnly)
+            return "";
+        int dependent = graph().missingPickups(true) - graph().missingPickups(false);
+        return dependent == 0 ? ""
+                : "[orange]" + dependent
+                        + (dependent == 1 ? " drill needs delivery belts[]" : " drills need delivery belts[]");
     }
 
     public mod.planning.BuildPlan subset(boolean drillsOnly, boolean collection) {

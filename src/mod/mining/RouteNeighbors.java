@@ -93,7 +93,11 @@ final class RouteNeighbors {
             var tool = demand.choose(other.oreType, preferred);
             if (tool == null)
                 return;
-            var peer = plans.computeIfAbsent(other, v -> independent(v, tool));
+            SearchAudit.count("neighborRequest");
+            var peer = plans.computeIfAbsent(other, v -> {
+                SearchAudit.count("neighborSolve");
+                return independent(v, tool);
+            });
             if (peer.links.isEmpty() || peer.plan == null && protection.apply(other) != Protection.LOCAL)
                 return;
             String key = other.key() + " " + peer.coverage + "/" + peer.total;

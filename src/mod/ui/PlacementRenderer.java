@@ -2,7 +2,7 @@
  * Draw planned buildings, transport and gesture feedback in world space.
  *
  * Referenced by BranchControls, EditGesture, GameGUI.
- * Uses OverlaySettings, HeatmapGenerator, PlanStep.
+ * Uses DepthustryView, OverlaySettings, HeatmapGenerator, PlanStep.
  */
 package mod.ui;
 
@@ -15,6 +15,7 @@ import mindustry.Vars;
 import mindustry.game.EventType;
 import mindustry.graphics.Layer;
 import mod.HeatmapGenerator;
+import mod.compat.DepthustryView;
 import mod.planning.PlanProgress;
 import mod.planning.PlanStep.State;
 import mod.planning.BuildPlan;
@@ -111,6 +112,14 @@ final class PlacementRenderer {
     boolean drillsOnly, collectionOnly;
     private static final Color collector = Color.valueOf("32cd9c");
     private final arc.struct.IntSet local = new arc.struct.IntSet(), exits = new arc.struct.IntSet();
+    private final DepthustryView view = new DepthustryView();
+    private boolean pendingLabels, localLabels;
+    private final Runnable screenLabels = () -> drawLabels();
+
+    private void drawLabels() {
+        rates.draw(localLabels, true);
+    }
+
     private final FlowLabels rates = new FlowLabels();
     private mod.planning.layout.FlowEstimate job;
     private Object lastFlow;
@@ -127,6 +136,12 @@ final class PlacementRenderer {
             debug.reset();
         });
         Events.run(EventType.Trigger.drawOver, this::render);
+        Events.run(EventType.Trigger.uiDrawBegin, () -> {
+            if (pendingLabels) {
+                pendingLabels = false;
+                view.drawScreen(screenLabels);
+            }
+        });
     }
 
     private static final Color editColor = Color.valueOf("9275ff");
@@ -141,12 +156,14 @@ final class PlacementRenderer {
     mod.mining.ConveyorEdit displayed;
 
     private void render() {
+        pendingLabels = false;
+        view.begin();
         if (mod.TileDetection.pvp())
             return;
         if (hover != null && !Vars.state.isMenu()) {
             float s = Vars.tilesize, z = Draw.z();
             float x = (hover.left + (hover.size - 1) * .5f) * s, y = (hover.bottom + (hover.size - 1) * .5f) * s;
-            Draw.z(Layer.overlayUI);
+            Draw.z(view.layer(Layer.overlayUI));
             Draw.color(legal ? footprint : Color.scarlet);
             Draw.alpha(.18f);
             Fill.square(x, y, hover.size * s / 2);
@@ -218,7 +235,7 @@ final class PlacementRenderer {
         }
         if (!diagnostic && current.deliveryOnly) {
             float old = Draw.z();
-            Draw.z(Layer.overlayUI);
+            Draw.z(view.layer(Layer.overlayUI));
             for (var output : current.graph().outputs) {
                 var e = output.exit;
                 if (e.kind < 0 || current.connected(e))
@@ -251,7 +268,7 @@ final class PlacementRenderer {
         }
         float oldZ = Draw.z();
         try {
-            Draw.z(Layer.groundUnit - 1f);
+            Draw.z(view.layer(Layer.groundUnit - 1f));
             Draw.reset();
             float s = Vars.tilesize;
             if (diagnostic)
@@ -264,7 +281,7 @@ final class PlacementRenderer {
             Lines.stroke(OverlaySettings.stroke(s * .065f));
             for (int i = 0; i < plan.steps.size(); i++) {
                 State state = progress.state(i);
-                if (state == State.DONE)
+                if (state == State.DONE || state == State.QUEUED)
                     continue;
                 PlanStep step = plan.steps.get(i);
                 float x = step.x * s + step.block.offset, y = step.y * s + step.block.offset;
@@ -353,7 +370,7 @@ final class PlacementRenderer {
             }
             displayed = gesture;
             if (gesture != null && gesture.target() != null && !gesture.unchanged()) {
-                Draw.z(Layer.overlayUI);
+                Draw.z(view.layer(Layer.overlayUI));
                 Draw.color(
                         gesture.path().isEmpty() ? Color.scarlet : gesture.changesManual() ? Color.orange : editColor);
                 Lines.stroke(OverlaySettings.stroke(.085f * s));
@@ -373,8 +390,13 @@ final class PlacementRenderer {
                     Draw.color(editColor);
                     Lines.square(gx, gy, .34f * s, 45);
                 }
-            } else if (!drillsOnly && !diagnostic)
-                rates.draw(collectionOnly);
+            } else if (!drillsOnly && !diagnostic) {
+                if (view.screenLabels()) {
+                    localLabels = collectionOnly;
+                    pendingLabels = true;
+                } else
+                    rates.draw(collectionOnly, false);
+            }
         } finally {
             Draw.reset();
             Draw.z(oldZ);

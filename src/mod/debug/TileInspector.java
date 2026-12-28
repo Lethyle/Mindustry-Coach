@@ -13,7 +13,7 @@ import arc.util.serialization.JsonWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import mod.io.TileFiles;
 import java.util.ArrayList;
 import java.util.List;
 import mindustry.Vars;
@@ -26,11 +26,12 @@ import mod.io.AtomicFileWriter;
 /**
  * Tile inspector used during mod development.
  *
- * Listens for world load events and file changes in the mod directory. When a
+ * Listens for world load events and file changes in the Coach data folder. When
+ * a
  * TileCheck request file is present (either `TileCheckRequest.json` or
  * `TileCheck.txt`) it reads coordinate requests, inspects the corresponding
  * `mindustry.world.Tile` objects from the currently loaded world, and writes a
- * `TileChecks.json` result file next to the mod JAR.
+ * `TileChecks.json` result file in that same folder.
  *
  * Output is produced using Arc's `Json` serializer with strict JSON output and
  * without prototype metadata so tools can parse the result.
@@ -92,7 +93,7 @@ public class TileInspector {
             return;
         }
 
-        Path dir = Paths.get(Vars.modDirectory.path());
+        Path dir = TileFiles.directory();
         List<int[]> requestedCoordinates = TileRequestReader.read(dir);
         if (requestedCoordinates.isEmpty())
             return;

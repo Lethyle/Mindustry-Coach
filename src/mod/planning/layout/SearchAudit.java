@@ -23,6 +23,20 @@ public final class SearchAudit implements AutoCloseable {
         return audit;
     }
 
+    static void rejected(int depth) {
+        if (active.get() != null)
+            count("rejectDepth" + depth);
+    }
+
+    static void search(long nodes, int leaves) {
+        var a = active.get();
+        if (a == null)
+            return;
+        a.counts.merge("maxNodes", nodes, Math::max);
+        a.counts.merge("searchNodes", nodes, Long::sum);
+        a.counts.merge("leaves", (long) leaves, Long::sum);
+    }
+
     public static void count(String key) {
         var audit = active.get();
         if (audit != null)

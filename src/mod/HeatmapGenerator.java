@@ -8,7 +8,7 @@ package mod;
 
 import arc.Core;
 import arc.util.Log;
-import java.nio.file.Paths;
+import mod.io.TileFiles;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import mindustry.Vars;
@@ -279,7 +279,7 @@ public final class HeatmapGenerator {
     /** Offline fixture replay only. Live snapshots are event driven. */
     public static void replaySnapshot() {
         try {
-            publish(planner.plan(NpyReader.read(Paths.get(Vars.modDirectory.path()).resolve("TileData.npy")), false));
+            publish(planner.plan(NpyReader.read(TileFiles.directory().resolve("TileData.npy")), false));
         } catch (Exception ex) {
             Log.err("Cannot replay mining plan", ex);
         }

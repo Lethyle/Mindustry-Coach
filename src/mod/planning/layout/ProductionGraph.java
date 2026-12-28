@@ -10,7 +10,7 @@ import java.util.*;
 
 /**
  * Immutable partition of one validated, directed transport network. Each output
- * is the final collecting tile before an independent delivery run.
+ * marks the editable boundary. Delivery belts can also receive drill output.
  */
 public final class ProductionGraph {
     public final int resource;
@@ -273,9 +273,41 @@ public final class ProductionGraph {
         return new ProductionGraph(resource, producers, freeze(pickups), freeze(ports), freeze(routes));
     }
 
-    // Slides preserve existing pickups but can expose another side of a drill.
+    private Set<Long> pickupTiles(List<Link> links) {
+        Set<Long> tiles = new HashSet<>();
+        for (Link e : links)
+            if (e.kind != 2)
+                tiles.add(key(e.x, e.y));
+        return tiles;
+    }
+
+    public int missingPickups(boolean collectionOnly) {
+        var tiles = pickupTiles(collection);
+        if (!collectionOnly)
+            tiles.addAll(pickupTiles(delivery));
+        int count = 0;
+        for (Producer p : producers)
+            if (outputs.stream().noneMatch(o -> o.exit.kind < 0 && o.upstream.contains(p))
+                    && p.contacts.stream().noneMatch(c -> tiles.contains(key(c[0], c[1]))))
+                count++;
+        return count;
+    }
+
+    // A move can remove the last outlet. Never leave a stale contact for the
+    // simulator to dereference. Preserve the order of surviving pickup faces.
     public ProductionGraph withPickups(List<Link> run, LayoutGrid grid) {
         Map<Producer, Producer> changed = new IdentityHashMap<>();
+        var tiles = pickupTiles(collection);
+        tiles.addAll(pickupTiles(delivery));
+        for (Producer p : producers) {
+            if (p.contacts.stream().allMatch(c -> tiles.contains(key(c[0], c[1]))))
+                continue;
+            Producer copy = new Producer(p.x, p.y, p.supply);
+            for (int[] c : p.contacts)
+                if (tiles.contains(key(c[0], c[1])))
+                    copy.contacts.add(c);
+            changed.put(p, copy);
+        }
         for (Producer p : producers) {
             int left = p.x + grid.offset, bottom = p.y + grid.offset;
             for (Link e : run) {

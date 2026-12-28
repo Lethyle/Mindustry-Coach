@@ -46,6 +46,8 @@ public final class ConveyorEdit {
     final boolean local;
     Link first, last;
     ProductionGraph.Output handoff;
+    // A diamond on plain belt is a build-stage marker, not a physical anchor.
+    ProductionGraph.Output crossed;
     Delivery target;
     private EditRoutingWindow window;
     List<int[]> path = Collections.emptyList();
@@ -64,9 +66,8 @@ public final class ConveyorEdit {
 
     public Link corner() {
         var before = incoming.get(key(origin));
-        if (branch || endpoint || output() || fixed.contains(key(origin)) || rim.contains(key(origin)) || before == null
-                || !replaced.contains(before) || rim.contains(key(before)) || before.kind != 0
-                || (before.x == before.tx) == (origin.x == origin.tx))
+        if (branch || endpoint || output() || fixed.contains(key(origin)) || before == null
+                || !replaced.contains(before) || before.kind != 0 || (before.x == before.tx) == (origin.x == origin.tx))
             return null;
         return before;
     }
@@ -100,7 +101,8 @@ public final class ConveyorEdit {
     }
 
     public static ConveyorEdit begin(MiningLayout layout, int x, int y, boolean branch) {
-        if (layout.describe == null || !layout.editable() || Vars.world.build(x, y) != null)
+        if (QueueTiles.contains(pack(x, y)) || layout.describe == null || !layout.editable()
+                || Vars.world.build(x, y) != null)
             return null;
         for (var step : layout.plan.steps)
             if (step.x == x && step.y == y
@@ -145,9 +147,12 @@ public final class ConveyorEdit {
                 occupied.add(p);
                 if (incoming.put(next(link), link) != null)
                     fixed.add(next(link));
-                if (link.kind != 0 || base.devices.containsKey(p) || Vars.world.build(link.x, link.y) != null)
+                if (QueueTiles.contains(p) || link.kind != 0 || base.devices.containsKey(p)
+                        || Vars.world.build(link.x, link.y) != null)
                     fixed.add(p);
-                if (link != origin && (link.kind == 3 || base.devices.containsKey(p)))
+                // An ordinary belt beside a receiving bridge can pick up
+                // items from that same plan. Keep device outlets isolated.
+                if (link != origin && (branch && link.kind == 3 || base.devices.containsKey(p)))
                     for (int d = 0; d < 4; d++)
                         occupied.add(near(p, d));
             }
@@ -155,6 +160,10 @@ public final class ConveyorEdit {
             if (out.exit == origin && !split && !endpoint && layout.connected(origin)
                     && graph.delivery.contains(edges.get(next(origin))) && !layout.deliveryOnly)
                 handoff = out;
+            if (!split && !endpoint && !layout.deliveryOnly && out.exit != origin && out.exit.kind == 0
+                    && !fixed.contains(key(out.exit)) && layout.connected(out.exit)
+                    && graph.delivery.contains(edges.get(next(out.exit))))
+                continue;
             fixed.add(key(out.exit));
             occupied.add(next(out.exit));
         }
@@ -194,19 +203,24 @@ public final class ConveyorEdit {
 
     private void splice() {
         var graph = draft.graph();
+        // Preserve remote pickups when dragging a different section. An
+        // explicit grab on the producer row allows moving that row away.
+        boolean belt = !branch && !endpoint && handoff == null && !base.deliveryOnly;
+        boolean movePickup = !endpoint && handoff == null && rim.contains(key(origin));
         // Limit the splice to the uninterrupted run. Preserve all merge points,
-        // pickups, bridge ends, outlet identities and the downstream anchor.
-        for (int i = 0; i < edges.size() && !fixed.contains(key(first)) && !rim.contains(key(first)); i++) {
+        // bridge ends, outlet identities and the downstream anchor.
+        for (int i = 0; i < edges.size() && !fixed.contains(key(first))
+                && (movePickup || !rim.contains(key(first))); i++) {
             var prev = incoming.get(key(first));
-            if (prev == null || fixed.contains(key(prev)) || graph.collection.contains(prev) != local)
+            if (prev == null || fixed.contains(key(prev)) || !belt && graph.collection.contains(prev) != local)
                 break;
             first = prev;
         }
         if (!endpoint)
             for (int i = 0; i < edges.size(); i++) {
                 var after = edges.get(next(last));
-                if (after == null || rim.contains(key(after)) || fixed.contains(key(after))
-                        || graph.collection.contains(after) != (local && handoff == null)
+                if (after == null || !movePickup && rim.contains(key(after)) || fixed.contains(key(after))
+                        || !belt && graph.collection.contains(after) != (local && handoff == null)
                         || !edges.containsKey(next(after)))
                     break;
                 last = after;
@@ -216,6 +230,10 @@ public final class ConveyorEdit {
             if (cur == last)
                 break;
         }
+        if (belt)
+            for (var out : graph.outputs)
+                if (replaced.contains(out.exit))
+                    crossed = out;
         for (var link : replaced)
             occupied.remove(key(link));
     }
@@ -307,11 +325,15 @@ public final class ConveyorEdit {
         if (!offset.isEmpty())
             return (pressed.x == x && pressed.y == y) || (offset.get(0)[0] == x && offset.get(0)[1] == y);
         int pos = pack(x, y);
+        if (restored != null)
+            return reverseRemoved.contains(edges.get(pos));
+        if (patch != null)
+            return patch.removed.contains(edges.get(pos));
         return (replaced.contains(edges.get(pos)) || redirected.contains(edges.get(pos))) && !retained.contains(pos);
     }
 
     boolean free(int pos) {
-        return free(pos, false);
+        return free(pos, handoff != null || !branch && !endpoint && !slide);
     }
 
     boolean free(int pos, boolean pickup) {
@@ -504,6 +526,10 @@ public final class ConveyorEdit {
     }
 
     private final CollectionEdit collection = new CollectionEdit(this);
+    BeltSplice patch;
+    private MiningLayout restored;
+    Set<Link> reverseRemoved = Collections.emptySet();
+    List<Link> boundary = Collections.emptyList();
     final Set<Link> redirected = new LinkedHashSet<>();
 
     private EditRoutingWindow routingWindow(Delivery dest, int x, int y, int ex, int ey) {
@@ -525,14 +551,28 @@ public final class ConveyorEdit {
         return window;
     }
 
+    // Keep an existing viable translation. An elbow into the first
+    // downstream tile is a fallback when the long route cannot reconnect.
+    private boolean repairOutlet(Link pick) {
+        if (!BeltSplice.extendOutlet(this, pick) && !(slide && !restricted && target.building == null
+                && !base.deliveryOnly && collection.relabel(pick, true)))
+            return false;
+        redirected.clear();
+        retained.clear();
+        junctions.clear();
+        rejection = null;
+        return true;
+    }
+
     public boolean preview(Delivery dest) {
         if (version == mod.HeatmapGenerator.changeVersion()) {
             if (Objects.equals(dest, target))
                 return !path.isEmpty();
-            // The longitudinal coordinate is only useful for diagnostics.
-            if (sliding() && target != null && dest != null && target.building == null && dest.building == null
-                    && target.rotation == dest.rotation
-                    && (origin.x == origin.tx ? target.x == dest.x : target.y == dest.y)) {
+            // A drag along the original axis can still fold a return corner into a merge.
+            if (base.reverseDrag == null && sliding() && target != null && dest != null && target.building == null
+                    && dest.building == null && target.rotation == dest.rotation
+                    && (origin.x == origin.tx ? target.x == dest.x && dest.x != origin.x
+                            : target.y == dest.y && dest.y != origin.y)) {
                 target = dest;
                 return !path.isEmpty();
             }
@@ -540,6 +580,9 @@ public final class ConveyorEdit {
         // A preview can fail after selecting crossings or redirecting pickups. Clear
         // all candidate-specific state before trying another target in this gesture.
         researchHint = null;
+        patch = null;
+        restored = null;
+        boundary = Collections.emptyList();
         redirected.clear();
         junctions.clear();
         retained.clear();
@@ -553,6 +596,15 @@ public final class ConveyorEdit {
         includeIsolation();
         int from = key(first), cursor = pack(dest.x, dest.y), end = next(last);
         boolean moving = endpoint || branch;
+        if (base.reverseDrag != null) {
+            restored = base.reverseDrag.preview(this, cursor);
+            if (restored != null)
+                return true;
+        }
+        // Dragging the return corner onto the merge can collapse a loop
+        // even when the cursor stays on the outgoing belt's axis.
+        if (BeltSplice.tryMove(this, cursor))
+            return true;
         if (sliding() && (origin.x == origin.tx ? dest.x == origin.x : dest.y == origin.y))
             return reject("unchanged");
         // Try moving the collection boundary along existing links first. A general
@@ -560,15 +612,15 @@ public final class ConveyorEdit {
         if (handoff != null && cursor != key(origin) && collection.relabel(edges.get(cursor)))
             return true;
         if (handoff != null && cursor != key(origin) && base.graph().collection.contains(edges.get(cursor)))
-            return collection.moveUpstream(edges.get(cursor));
-        if (cursor == key(origin) || (!moving && (dest.building != null
-                || handoff == null && fixed.contains(key(origin)) || !edges.containsKey(end))))
+            return collection.moveUpstream(edges.get(cursor)) || repairOutlet(edges.get(cursor));
+        if (cursor == key(origin))
+            return reject("unchanged");
+        if (!moving
+                && (dest.building != null || handoff == null && fixed.contains(key(origin)) || !edges.containsKey(end)))
             return reject("protected-anchor");
         if (moving && !dest.valid(MiningDemand.item(base.graph().resource), base.input.belt))
             return reject("invalid-discharge");
         boolean shifting = sliding();
-        if (shifting && rim.contains(key(origin)))
-            return reject("active-pickup");
         if (slide && handoff != null && !occupied.contains(cursor) && collection.slideInlet(dest))
             return true;
         int x = Point2.x(from), y = Point2.y(from), ex = moving ? dest.x : Point2.x(end),
@@ -602,7 +654,7 @@ public final class ConveyorEdit {
             if (tiles == null)
                 tiles = segments.bendSlide(dest, false);
             if (tiles == null)
-                return reject("blocked-slide");
+                return BeltSplice.fallback(this, cursor) || reject("blocked-slide");
         } else if (moving) {
             tiles = endpoint ? reconnect(w, cursor, false, dest.rotation < 0) : null;
             if (tiles == null)
@@ -794,7 +846,11 @@ public final class ConveyorEdit {
     public MiningLayout finish(Block device) {
         if (!current() || path.isEmpty() || (branch ? !devices.contains(device) : device != null))
             return null;
-        return EditCommit.apply(this, device);
+        if (restored != null)
+            return restored;
+        var result = EditCommit.apply(this, device);
+        ReverseDrag.remember(this, result);
+        return result;
     }
 
     public static MiningLayout removeBranch(MiningLayout base, int x, int y) {

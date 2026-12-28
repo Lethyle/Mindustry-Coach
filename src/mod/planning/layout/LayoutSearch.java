@@ -244,6 +244,9 @@ public final class LayoutSearch {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
             }
+            SearchAudit.search(search.nodes, leaves);
+            if (site.bridgeRange == 0 && search.nodes >= 150000)
+                SearchAudit.count("nodeLimit");
             memo.save();
             if ((site.bridgeRange == 0 || total > ordinaryLimit)
                     && (optimizer.best == null || optimizer.best.coverage < total) && site.fixed.isEmpty()) {
@@ -332,6 +335,7 @@ public final class LayoutSearch {
         if (site.trace != null)
             site.trace.winner(result, "Branch merging");
         result = new CollectorNetworkSearch(site).improve(result);
+        result = CollectorFold.reduce(site, result);
         // Use the same approach search after a neighbor becomes real infrastructure.
         if (result.ports == 1 && !result.links.isEmpty()) {
             LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();

@@ -20,7 +20,14 @@ final class EditCommit {
         var m = edit.draft.copy();
         m.handEdited = true;
         m.strategy = edit.branch ? "Branch" : "Rerouted";
-        var removedLinks = new LinkedHashSet<>(edit.replaced);
+        // Preserve queue order, flow metadata and manual ownership for a pure
+        // partition change. Rebuilding the splice can change merge priority.
+        if (!edit.boundary.isEmpty()) {
+            if (!relocate(edit, m, new LinkedHashSet<>(edit.boundary), edit.boundary))
+                return null;
+            return rebuild(m);
+        }
+        var removedLinks = new LinkedHashSet<>(edit.patch == null ? edit.replaced : edit.patch.removed);
         removedLinks.addAll(edit.redirected);
         // Rebuild ownership only inside the splice. Newly redirected belts become
         // manual, while surviving manual tiles keep their protection on the next edit.
@@ -63,21 +70,60 @@ final class EditCommit {
             m.terminals = Collections.unmodifiableMap(targets);
         }
         if (edit.handoff != null) {
-            int index = 0;
-            while (index < run.size() && key(run.get(index)) != pack(edit.target.x, edit.target.y))
-                index++;
-            if (index == run.size())
+            if (!relocate(edit, m, removedLinks, run))
                 return null;
-            var assignments = new LinkedHashMap<>(edit.base.assignments);
-            if (assignments.containsKey(key(edit.origin)))
-                assignments.put(key(run.get(index)), assignments.remove(key(edit.origin)));
-            m.assignments = Collections.unmodifiableMap(assignments);
-            m.replaceGraph(edit.base.graph().relocate(edit.handoff, removedLinks, run, index));
-        } else
-            m.replaceGraph(edit.draft.graph().splice(edit.replaced, run, edit.local, edit.branch ? edit.origin : null));
-        if (edit.local && edit.slide)
-            m.replaceGraph(m.graph().withPickups(run, m.input));
+        } else if (edit.patch != null && edit.patch.retainedPort != null) {
+            var graph = edit.draft.graph();
+            var port = graph.outputs.stream().filter(o -> o.exit == edit.patch.retainedPort).findFirst()
+                    .orElseThrow(IllegalStateException::new);
+            m.replaceGraph(graph.relocate(port, removedLinks, run, edit.patch.retainedIndex));
+        } else if (edit.patch != null) {
+            var graph = edit.draft.graph().splice(removedLinks, Collections.emptyList(), !edit.patch.collection, null);
+            m.replaceGraph(graph.splice(removedLinks, run, edit.patch.collection, null));
+        } else if (edit.crossed != null) {
+            // Keep the stage boundary on the nearest surviving ordinary belt.
+            // A bridge or junction cannot serve as a draggable output.
+            int index = -1, distance = Integer.MAX_VALUE;
+            Link old = edit.crossed.exit;
+            for (int i = 0; i < run.size(); i++) {
+                Link e = run.get(i);
+                int d = Math.abs(old.x - e.x) + Math.abs(old.y - e.y);
+                if (e.kind == 0 && d < distance) {
+                    index = i;
+                    distance = d;
+                }
+            }
+            if (index < 0)
+                return null;
+            moveAssignment(m, old, run.get(index));
+            m.replaceGraph(edit.draft.graph().relocate(edit.crossed, removedLinks, run, index));
+        } else {
+            var graph = edit.draft.graph();
+            if (!edit.branch && !edit.endpoint)
+                graph = graph.splice(edit.replaced, Collections.emptyList(), !edit.local, null);
+            m.replaceGraph(graph.splice(edit.replaced, run, edit.local, edit.branch ? edit.origin : null));
+        }
+        m.replaceGraph(m.graph().withPickups(run, m.input));
         return rebuild(m);
+    }
+
+    private static boolean relocate(ConveyorEdit edit, MiningLayout m, Set<Link> removedLinks, List<Link> run) {
+        int index = 0;
+        while (index < run.size() && key(run.get(index)) != pack(edit.target.x, edit.target.y))
+            index++;
+        if (index == run.size())
+            return false;
+        moveAssignment(m, edit.origin, run.get(index));
+        m.replaceGraph(edit.base.graph().relocate(edit.handoff, removedLinks, run, index));
+        return true;
+    }
+
+    private static void moveAssignment(MiningLayout m, Link from, Link to) {
+        if (key(from) == key(to) || !m.assignments.containsKey(key(from)))
+            return;
+        var assignments = new LinkedHashMap<>(m.assignments);
+        assignments.put(key(to), assignments.remove(key(from)));
+        m.assignments = Collections.unmodifiableMap(assignments);
     }
 
     /** Delete only an explicitly added leaf. Keep the parent and sibling routes. */
@@ -109,7 +155,8 @@ final class EditCommit {
                     targets.remove(terminal);
                     m.terminals = Collections.unmodifiableMap(targets);
                     m.links.removeIf(a -> removed.contains(edges.get(pack(a[0], a[1]))));
-                    m.replaceGraph(base.graph().splice(removed, Collections.emptyList(), false, null));
+                    m.replaceGraph(base.graph().splice(removed, Collections.emptyList(), false, null)
+                            .withPickups(Collections.emptyList(), m.input));
                     m.handEdited = true;
                     return rebuild(m);
                 }

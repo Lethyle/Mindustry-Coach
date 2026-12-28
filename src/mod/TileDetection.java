@@ -11,7 +11,6 @@ import arc.util.Log;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import mindustry.Vars;
 import mindustry.game.EventType.StateChangeEvent;
 import mindustry.game.EventType.WorldLoadEvent;
@@ -62,8 +61,11 @@ public class TileDetection extends Mod {
         Events.run(EventType.Trigger.update, () -> {
             if (loaded && (scanner != null) == pvp())
                 restart();
-            if (scanner != null)
+            if (scanner != null) {
+                if (mod.planning.QueueTiles.refresh())
+                    changed();
                 planning.prepare();
+            }
         });
         new TileInspector();
         new GameGUI();
@@ -89,7 +91,7 @@ public class TileDetection extends Mod {
     }
 
     private void export(WorldSnapshot map, ScanStatistics stats) {
-        Path dir = Paths.get(Vars.modDirectory.path());
+        Path dir = TileFiles.directory();
         try {
             Files.createDirectories(dir);
             NpyWriter.write(dir.resolve("TileData.npy"), map);
