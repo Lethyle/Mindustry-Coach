@@ -50,7 +50,11 @@ final class PlanDebug {
                                 + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x + ","
                                 + edit.origin.y
                                 + " " + edit.result() + " length=" + edit.path().size()
-                                + (edit.target() == null ? "" : " rotation=" + edit.target().rotation)));
+                                + (edit.target() == null ? ""
+                                        : " target=" + edit.target().x + "," + edit.target().y
+                                                + " rotation=" + edit.target().rotation)
+                                + ("up".equals(event) ? " route=" + java.util.Arrays.deepToString(edit.path().toArray())
+                                        : "")));
     }
 
     String history() {

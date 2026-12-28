@@ -14,13 +14,31 @@ import mindustry.world.blocks.distribution.Junction;
 /**
  * Game-thread dry runs only. Never submit the preview to the player's queue.
  */
-final class PlacementRules {
+public final class PlacementRules {
     private static Seq<BuildPlan> line(mindustry.world.Block belt, int x, int y, int dx, int dy, int count) {
         Seq<BuildPlan> plans = new Seq<>();
         int rotation = dx == 1 ? 0 : dy == 1 ? 1 : dx == -1 ? 2 : 3;
         for (int i = 0; i < count; i++)
             plans.add(new BuildPlan(x + i * dx, y + i * dy, rotation, belt));
         return plans;
+    }
+
+    /**
+     * Native perpendicular replacement, preserving the original conveyor's inputs.
+     */
+    public static boolean crossable(Building b, Team team, mindustry.world.Block belt) {
+        if (b.team != team || !(b.block instanceof Conveyor))
+            return false;
+        int x = b.tileX(), y = b.tileY(), dx = b.rotation % 2, dy = 1 - dx;
+        var back = b.back();
+        if (back == null || !(back.block instanceof Conveyor) || back.front() != b || b.front() == null)
+            return false;
+        for (int sign : new int[] { -1, 1 })
+            if (TransportNetwork.emits(Vars.world.build(x + dx * sign, y + dy * sign), x, y, null))
+                return false;
+        var plans = line(belt == null ? Blocks.conveyor : belt, x - dx, y - dy, dx, dy, 3);
+        return plans.first().block.getReplacement(plans.get(1), plans) == Blocks.junction
+                && Build.validPlace(Blocks.junction, team, x, y, 0);
     }
 
     static void capture(LayoutGrid g, Team team, Item item) {
@@ -37,19 +55,7 @@ final class PlacementRules {
                 if (b != null && b.team == team && b.block instanceof Conveyor && !g.free[p] && g.residual[p] == 0
                         && cross) {
                     int dx = b.rotation % 2, dy = 1 - dx;
-                    // Don't cut a corner or a side feed on the original line.
-                    var back = b.back();
-                    if (back == null || !(back.block instanceof Conveyor) || back.front() != b || b.front() == null)
-                        continue;
-                    boolean side = false;
-                    for (int sign : new int[] { -1, 1 })
-                        if (TransportNetwork.emits(Vars.world.build(wx + dx * sign, wy + dy * sign), wx, wy, null))
-                            side = true;
-                    if (side)
-                        continue;
-                    var plans = line(g.belt == null ? Blocks.conveyor : g.belt, wx - dx, wy - dy, dx, dy, 3);
-                    if (plans.first().block.getReplacement(plans.get(1), plans) == Blocks.junction
-                            && Build.validPlace(Blocks.junction, team, wx, wy, 0)) {
+                    if (crossable(b, team, g.belt)) {
                         // This is a proposed replacement, not an installed junction.
                         g.installedPath[p] = false;
                         g.axis[p] = dx + dy * g.width;

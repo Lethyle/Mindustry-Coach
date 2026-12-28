@@ -126,11 +126,17 @@ final class PlacementRenderer {
     private static final Color editColor = Color.valueOf("9275ff");
     private final java.util.Set<Integer> highlightedRun = new java.util.HashSet<>();
     private mod.mining.ConveyorEdit highlightedEdit;
+    private final java.util.Set<Integer> previewTiles = new java.util.HashSet<>();
+    private java.util.List<int[]> drawnPath;
     mod.mining.ConveyorEdit gesture, hoverEdit;
     mod.planning.Delivery hover;
     boolean legal;
 
+    mod.mining.ConveyorEdit displayed;
+
     private void render() {
+        if (mod.TileDetection.pvp())
+            return;
         if (hover != null && !Vars.state.isMenu()) {
             float s = Vars.tilesize, z = Draw.z();
             float x = (hover.left + (hover.size - 1) * .5f) * s, y = (hover.bottom + (hover.size - 1) * .5f) * s;
@@ -218,15 +224,25 @@ final class PlacementRenderer {
             Draw.reset();
             Draw.z(old);
         }
-        var highlight = gesture == null && !diagnostic && !drillsOnly ? hoverEdit : null;
+        var highlight = diagnostic || drillsOnly ? null
+                : gesture == null ? hoverEdit : gesture.target() == null || gesture.unchanged() ? gesture : null;
         if (highlight != highlightedEdit) {
             highlightedEdit = highlight;
             highlightedRun.clear();
             if (highlight != null && !highlight.endpoint && !highlight.output())
-                for (var link : highlight.segment())
+                for (var link : highlight == hoverEdit || highlight.target() == null ? highlight.highlight()
+                        : highlight.segment())
                     highlightedRun.add(arc.math.geom.Point2.pack(link.x, link.y));
         }
         int style = OverlaySettings.style();
+        var preview = gesture == null ? null : gesture.path();
+        if (drawnPath != preview) {
+            drawnPath = preview;
+            previewTiles.clear();
+            if (preview != null)
+                for (int[] link : preview)
+                    previewTiles.add(arc.math.geom.Point2.pack(link[0], link[1]));
+        }
         float oldZ = Draw.z();
         try {
             Draw.z(Layer.groundUnit - 1f);
@@ -261,8 +277,12 @@ final class PlacementRenderer {
                 int key = arc.math.geom.Point2.pack(step.x, step.y);
                 boolean pickup = local.contains(key);
                 float alpha = !diagnostic && (drillsOnly || collectionOnly && !pickup) ? .13f : .92f;
-                if (gesture != null && !gesture.path().isEmpty() && gesture.replaced(step.x, step.y))
-                    alpha = .14f;
+                if (gesture != null && !gesture.path().isEmpty() && gesture.replaced(step.x, step.y)) {
+                    // Ghost only vacated cells, never an old elbow under its replacement.
+                    if (gesture.sliding() && previewTiles.contains(key))
+                        continue;
+                    alpha = .20f;
+                }
                 if (exits.contains(key)) {
                     boolean available = HeatmapGenerator.layout.reserved.contains(key);
                     Draw.color(rates.selected(key) ? Color.gold : available ? Color.lightGray : footprint, alpha);
@@ -327,7 +347,8 @@ final class PlacementRenderer {
 
                 Draw.reset();
             }
-            if (gesture != null && gesture.target() != null) {
+            displayed = gesture;
+            if (gesture != null && gesture.target() != null && !gesture.unchanged()) {
                 Draw.z(Layer.overlayUI);
                 Draw.color(
                         gesture.path().isEmpty() ? Color.scarlet : gesture.changesManual() ? Color.orange : editColor);
@@ -336,8 +357,18 @@ final class PlacementRenderer {
                     previewRun(gesture.offset(), style, s);
                 previewRun(gesture.path(), style, s);
                 var dest = gesture.target();
-                Lines.square(dest.x * s, dest.y * s, .46f * s);
-                Lines.square(gesture.origin.x * s, gesture.origin.y * s, .46f * s, 45);
+                if (!gesture.sliding() || gesture.path().isEmpty()) {
+                    Lines.square(dest.x * s, dest.y * s, .46f * s);
+                    Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);
+                } else {
+                    float gx = gesture.grab().x * s, gy = gesture.grab().y * s;
+                    Lines.stroke(OverlaySettings.stroke(.11f * s));
+                    Draw.color(Color.black, .65f);
+                    Lines.square(gx, gy, .34f * s, 45);
+                    Lines.stroke(OverlaySettings.stroke(.06f * s));
+                    Draw.color(editColor);
+                    Lines.square(gx, gy, .34f * s, 45);
+                }
             } else if (!drillsOnly && !diagnostic)
                 rates.draw(collectionOnly);
         } finally {
@@ -351,7 +382,17 @@ final class PlacementRenderer {
         int inlet = -1;
         for (var a : run) {
             int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
-            if (style == 0 || dir < 0)
+            if (gesture.retained(a)) {
+                inlet = (dir + 2) % 4;
+                continue;
+            }
+            if (a[5] == 2) {
+                float x = a[0] * s, y = a[1] * s;
+                Lines.square(x, y, .43f * s);
+                Lines.line(x - .32f * s, y, x + .32f * s, y);
+                Lines.line(x, y - .32f * s, x, y + .32f * s);
+                inlet = (dir + 2) % 4;
+            } else if (style == 0 || dir < 0)
                 arrow(a[0], a[1], a[2], a[3], s);
             else {
                 int mask = (1 << dir) | (inlet < 0 ? 0 : 1 << inlet);

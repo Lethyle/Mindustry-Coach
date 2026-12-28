@@ -12,6 +12,8 @@ public final class NativeQueue {
     }
 
     public static String submit(BuildPlan plan) {
+        if (mod.TileDetection.pvp())
+            return "Coach disabled in PvP";
         var unit = Vars.player.unit();
         if (unit == null || Vars.player.dead() || !unit.canBuild())
             return "Select a builder first";

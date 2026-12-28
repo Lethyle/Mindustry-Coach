@@ -53,12 +53,17 @@ public class GameGUI implements InputProcessor {
     private int downX, downY;
     private mod.planning.layout.ProductionGraph.Link tappedOutput;
 
+    private final arc.func.Boolp editingLock = () -> renderer.gesture != null && branchMenu == null
+            && root != null && !Vars.state.isMenu() && !mod.TileDetection.pvp();
+    private mindustry.input.InputHandler lockedInput;
+
     private void cancelBelt() {
         if (branchMenu != null)
             branchMenu.remove();
         orienting = false;
         branchMenu = null;
-        renderer.gesture = null;
+        renderer.gesture = renderer.displayed = pressedEdit = null;
+        axis = 0;
         wheelDirection = false;
         tappedOutput = null;
         draggingBelt = false;
@@ -195,12 +200,49 @@ public class GameGUI implements InputProcessor {
                 Math.max(0, Core.scene.getWidth() - branchMenu.getWidth())), Math.max(0, y));
     }
 
+    private mod.mining.ConveyorEdit pressedEdit;
+    private Table hints;
+    private int axis, pointerX, pointerY;
+
     private void dragBelt(int x, int y) {
+        pointerX = x;
+        pointerY = y;
         if (!draggingBelt && Mathf.len(x - downX, y - downY) < Scl.scl(5))
             return;
         draggingBelt = true;
         var edit = renderer.gesture;
-        var dest = Core.scene.hasMouse(x, y) ? null : destinationAt(x, y);
+        var dest = Core.scene.hasMouse(x, y) ? null : destinationAt(x, y, edit.endpoint || edit.branch);
+        if (!edit.endpoint && !edit.branch && !edit.output() && pressedEdit != null) {
+            var start = pressedEdit.origin;
+            var corner = pressedEdit.corner();
+            int dx = Math.abs(x - downX), dy = Math.abs(y - downY);
+            if (dest != null && dest.x == start.x && dest.y == start.y)
+                axis = 0;
+            else if (axis == 0 && Math.max(dx, dy) >= Scl.scl(5) && (dx != dy || dx > Scl.scl(12)))
+                axis = dx >= dy ? 1 : 2;
+            boolean waypoint = Core.input.alt(), strict = !waypoint && Core.input.shift();
+            if (!waypoint && corner != null && axis == 0) {
+                renderer.gesture = pressedEdit;
+                return;
+            }
+            var link = !waypoint && corner != null && (start.x == start.tx) != (axis == 1) ? corner : start;
+            if (edit != pressedEdit && edit.origin == link && edit.slide == !waypoint
+                    && edit.restricted == strict && java.util.Objects.equals(dest, edit.target()))
+                return;
+            // Keep the last drawn candidate immutable until another frame replaces it.
+            if (edit == pressedEdit || edit == renderer.displayed || edit.origin != link
+                    || edit.slide != !waypoint || edit.restricted != strict) {
+                edit = mod.mining.ConveyorEdit.begin(pressedEdit.base, link.x, link.y, false);
+                if (edit == null) {
+                    cancelBelt();
+                    return;
+                }
+                edit.grabFrom(pressedEdit);
+                renderer.gesture = edit;
+            }
+            edit.slide = !waypoint;
+            edit.restricted = strict;
+        }
         if (dest != null && dest.building == null && (edit.endpoint || edit.branch)) {
             int dx = dest.x - edit.origin.x, dy = dest.y - edit.origin.y;
             int preferred = wheelDirection ? rotation
@@ -218,7 +260,7 @@ public class GameGUI implements InputProcessor {
             return false;
         var previous = renderer.gesture.target();
         dragBelt(x, y);
-        if (!java.util.Objects.equals(previous, renderer.gesture.target()))
+        if (renderer.gesture != null && !java.util.Objects.equals(previous, renderer.gesture.target()))
             renderer.debug.record("drag", x, y, "preview");
         return true;
     }
@@ -285,11 +327,13 @@ public class GameGUI implements InputProcessor {
         state = -1;
     }
 
-    private mod.planning.Delivery destinationAt(int x, int y) {
+    private mod.planning.Delivery destinationAt(int x, int y, boolean snap) {
         var pt = Core.input.mouseWorld(x, y);
         var tile = Vars.world.tileWorld(pt.x, pt.y);
         if (tile == null)
             return null;
+        if (!snap)
+            return new mod.planning.Delivery(null, tile.x, tile.y, 0);
         var b = tile.build;
         int u = tile.x, v = tile.y, dir = rotation;
         if (b != null) {
@@ -315,7 +359,7 @@ public class GameGUI implements InputProcessor {
     }
 
     private void preview(int x, int y) {
-        renderer.hover = destinationAt(x, y);
+        renderer.hover = destinationAt(x, y, true);
         if (renderer.hover == null)
             return;
         renderer.legal = false;
@@ -369,6 +413,15 @@ public class GameGUI implements InputProcessor {
                 + (movementInput(KeyCode.mouseLeft) ? "+left-moves" : "");
         Events.on(mindustry.game.EventType.ClientLoadEvent.class, e -> OverlaySettings.install());
         Events.on(WorldLoadEvent.class, e -> Core.app.post(this::install));
+        Events.run(mindustry.game.EventType.Trigger.update, () -> {
+            if (mod.TileDetection.pvp()) {
+                if (root != null) {
+                    remove();
+                    renderer.debug.reset();
+                }
+            } else if (root == null && !Vars.state.isMenu() && Vars.player != null && Vars.ui != null)
+                install();
+        });
         Events.on(StateChangeEvent.class, e -> {
             if (e.to == mindustry.core.GameState.State.menu)
                 Core.app.post(this::remove);
@@ -376,7 +429,7 @@ public class GameGUI implements InputProcessor {
     }
 
     private void install() {
-        if (Vars.state.isMenu())
+        if (Vars.state.isMenu() || mod.TileDetection.pvp())
             return;
         aim(false);
         selectVein = null;
@@ -409,10 +462,26 @@ public class GameGUI implements InputProcessor {
         root.addChild(tab);
         root.addChild(panel);
         root.addChild(drillMenu);
+        hints = new Table(Styles.black6);
+        hints.touchable = Touchable.disabled;
+        var label = hints.label(this::editHint).pad(5).get();
+        label.setAlignment(arc.util.Align.center);
+        hints.update(() -> {
+            hints.visible = renderer.visible() && renderer.planRequested() && !renderer.debug.active()
+                    && (renderer.gesture != null || renderer.hoverEdit != null) && branchMenu == null
+                    && !PlannerNotice.visible() && !Core.scene.hasDialog();
+            if (!hints.visible)
+                return;
+            hints.pack();
+            hints.setPosition(Core.scene.getWidth() / 2f, Core.scene.getHeight() - Scl.scl(70), arc.util.Align.top);
+        });
+        root.addChild(hints);
         root.visible(() -> Vars.ui.hudfrag.shown && !Vars.state.isMenu());
         root.update(this::update);
         Vars.ui.hudGroup.addChild(root);
         root.toBack();
+        lockedInput = Vars.control.input;
+        lockedInput.addLock(editingLock);
         Core.input.getInputProcessors().insert(0, this);
     }
 
@@ -483,6 +552,8 @@ public class GameGUI implements InputProcessor {
             pickaxe.dispose();
             pickaxe = null;
         }
+        lockedInput.inputLocks.remove(editingLock, true);
+        lockedInput = null;
         Core.input.removeProcessor(this);
         renderer.debug.remove();
         root.remove();
@@ -491,7 +562,8 @@ public class GameGUI implements InputProcessor {
     }
 
     private boolean available() {
-        return root != null && Vars.ui.hudfrag.shown && !Vars.state.isMenu() && !Core.scene.hasDialog()
+        return !mod.TileDetection.pvp() && root != null && Vars.ui.hudfrag.shown && !Vars.state.isMenu()
+                && !Core.scene.hasDialog()
                 && !Core.scene.hasKeyboard();
     }
 
@@ -508,19 +580,29 @@ public class GameGUI implements InputProcessor {
 
     private String editHint() {
         var e = renderer.gesture != null ? renderer.gesture : renderer.hoverEdit;
-        if (renderer.gesture != null && draggingBelt && e.changesManual())
-            return "Changes previous edits\nCtrl+Z to undo";
-        if (renderer.gesture != null && draggingBelt && e.path().isEmpty())
+        if (e == null)
+            return "";
+        if (draggingBelt && e.changesManual())
+            return "Changes previous edits     Ctrl+Z to undo";
+        if (draggingBelt && e.target() != null && !e.unchanged() && e.path().isEmpty())
             return e.explanation();
-        if (e != null && e.endpoint)
+        if (e.endpoint)
             return e.researchHint != null ? e.researchHint : "Drag to move destination";
-        if (e != null && e.output())
-            return "Drag diamond to move output\nClick to select";
+        if (e.output())
+            return "Drag diamond to move output     Click to select";
+        if (e.branch)
+            return "Drag to branch";
+        if (draggingBelt && e.target() != null) {
+            if (!e.slide)
+                return "Routing through cursor     Release Alt to slide";
+            if (e.restricted)
+                return "Preserving corners     Release Shift to simplify";
+            return "Moving segment     Shift to preserve corners     Alt to route through cursor";
+        }
         String hint = mod.mining.ConveyorEdit.branchHint();
-        if (Core.input.ctrl() && hint != null)
-            return hint;
-        return (Core.input.shift() ? "Drag through a waypoint" : "Drag: slide   Shift: reroute")
-                + "\n" + (hint == null ? "Ctrl+drag to branch" : hint);
+        return (e.corner() == null ? "Drag to move segment" : "Drag horizontally or vertically")
+                + "     Shift to preserve corners\nAlt to route through cursor     "
+                + (hint == null ? "Ctrl to branch" : hint);
     }
 
     private void pick() {
@@ -658,7 +740,10 @@ public class GameGUI implements InputProcessor {
                         clicked = true;
                         return true;
                     }
-                    renderer.gesture.slide = !Core.input.shift();
+                    renderer.displayed = null;
+                    pressedEdit = renderer.gesture;
+                    renderer.gesture.slide = !Core.input.alt();
+                    axis = 0;
                     downX = x;
                     downY = y;
                     tappedOutput = renderer.outputAt(tile.x, tile.y);
@@ -736,14 +821,25 @@ public class GameGUI implements InputProcessor {
                 return true;
             }
             var edit = renderer.gesture;
-            dragBelt(x, y);
+            if (edit.endpoint || edit.branch || edit.output())
+                dragBelt(x, y);
+            else if (draggingBelt) {
+                var shown = renderer.displayed;
+                if (shown == null || shown == pressedEdit || !shown.current() || edit == pressedEdit
+                        || edit.unchanged() || Core.scene.hasMouse(x, y)) {
+                    cancelBelt();
+                    return true;
+                }
+                renderer.gesture = edit = shown;
+            }
             renderer.debug.record("up", x, y, draggingBelt ? "drop" : "tap");
             if (!draggingBelt) {
                 if (tappedOutput != null)
                     renderer.pin(tappedOutput);
                 cancelBelt();
             } else if (edit.path().isEmpty()) {
-                PlannerNotice.show(edit.explanation(), 2f);
+                if (!edit.unchanged())
+                    PlannerNotice.show(edit.explanation(), 2f);
                 cancelBelt();
             } else if ((edit.endpoint || edit.branch) && edit.target().building == null)
                 chooseDirection();
@@ -1208,7 +1304,6 @@ public class GameGUI implements InputProcessor {
                                 .growX()
                                 .row();
                         if (layout.editable()) {
-                            t.label(this::editHint).wrap().width(w - 32).left().row();
                             t.label(() -> layout.evaluation != null && !layout.evaluation.finished
                                     ? "[lightgray]Calculating flow..."
                                     : layout.simulated() ? "[lightgray]Simulated belt flow"
@@ -1302,9 +1397,18 @@ public class GameGUI implements InputProcessor {
             return true;
         if (old.base != HeatmapGenerator.layout || HeatmapGenerator.awaitingPlan())
             return false;
-        var next = mod.mining.ConveyorEdit.begin(old.base, old.pressed.x, old.pressed.y, old.branch);
+        var start = pressedEdit == null ? old.pressed : pressedEdit.pressed;
+        var next = mod.mining.ConveyorEdit.begin(old.base, start.x, start.y, old.branch);
         if (next == null)
             return false;
+        pressedEdit = next;
+        renderer.displayed = null;
+        if (!old.endpoint && !old.branch && !old.output()) {
+            renderer.gesture = next;
+            if (draggingBelt)
+                dragBelt(pointerX, pointerY);
+            return renderer.gesture != null;
+        }
         next.slide = old.slide;
         if (old.target() != null && !next.preview(old.target()) && branchMenu != null)
             return false;
@@ -1319,10 +1423,15 @@ public class GameGUI implements InputProcessor {
             if (!refreshGesture() || !filtering && !available() || !renderer.visible()
                     || renderer.debug.active()) {
                 renderer.debug.record("cancel", Core.input.mouseX(), Core.input.mouseY(),
-                        renderer.gesture.current() ? "ui" : "world-or-plan");
+                        renderer.gesture != null && renderer.gesture.current() ? "ui" : "world-or-plan");
                 cancelBelt();
             } else if (branchMenu != null)
                 positionBranch();
+            else if (draggingBelt && !renderer.gesture.endpoint && !renderer.gesture.output()
+                    && !renderer.gesture.branch
+                    && (renderer.gesture.slide == Core.input.alt()
+                            || renderer.gesture.restricted != (!Core.input.alt() && Core.input.shift())))
+                dragBelt(pointerX, pointerY);
         }
         float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
         int w = Math.min(336, (int) (sw / Scl.scl()) - 8);

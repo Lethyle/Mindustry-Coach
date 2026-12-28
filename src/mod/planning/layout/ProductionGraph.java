@@ -273,6 +273,8 @@ public final class ProductionGraph {
         for (Producer p : producers) {
             int left = p.x + grid.offset, bottom = p.y + grid.offset;
             for (Link e : run) {
+                if (e.kind == 2)
+                    continue;
                 int dx = Math.max(0, Math.max(left - e.x, e.x - left - grid.side + 1));
                 int dy = Math.max(0, Math.max(bottom - e.y, e.y - bottom - grid.side + 1));
                 if (dx + dy != 1 || p.contacts.stream().anyMatch(c -> c[0] == e.x && c[1] == e.y))

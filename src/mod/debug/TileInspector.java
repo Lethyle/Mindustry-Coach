@@ -79,6 +79,8 @@ public class TileInspector {
     }
 
     private void performTileCheck() {
+        if (mod.TileDetection.pvp())
+            return;
         if (Vars.world == null || Vars.world.width() == 0) {
             Log.info("CheckTiles: world not loaded, skipping");
             return;

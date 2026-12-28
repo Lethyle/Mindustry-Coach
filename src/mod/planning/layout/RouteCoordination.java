@@ -117,6 +117,11 @@ public final class RouteCoordination {
 
     static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
             IntPredicate goal, IntUnaryOperator distance, java.util.Map<Integer, Integer> lanes) {
+        return path(g, start, turn, prev, align, allowed, goal, distance, lanes, false);
+    }
+
+    public static int path(LayoutGrid g, int start, int turn, int[] prev, boolean align, IntPredicate allowed,
+            IntPredicate goal, IntUnaryOperator distance, java.util.Map<Integer, Integer> lanes, boolean enforceAxis) {
         int[] dirs = { 1, g.width, -1, -g.width };
         Path[] best = new Path[g.size];
         var open = new java.util.PriorityQueue<Path>();
@@ -136,6 +141,8 @@ public final class RouteCoordination {
                 if (g.requiredTarget[u] != 0 && g.requiredTarget[u] != v)
                     continue;
                 if (!goal.test(v) && (g.destination[v] || !g.free[v] || g.installedPath[v] || !allowed.test(v)))
+                    continue;
+                if (enforceAxis && (!g.allows(u, v - u) || !g.allows(v, v - u)))
                     continue;
                 if (distance == null && best[v] != null && best[v].compareTo(path) <= 0)
                     continue;

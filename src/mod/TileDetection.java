@@ -22,19 +22,30 @@ public class TileDetection extends Mod {
     private final mod.planning.PlanningQueue planning = new mod.planning.PlanningQueue();
     private final ScanScheduler scheduler = new ScanScheduler(this::capture);
 
+    public static boolean pvp() {
+        return Vars.state != null && Vars.state.rules != null && Vars.state.rules.pvp;
+    }
+
+    private boolean loaded;
+
+    private void restart() {
+        scheduler.stop();
+        planning.reset();
+        HeatmapGenerator.reset();
+        scanner = loaded && !pvp() ? new WorldScanner() : null;
+        if (scanner != null)
+            scheduler.start();
+    }
+
     public TileDetection() {
         Events.on(WorldLoadEvent.class, event -> {
-            planning.reset();
-            HeatmapGenerator.reset();
-            scanner = new WorldScanner();
-            scheduler.start();
+            loaded = true;
+            restart();
         });
         Events.on(EventType.StateChangeEvent.class, event -> {
             if (event.to == mindustry.core.GameState.State.menu) {
-                scheduler.stop();
-                planning.reset();
-                scanner = null;
-                HeatmapGenerator.reset();
+                loaded = false;
+                restart();
             }
         });
         new PlanningEvents(tile -> {
@@ -42,7 +53,12 @@ public class TileDetection extends Mod {
                 scanner.mark(tile);
             changed();
         }, this::changed, () -> planning.explicit(scheduler::request));
-        Events.run(EventType.Trigger.update, planning::prepare);
+        Events.run(EventType.Trigger.update, () -> {
+            if (loaded && (scanner != null) == pvp())
+                restart();
+            if (scanner != null)
+                planning.prepare();
+        });
         new TileInspector();
         new GameGUI();
     }
@@ -55,7 +71,7 @@ public class TileDetection extends Mod {
     }
 
     private Runnable capture() {
-        if (scanner == null || Vars.world.width() == 0)
+        if (scanner == null || pvp() || Vars.world.width() == 0)
             return null;
         long start = System.nanoTime();
         WorldSnapshot map = scanner.capture();
