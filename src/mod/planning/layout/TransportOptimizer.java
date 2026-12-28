@@ -18,11 +18,12 @@ final class TransportOptimizer {
     private final boolean[] reserved;
     private final int[] order;
     LayoutResult best;
-    private LayoutResult runnerUp;
+    private final RefinementPool pool = new RefinementPool();
     int attempts;
     private int minimumLines;
     private float remainder;
     private boolean alternate;
+    private int repairTrials;
 
     TransportOptimizer(LayoutGrid grid) {
         g = grid;
@@ -34,6 +35,7 @@ final class TransportOptimizer {
     }
 
     void evaluate(DrillCoverageSearch pack, int coverage) {
+        SearchAudit.count("packing");
         cached = false;
         int n = 0;
         LayoutResult base = new LayoutResult();
@@ -83,6 +85,16 @@ final class TransportOptimizer {
                 routes.preferRim = true;
                 partition(pack, base, n, n, false);
                 routes.preferRim = false;
+            }
+            // A failed packing may have chosen the wrong parent at a tied fork.
+            // Rebuild its forest without consuming the ordinary partition budget.
+            if (n > 1 && !g.hasResidual && repairTrials < 4
+                    && (best == null || best.coverage < coverage || best.overload > .00001f)) {
+                repairTrials++;
+                SearchAudit.count("reversePickup");
+                routes.reverseSweep = true;
+                build(pack, base, n, n, true, false);
+                routes.reverseSweep = false;
             }
             if (g.hasResidual && (best == null || best.overload > .00001f || best.ports > 0)) {
                 // Seed the search only from trunks with room for the whole group.
@@ -182,7 +194,7 @@ final class TransportOptimizer {
             }
             CollectionRoutes tree = routes;
             // Cut positions change the collected producers, not the initial reverse paths.
-            if (!routes.preferRim && start == 0 && !consolidate && routes.reuseDemand == 0
+            if (!routes.reverseSweep && !routes.preferRim && start == 0 && !consolidate && routes.reuseDemand == 0
                     && routes.requiredCapacity == 0) {
                 if (first == null) {
                     first = new CollectionRoutes(g);
@@ -203,8 +215,10 @@ final class TransportOptimizer {
                 int p = order[reverse ? n - 1 - end : end];
                 if (load + g.score[p] * g.unitRate > g.beltRate + .00001f)
                     break;
-                if (!tree.attach(p, true))
+                if (!tree.attach(p, true)) {
+                    SearchAudit.count("pickupFailed");
                     return;
+                }
                 load += g.score[p] * g.unitRate;
                 end++;
             }
@@ -240,52 +254,20 @@ final class TransportOptimizer {
 
     private void consider(LayoutResult r) {
         boolean valid = quality.assess(r);
+        SearchAudit.count(valid ? "validRoute" : "invalidRoute");
         criterion = "First feasible";
         boolean wins = valid && (best == null || better(r, best));
         if (g.trace != null)
             g.trace.assessed(r, valid, wins, quality, criterion);
         if (!valid)
             return;
-        // Transport variants often share one packing. Reserve the second refinement
-        // for a different set of anchors, regardless of enumeration order.
-        if (wins) {
-            LayoutResult previous = best;
+        pool.offer(r, this);
+        if (wins)
             best = r;
-            if (previous != null && !sameFootprint(previous, r))
-                runnerUp = previous;
-        } else if ((runnerUp == null || better(r, runnerUp)) && !sameFootprint(r, best)) {
-            runnerUp = r;
-        }
     }
 
-    private boolean sameFootprint(LayoutResult a, LayoutResult b) {
-        if (a.placements.size() != b.placements.size())
-            return false;
-        // Most comparisons are variants of the very same ordered packing.
-        if (a.placements.equals(b.placements))
-            return true;
-        for (int[] anchor : a.placements) {
-            boolean found = false;
-            for (int[] other : b.placements)
-                if (anchor[0] == other[0] && anchor[1] == other[1]) {
-                    found = true;
-                    break;
-                }
-            if (!found)
-                return false;
-        }
-        return true;
-    }
-
-    // One extra solve at most. Only reopen a close transport decision between
-    // equally productive layouts. Three penalty units correspond to two bends.
-    LayoutResult challenger() {
-        if (runnerUp == null || best.links.isEmpty() || best.coverage != runnerUp.coverage
-                || best.placements.size() != runnerUp.placements.size()
-                || Math.abs(best.overload - runnerUp.overload) > .00001f || best.ports != runnerUp.ports
-                || best.sacrificed != runnerUp.sacrificed || runnerUp.penalty > best.penalty + 3f)
-            return null;
-        return runnerUp;
+    List<LayoutResult> challengers() {
+        return pool.select(best, this);
     }
 
     private String criterion;

@@ -1,0 +1,39 @@
+/*
+ * Count search work for one diagnostic replay, without mixing background requests.
+ *
+ * Referenced by DrillCoverageSearch, TransportOptimizer, CandidateRanking and replay tools.
+ * Uses ThreadLocal and ordered counters.
+ */
+package mod.planning.layout;
+
+import java.util.*;
+
+public final class SearchAudit implements AutoCloseable {
+    private static final ThreadLocal<SearchAudit> active = new ThreadLocal<>();
+    private final Map<String, Long> counts = new TreeMap<>();
+
+    private SearchAudit() {
+    }
+
+    public static SearchAudit start() {
+        if (active.get() != null)
+            throw new IllegalStateException("Nested audit");
+        var audit = new SearchAudit();
+        active.set(audit);
+        return audit;
+    }
+
+    public static void count(String key) {
+        var audit = active.get();
+        if (audit != null)
+            audit.counts.merge(key, 1L, Long::sum);
+    }
+
+    public Map<String, Long> snapshot() {
+        return new TreeMap<>(counts);
+    }
+
+    public void close() {
+        active.remove();
+    }
+}

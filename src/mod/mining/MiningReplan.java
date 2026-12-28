@@ -82,6 +82,8 @@ final class MiningReplan {
         if (all && !current.deliveryOnly && base.exports() == count && Objects.equals(base.destination, q.delivery))
             options.add(current.transport && !base.transport ? base.transportPreview()
                     : q.target == null ? base : base.copy());
+        var placements = new CandidateRanking.Placements();
+        options.forEach(placements::accept);
         byte[] fixture = locked || q.modular ? null : new LayoutFixture(site, vein.tiles.size()).encodeLocal();
         List<ProductionGraph> retained = new ArrayList<>();
         retained.add(base.graph());
@@ -124,9 +126,12 @@ final class MiningReplan {
                 layout.strategy = "Collection";
                 if (layout.exports() != count)
                     continue;
-                if (options.stream().noneMatch(o -> Arrays.deepEquals(o.links.toArray(), layout.links.toArray())))
-                    options.add(current.deliveryOnly ? layout.deliveryPreview()
-                            : current.transport ? layout.transportPreview() : layout);
+                if (options.stream().noneMatch(o -> Arrays.deepEquals(o.links.toArray(), layout.links.toArray()))) {
+                    var candidate = current.deliveryOnly ? layout.deliveryPreview()
+                            : current.transport ? layout.transportPreview() : layout;
+                    if (placements.accept(candidate))
+                        options.add(candidate);
+                }
             }
         }
         return finish(options, current, q, all);

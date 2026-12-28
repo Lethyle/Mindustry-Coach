@@ -65,7 +65,10 @@ final class RouteNeighbors {
         if (protection.apply(vein) == Protection.LOCAL) {
             if (query != null && !query.bridges)
                 MiningVariants.noBridges(peer);
-            return new MiningLayout(new LayoutSearch(peer).collect(vein.tiles.size()), drill);
+            var local = new MiningLayout(new LayoutSearch(peer).collect(vein.tiles.size()), drill);
+            local.input = peer;
+            local.vein = vein;
+            return local;
         }
         return MiningPlanner.solve(peer, vein, drill, map, blocked, true, query);
     }
@@ -105,6 +108,10 @@ final class RouteNeighbors {
                     }
                 }
             }
+            // The upstream network can be essential even outside the drill rim.
+            // Delivery beyond the handoff remains free to move.
+            for (var link : peer.graph().collection)
+                mark(g, link.x, link.y, false);
             for (int[] a : peer.links) {
                 mark(g, a[0], a[1], a[5] == 0);
                 if (a[5] == 3) {

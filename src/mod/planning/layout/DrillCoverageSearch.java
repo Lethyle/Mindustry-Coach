@@ -305,13 +305,19 @@ final class DrillCoverageSearch {
                         }
                     }
                     if (forced > loss[depth]) {
+                        SearchAudit.count("lossBound");
                         back();
                         continue;
                     }
                     if (k < 0) {
                         pivot[depth] = -2;
-                        if (loss[depth] == 0 && count > 0 && openLanes())
-                            return true;
+                        if (loss[depth] == 0 && count > 0) {
+                            if (openLanes()) {
+                                SearchAudit.count("complete");
+                                return true;
+                            }
+                            SearchAudit.count("closedLeaf");
+                        }
                         continue;
                     }
                     pivot[depth] = k;
@@ -342,8 +348,17 @@ final class DrillCoverageSearch {
                 move[depth] = p;
                 pivot[depth] = -1;
                 loss[depth] = loss[depth - 1] - (p < 0 ? 1 : 0);
-                if (p > 0 && (!accessible() || !outletBudget(loss[depth]) || count % 4 == 0 && !openLanes()))
+                if (p > 0) {
+                    if (!accessible())
+                        SearchAudit.count("inaccessible");
+                    else if (!outletBudget(loss[depth]))
+                        SearchAudit.count("outletBound");
+                    else if (count % 4 == 0 && !openLanes())
+                        SearchAudit.count("closedBranch");
+                    else
+                        continue;
                     back();
+                }
             }
             return false;
         } finally {

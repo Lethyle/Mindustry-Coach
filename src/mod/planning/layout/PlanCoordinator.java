@@ -95,7 +95,8 @@ final class PlanCoordinator {
         LayoutResult best = retry.get();
         if (allowRebuild && best == null && blocked && g.fixed.isEmpty() && plan.streams > 1)
             best = rebuild();
-        if (best == null || worsensCrossings(best))
+        if (best == null || best.coverage < plan.coverage || best.overload > plan.overload + .00001f
+                || worsensCrossings(best))
             return plan;
         return prefer(best, plan) ? best : plan;
     }

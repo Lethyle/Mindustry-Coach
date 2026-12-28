@@ -19,7 +19,7 @@ public final class CollectionRoutes {
     private final int[] maxSteps, seeds, targets;
     private int seedCount, range;
     private boolean protect, installedOnly;
-    boolean jumpOccupied, preferRim;
+    boolean jumpOccupied, preferRim, reverseSweep;
     float reuseDemand, requiredCapacity;
 
     private boolean reuse(int p) {
@@ -143,7 +143,8 @@ public final class CollectionRoutes {
                 if (sources != null && (head & 255) == 0 && settled(sources, count, occupied, reserved))
                     return;
                 int p = queue[head];
-                for (int i = 0; i < directions.length; i++) {
+                for (int stepIndex = 0; stepIndex < directions.length; stepIndex++) {
+                    int i = reverseSweep ? directions.length - 1 - stepIndex : stepIndex;
                     int d = directions[i];
                     if (receiver[p] || reuse(p) && next[p] == p + d)
                         continue;

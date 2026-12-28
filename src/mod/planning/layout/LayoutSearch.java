@@ -258,9 +258,9 @@ public final class LayoutSearch {
                 mod.planning.PlanTiming.record("lanes", System.nanoTime() - fallback);
             }
             if (optimizer.best != null) {
+                var shortlist = optimizer.challengers();
                 var result = refine(optimizer.best);
-                var challenger = optimizer.challenger();
-                if (challenger != null)
+                for (var challenger : shortlist)
                     result = compareRefined(optimizer, result, challenger);
                 if (site.hasResidual
                         && result.streams > Math.ceil((result.coverage * site.unitRate - .00001f) / site.beltRate))
@@ -313,6 +313,7 @@ public final class LayoutSearch {
             trace.selected = null;
             trace.winner(seed, "Alternative footprint");
         }
+        SearchAudit.count("extraRefinement");
         var trial = refine(seed);
         boolean wins = optimizer.better(trial, leader);
         if (trace != null) {

@@ -1,7 +1,7 @@
 /*
  * Deduplicate equivalent placements and compare measured delivery in stable candidate order.
  *
- * Referenced by MiningPlanner.
+ * Referenced by MiningPlanner and MiningReplan.
  * Uses MiningLayout, FlowEstimate, FlowNetwork.
  */
 package mod.mining;
@@ -13,18 +13,27 @@ import mod.planning.layout.FlowEstimate;
 
 final class CandidateRanking {
     static void uniquePlans(List<MiningLayout> choices) {
-        var seen = new HashSet<Map<Integer, List<Object>>>();
-        choices.removeIf(m -> {
+        var seen = new Placements();
+        choices.removeIf(m -> !seen.accept(m));
+    }
+
+    static final class Placements {
+        private final Set<Map<Integer, List<Object>>> seen = new HashSet<>();
+
+        boolean accept(MiningLayout m) {
             if (m.plan == null || m.plan.steps.isEmpty())
-                return false;
+                return true;
             var blocks = new HashMap<Integer, List<Object>>();
             for (var step : m.plan.steps) {
                 int pos = arc.math.geom.Point2.pack(step.x, step.y);
                 if (blocks.put(pos, Arrays.asList(step.block, step.rotation, step.config, m.filters.get(pos))) != null)
-                    return false;
+                    return true;
             }
-            return !seen.add(blocks);
-        });
+            if (seen.add(blocks))
+                return true;
+            mod.planning.layout.SearchAudit.count("duplicatePlan");
+            return false;
+        }
     }
 
     // Capture live dependencies together. Only private networks advance on the
@@ -34,6 +43,8 @@ final class CandidateRanking {
             return;
         long start = System.nanoTime();
         uniquePlans(choices);
+        for (var candidate : choices)
+            mod.planning.layout.SearchAudit.count("ranking");
         var pending = PlanRecovery.onGameThread(() -> {
             var jobs = new LinkedHashMap<MiningLayout, FlowNetwork>();
             for (var m : choices) {
