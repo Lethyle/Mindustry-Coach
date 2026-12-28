@@ -1,3 +1,9 @@
+/*
+ * Find straight gaps where existing transport can join a compatible route.
+ *
+ * Referenced by ItemRoutes, SideFeedIsolation.
+ * Uses LayoutGrid, TransportNetwork, LayoutResult.
+ */
 package mod.planning.layout;
 
 import java.util.BitSet;

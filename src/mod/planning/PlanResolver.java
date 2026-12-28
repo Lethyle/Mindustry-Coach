@@ -1,3 +1,9 @@
+/*
+ * Resolve a request by reusing suitable work or starting a fresh search.
+ *
+ * Referenced by MiningPlanner.
+ * Uses BuildPlan, PlanProgress, PlanRecovery.
+ */
 package mod.planning;
 
 import java.util.concurrent.*;

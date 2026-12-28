@@ -1,3 +1,9 @@
+/*
+ * Connect validated collectors to spare capacity and route independent outputs.
+ *
+ * Referenced by MiningPlanner, CollectorNetworkSearch, MiningLayout.
+ * Uses LayoutResult, ProductionGraph, LayoutGrid.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -42,8 +48,8 @@ public final class CollectorRouting {
     }
 
     private int extend(int start, int dir, IntPredicate goal, BitSet avoid) {
-        int end = RouteCoordination.path(g, start, dir, prev, true,
-                p -> open(p) && (avoid == null || !avoid.get(p)), goal);
+        int end = RouteCoordination.path(g, start, dir, prev, true, p -> open(p) && (avoid == null || !avoid.get(p)),
+                goal);
         if (end < 0)
             return -1;
         for (int q = end; q != start; q = prev[q])
@@ -261,9 +267,9 @@ public final class CollectorRouting {
             if (!valid || n != count || locked && evaluated.collection.size() != graph.collection.size())
                 continue;
             int gap = spread(evaluated);
-            if (best == null || r.overload < best.overload - .00001f || Math.abs(r.overload - best.overload) < .00001f
-                    && (r.penalty < best.penalty || r.penalty == best.penalty
-                            && (gap < bestGap || gap == bestGap && score > saturation))) {
+            if (best == null || r.overload < best.overload - .00001f
+                    || Math.abs(r.overload - best.overload) < .00001f && (r.penalty < best.penalty
+                            || r.penalty == best.penalty && (gap < bestGap || gap == bestGap && score > saturation))) {
                 bestGap = gap;
                 best = r;
                 saturation = score;

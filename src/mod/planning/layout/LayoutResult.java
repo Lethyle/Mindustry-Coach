@@ -1,3 +1,8 @@
+/*
+ * Carry a connected placement and its routes back in world coordinates.
+ *
+ * Referenced by CollectorNetworkSearch, LayoutSearch, PlanCoordinator.
+ */
 package mod.planning.layout;
 
 import java.util.ArrayList;

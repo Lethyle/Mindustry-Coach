@@ -1,3 +1,4 @@
+// Build the Java mod from src and package desktop resources using the version in mod.hjson.
 apply plugin: "java"
 
 base.archivesName = "MindustryCoach"

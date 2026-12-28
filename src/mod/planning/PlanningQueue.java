@@ -1,3 +1,9 @@
+/*
+ * Serialize active planning work and replace superseded waiting requests.
+ *
+ * Referenced by TileDetection.
+ * Uses HeatmapGenerator, WorldSnapshot, PlanPreparation.
+ */
 package mod.planning;
 
 import arc.Core;
@@ -60,6 +66,7 @@ public final class PlanningQueue {
 
     public void request(WorldSnapshot map) {
         if (running != null) {
+            // Coalesce scans during a solve. Only the newest snapshot needs another pass.
             pending = map;
             return;
         }

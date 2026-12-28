@@ -21,7 +21,9 @@ Choose **Queue plan** to build everything. To build in stages, use **Drills only
 | Highlight an output | Hover over its bar or endpoint. Click to pin it. |
 | Select several outputs | Shift-click their bars, then choose a destination. |
 | Change the number of delivery lines | Use the minus and plus buttons beside **Connected**. |
-| Move a route | Drag a planned belt through a free tile. |
+| Move a segment | Drag a belt sideways. At a corner, the drag direction selects the segment. |
+| Preserve corners | Hold Shift while dragging. |
+| Route through a tile | Hold Alt and drag through the desired tile. |
 | Move the collection point | Drag the gold diamond on a connected line. |
 | Move a destination | Drag the last belt. On open ground, choose an arrow or the center bullseye to keep the suggested direction. |
 | Add a branch | Ctrl-drag a belt or an available side of a planned distribution block. |
@@ -39,3 +41,7 @@ Open the mod settings to change the overlay style or how many flow values appear
 ## Report a routing problem
 
 Reproduce the issue, then open **Debug** and choose **Export**. Include what you expected to happen. The ZIP contains the map and build state, the plan, and up to 192 recent interactions while the plan was open. These include pointer positions, modifier keys, camera and interface state, and route decisions. Coach does not record typed messages. Review the export before sharing it.
+
+## Development
+
+See the [architecture guide](ARCHITECTURE.md) for the planning pipeline, editing controls, build instructions and verification steps.

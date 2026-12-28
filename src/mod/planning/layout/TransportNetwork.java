@@ -1,3 +1,8 @@
+/*
+ * Capture friendly transport connectivity and direction for routing decisions.
+ *
+ * Referenced by SideFeedIsolation, ItemRoutes, MiningDemand.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -171,12 +176,11 @@ public final class TransportNetwork {
             visits = 0;
             remaining = allocate(outputs, remaining);
             allocated.put(d.pos(), requested - remaining);
-            var report = new StringBuilder(item.name).append(" ore=").append(d.dominantItems)
-                    .append(" requested=").append(requested).append(" remaining=").append(remaining);
+            var report = new StringBuilder(item.name).append(" ore=").append(d.dominantItems).append(" requested=")
+                    .append(requested).append(" remaining=").append(remaining);
             for (var b : d.proximity)
                 if (b.block.outputsItems() || b instanceof CoreBuild)
-                    report.append(" ").append(b.tileX()).append(",").append(b.tileY()).append("/")
-                            .append(b.block.name)
+                    report.append(" ").append(b.tileX()).append(",").append(b.tileY()).append("/").append(b.block.name)
                             .append(!accepts(b, d) ? ":reject" : outputs.contains(b) ? ":routed" : ":dead-end");
             contacts.put(d.pos(), report.toString());
             if (remaining < requested)

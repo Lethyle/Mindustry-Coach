@@ -1,3 +1,9 @@
+/*
+ * Enumerate drill placements by branching on constrained ore tiles and tracking allowed loss.
+ *
+ * Referenced by LayoutSearch, TransportOptimizer, CoverageMemo.
+ * Uses LayoutGrid, CoverageBounds, CoverageMemo.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -7,7 +13,7 @@ import java.util.concurrent.CancellationException;
  * Resumable exact-loss enumeration. Each frame branches on the least flexible
  * uncovered target. An omitted cell cannot be claimed later in that branch.
  */
-final class CoverageSearch {
+final class DrillCoverageSearch {
     private final LayoutGrid g;
     private final int[][] options;
     private final int[] targets, pivot, cursor, move, loss;
@@ -39,12 +45,12 @@ final class CoverageSearch {
         }
     }
 
-    CoverageSearch(LayoutGrid grid) {
+    DrillCoverageSearch(LayoutGrid grid) {
         this(grid, java.util.stream.IntStream.range(0, grid.size).filter(p -> grid.target[p]).toArray());
         initialLoss = misses = loss[0] = CoverageBounds.minimumLoss(g, targets);
     }
 
-    CoverageSearch(LayoutGrid grid, int[] subset) {
+    DrillCoverageSearch(LayoutGrid grid, int[] subset) {
         g = grid;
         taken = new boolean[g.size];
         omitted = new boolean[g.size];
@@ -142,8 +148,8 @@ final class CoverageSearch {
         for (int i = 0; i < count; i++)
             coverage += g.score[chosen[i]];
         // A slightly smaller packing can deliver more when the best one stalls.
-        if (count > 0 && (optimizer.best == null ||
-                (optimizer.best.coverage - coverage) * g.unitRate <= optimizer.best.overload + .00001f))
+        if (count > 0 && (optimizer.best == null
+                || (optimizer.best.coverage - coverage) * g.unitRate <= optimizer.best.overload + .00001f))
             optimizer.evaluate(this, coverage);
     }
 

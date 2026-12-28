@@ -1,3 +1,8 @@
+/*
+ * Record inclusive request timings without affecting search decisions.
+ *
+ * Referenced by LayoutSearch, MiningPlanner, PlanRecovery.
+ */
 package mod.planning;
 
 import java.util.*;

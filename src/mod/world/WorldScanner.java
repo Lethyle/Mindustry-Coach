@@ -1,3 +1,9 @@
+/*
+ * Update the map representation as terrain and buildings change.
+ *
+ * Referenced by TileDetection, PlanningCase.
+ * Uses BlockRegistry, ScanStatistics, TileClassifier.
+ */
 package mod.world;
 
 import java.util.*;
@@ -86,6 +92,7 @@ public final class WorldScanner {
         } else {
             for (int p = dirty.nextSetBit(0); p >= 0; p = dirty.nextSetBit(p + 1)) {
                 int y = p / w, x = p - y * w, base = ((h - 1 - y) * w + x) * COUNT;
+                // The old channels still describe this tile until the rescan overwrites them.
                 subtract(p, base);
                 write(x, y, p, base);
                 touched++;

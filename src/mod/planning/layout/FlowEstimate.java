@@ -1,3 +1,9 @@
+/*
+ * Attach estimated or measured item rates to links of the production graph.
+ *
+ * Referenced by CandidateRanking, MiningLayout, PlacementRenderer.
+ * Uses ProductionGraph.
+ */
 package mod.planning.layout;
 
 import java.util.*;

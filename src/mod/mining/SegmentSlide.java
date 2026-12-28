@@ -1,3 +1,9 @@
+/*
+ * Displace a straight run inside its swept rectangle and scope successive splits by the original
+ * press.
+ *
+ * Referenced by ConveyorEdit, EditRoutingWindow.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -22,8 +28,8 @@ final class SegmentSlide {
     }
 
     // A staircase can enter and leave the swept strip at different depths.
-    SegmentSlide(int x, int y, int dx, int dy, int length, int offset, IntUnaryOperator classify,
-            int entry, int exit, boolean straight) {
+    SegmentSlide(int x, int y, int dx, int dy, int length, int offset, IntUnaryOperator classify, int entry, int exit,
+            boolean straight) {
         this.length = length;
         depth = Math.abs(offset);
         stride = depth + 1;
@@ -98,6 +104,8 @@ final class SegmentSlide {
             if (path.get(i) == p + stride)
                 heights[p / stride] = p % stride;
         }
+        // Compare every split to mouse-down, never to the last frame. A long drag
+        // may cross several contact depths between two consecutive mouse events.
         boolean changed = false;
         levels: for (int level = 0; level < depth; level++) {
             int first = -1, last = -1;
@@ -171,8 +179,7 @@ final class SegmentSlide {
                     || cell[back - 1] != CLEARANCE || cell[p] != OPEN || cell[back] != OPEN)
                 continue;
             int k = i;
-            while (k + 1 < path.size() && path.get(k + 1) == path.get(k) + 1
-                    && cell[path.get(k + 1) + side] == OPEN)
+            while (k + 1 < path.size() && path.get(k + 1) == path.get(k) + 1 && cell[path.get(k + 1) + side] == OPEN)
                 k++;
             if (k == i || cell[path.get(k)] != OPEN || k + 1 == path.size() || path.get(k + 1) != path.get(k) - side)
                 continue;

@@ -1,3 +1,9 @@
+/*
+ * Draw planned buildings, transport and gesture feedback in world space.
+ *
+ * Referenced by BranchControls, EditGesture, GameGUI.
+ * Uses OverlaySettings, HeatmapGenerator, PlanStep.
+ */
 package mod.ui;
 
 import arc.Events;
@@ -288,12 +294,10 @@ final class PlacementRenderer {
                     Draw.color(rates.selected(key) ? Color.gold : available ? Color.lightGray : footprint, alpha);
                     Lines.square(x, y, s * (collectionOnly ? .55f : .37f), 45);
                 }
-                Draw.color(
-                        conflict ? Color.scarlet
-                                : output.span ? spanColor
-                                        : highlightedRun.contains(key) ? editColor
-                                                : !diagnostic && rates.selected(key) ? Color.gold
-                                                        : pickup ? collector : path,
+                Draw.color(conflict ? Color.scarlet
+                        : output.span ? spanColor
+                                : highlightedRun.contains(key) ? editColor
+                                        : !diagnostic && rates.selected(key) ? Color.gold : pickup ? collector : path,
                         alpha);
                 if (style == 0 || output.span || step.block == mindustry.content.Blocks.junction)
                     arrow(step.x, step.y, output.x, output.y, s);

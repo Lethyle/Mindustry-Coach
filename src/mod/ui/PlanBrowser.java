@@ -1,3 +1,9 @@
+/*
+ * Present plan selection and overlay controls alongside the HUD.
+ *
+ * Referenced by GameGUI.
+ * Uses HeatmapGenerator, NativeQueue, PlacementRenderer.
+ */
 package mod.ui;
 
 import arc.Core;

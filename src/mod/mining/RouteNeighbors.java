@@ -1,3 +1,9 @@
+/*
+ * Resolve and cache nearby deposits encountered during a planning request.
+ *
+ * Referenced by MiningPlanner, MiningModules.
+ * Uses OreVein, MiningLayout, LayoutGrid.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -43,8 +49,8 @@ final class RouteNeighbors {
     }
 
     private MiningLayout independent(OreVein vein, Drill drill) {
-        var peer = MiningSite.create(map.width, map.height, vein, destinations, blocked, cores, ore,
-                drill, drill.size, drill.sizeOffset);
+        var peer = MiningSite.create(map.width, map.height, vein, destinations, blocked, cores, ore, drill, drill.size,
+                drill.sizeOffset);
         try {
             PlanRecovery.onGameThread(() -> {
                 peer.configure(query, demand.network);

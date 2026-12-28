@@ -1,3 +1,9 @@
+/*
+ * Compare compact collection, transport reuse and independent delivery lanes.
+ *
+ * Referenced by LayoutSearch, DrillCoverageSearch.
+ * Uses LayoutResult, CollectionRoutes, DrillCoverageSearch.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -12,6 +18,7 @@ final class TransportOptimizer {
     private final boolean[] reserved;
     private final int[] order;
     LayoutResult best;
+    private LayoutResult runnerUp;
     int attempts;
     private int minimumLines;
     private float remainder;
@@ -26,7 +33,7 @@ final class TransportOptimizer {
         order = new int[g.candidates.size() + g.fixed.size()];
     }
 
-    void evaluate(CoverageSearch pack, int coverage) {
+    void evaluate(DrillCoverageSearch pack, int coverage) {
         cached = false;
         int n = 0;
         LayoutResult base = new LayoutResult();
@@ -138,7 +145,7 @@ final class TransportOptimizer {
         return r;
     }
 
-    private void partition(CoverageSearch pack, LayoutResult base, int n, int cut, boolean reverse) {
+    private void partition(DrillCoverageSearch pack, LayoutResult base, int n, int cut, boolean reverse) {
         attempts++;
         if (routes.reuseDemand == 0 && cut < n && minimumLines > 1) {
 
@@ -152,7 +159,8 @@ final class TransportOptimizer {
         build(pack, base, n, cut, reverse, false);
     }
 
-    private void build(CoverageSearch pack, LayoutResult base, int n, int cut, boolean reverse, boolean consolidate) {
+    private void build(DrillCoverageSearch pack, LayoutResult base, int n, int cut, boolean reverse,
+            boolean consolidate) {
         Arrays.fill(reserved, false);
         LayoutResult r = copy(base);
         for (int start = 0; start < n;) {
@@ -236,8 +244,48 @@ final class TransportOptimizer {
         boolean wins = valid && (best == null || better(r, best));
         if (g.trace != null)
             g.trace.assessed(r, valid, wins, quality, criterion);
-        if (wins)
+        if (!valid)
+            return;
+        // Transport variants often share one packing. Reserve the second refinement
+        // for a different set of anchors, regardless of enumeration order.
+        if (wins) {
+            LayoutResult previous = best;
             best = r;
+            if (previous != null && !sameFootprint(previous, r))
+                runnerUp = previous;
+        } else if ((runnerUp == null || better(r, runnerUp)) && !sameFootprint(r, best)) {
+            runnerUp = r;
+        }
+    }
+
+    private boolean sameFootprint(LayoutResult a, LayoutResult b) {
+        if (a.placements.size() != b.placements.size())
+            return false;
+        // Most comparisons are variants of the very same ordered packing.
+        if (a.placements.equals(b.placements))
+            return true;
+        for (int[] anchor : a.placements) {
+            boolean found = false;
+            for (int[] other : b.placements)
+                if (anchor[0] == other[0] && anchor[1] == other[1]) {
+                    found = true;
+                    break;
+                }
+            if (!found)
+                return false;
+        }
+        return true;
+    }
+
+    // One extra solve at most. Only reopen a close transport decision between
+    // equally productive layouts. Three penalty units correspond to two bends.
+    LayoutResult challenger() {
+        if (runnerUp == null || best.links.isEmpty() || best.coverage != runnerUp.coverage
+                || best.placements.size() != runnerUp.placements.size()
+                || Math.abs(best.overload - runnerUp.overload) > .00001f || best.ports != runnerUp.ports
+                || best.sacrificed != runnerUp.sacrificed || runnerUp.penalty > best.penalty + 3f)
+            return null;
+        return runnerUp;
     }
 
     private String criterion;
@@ -247,7 +295,7 @@ final class TransportOptimizer {
         return result;
     }
 
-    private boolean better(LayoutResult a, LayoutResult b) {
+    boolean better(LayoutResult a, LayoutResult b) {
         if (g.requireBridge && a.coverage == b.coverage && (a.bridgeCount > 0) != (b.bridgeCount > 0)
                 && a.overload <= .00001f && b.overload <= .00001f)
             return compare(a.bridgeCount > 0, "Bridge requested");
@@ -278,7 +326,7 @@ final class TransportOptimizer {
         }
     }
 
-    private void partitions(CoverageSearch pack, LayoutResult base, int n, float demand, boolean split) {
+    private void partitions(DrillCoverageSearch pack, LayoutResult base, int n, float demand, boolean split) {
         for (int reverse = 0; reverse < 2; reverse++) {
             float sum = 0;
             int cut = 0;

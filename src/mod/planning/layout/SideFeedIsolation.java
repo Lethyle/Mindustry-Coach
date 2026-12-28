@@ -1,3 +1,9 @@
+/*
+ * Isolate side feeds while preserving an alternate route for the producer.
+ *
+ * Referenced by ItemRoutes, LayoutSearch.
+ * Uses TransportNetwork, LayoutGrid, LayoutResult.
+ */
 package mod.planning.layout;
 
 import java.util.*;

@@ -1,3 +1,9 @@
+/*
+ * Group ore tiles into deposits and resolve underlying sand candidates.
+ *
+ * Referenced by MiningPlanner.
+ * Uses OreVein.
+ */
 package mod.mining;
 
 import java.util.ArrayDeque;
@@ -8,8 +14,8 @@ import java.util.List;
 final class OreVeinDetector {
     // A selected overlay owns the connected sand floor at its boundary.
     // Use the same eight neighbors as deposit discovery, including diagonals.
-    static java.util.Set<OreVein> underlyingSand(OreVein selected, List<OreVein> deposits,
-            int width, int height, byte[] floors) {
+    static java.util.Set<OreVein> underlyingSand(OreVein selected, List<OreVein> deposits, int width, int height,
+            byte[] floors) {
         if (floors == null || selected.sand())
             return java.util.Collections.emptySet();
         java.util.BitSet edge = new java.util.BitSet();

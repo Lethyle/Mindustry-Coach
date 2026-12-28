@@ -1,3 +1,9 @@
+/*
+ * Maintain session selection and dismissal state for planning requests.
+ *
+ * Referenced by PlanPreparation, MiningPlanner, HeatmapGenerator.
+ * Uses MiningLayout, HeatmapGenerator, Delivery.
+ */
 package mod.planning;
 
 import java.util.*;

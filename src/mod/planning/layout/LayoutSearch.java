@@ -1,3 +1,9 @@
+/*
+ * Compare transport alternatives for deterministic drill placement candidates.
+ *
+ * Referenced by MiningPlanner, PlanPreparation, LayoutFixture.
+ * Uses LayoutResult, PlanCoordinator, DrillCoverageSearch.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -216,7 +222,7 @@ public final class LayoutSearch {
                 }
             if (!possibleOutlet())
                 return new LayoutResult();
-            CoverageSearch search = new CoverageSearch(site);
+            DrillCoverageSearch search = new DrillCoverageSearch(site);
             CoverageMemo memo = new CoverageMemo(site);
             TransportOptimizer optimizer = new TransportOptimizer(site);
             int leaves = 0;
@@ -232,18 +238,17 @@ public final class LayoutSearch {
                     break;
                 // A route finder cannot prove global infeasibility. Bound failed
                 // route attempts separately from the geometric search.
-                if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192)
-                        || leaves >= 400 || site.bridgeRange == 0 && search.nodes >= 150000)
+                if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192) || leaves >= 400
+                        || site.bridgeRange == 0 && search.nodes >= 150000)
                     break;
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
             }
             memo.save();
             if ((site.bridgeRange == 0 || total > ordinaryLimit)
-                    && (optimizer.best == null || optimizer.best.coverage < total)
-                    && site.fixed.isEmpty()) {
+                    && (optimizer.best == null || optimizer.best.coverage < total) && site.fixed.isEmpty()) {
                 long fallback = System.nanoTime();
-                CoverageSearch lanes = new CoverageSearch(site);
+                DrillCoverageSearch lanes = new DrillCoverageSearch(site);
                 for (int axis = 0; axis < 2; axis++)
                     for (int phase = 0; phase < (site.side * 2 + 1) * (total > ordinaryLimit ? 1 : 9); phase++) {
                         if (site.cancelled.getAsBoolean())
@@ -253,21 +258,10 @@ public final class LayoutSearch {
                 mod.planning.PlanTiming.record("lanes", System.nanoTime() - fallback);
             }
             if (optimizer.best != null) {
-                var result = new TrunkMerge(site).reduce(optimizer.best);
-                if (site.trace != null)
-                    site.trace.winner(result, "Branch merging");
-                result = new NetworkSearch(site).improve(result);
-                // Use the same approach search after a neighbor becomes real infrastructure.
-                if (result.ports == 1 && !result.links.isEmpty()) {
-                    LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();
-                    if (direct != null && direct.penalty < result.penalty
-                            && direct.links.size() <= result.links.size()) {
-                        result = direct;
-                        if (site.trace != null)
-                            site.trace.winner(result, "Simpler core approach");
-                    }
-                }
-
+                var result = refine(optimizer.best);
+                var challenger = optimizer.challenger();
+                if (challenger != null)
+                    result = compareRefined(optimizer, result, challenger);
                 if (site.hasResidual
                         && result.streams > Math.ceil((result.coverage * site.unitRate - .00001f) / site.beltRate))
                     result = independent(total, result);
@@ -306,6 +300,48 @@ public final class LayoutSearch {
             mod.planning.PlanTiming.record("ore" + total + (site.fixed.isEmpty() ? "-search" : "-fixed")
                     + (site.hasResidual ? "-reuse" : "-direct"), elapsed);
         }
+    }
+
+    private LayoutResult compareRefined(TransportOptimizer optimizer, LayoutResult leader, LayoutResult seed) {
+        if (site.cancelled.getAsBoolean())
+            throw new java.util.concurrent.CancellationException();
+        // Keep trial stages separate so a rejected alternative cannot replace the
+        // original trace. Neighbor coordination only runs on the final winner.
+        var trace = site.trace;
+        var original = trace == null ? null : trace.selected;
+        if (trace != null) {
+            trace.selected = null;
+            trace.winner(seed, "Alternative footprint");
+        }
+        var trial = refine(seed);
+        boolean wins = optimizer.better(trial, leader);
+        if (trace != null) {
+            var loser = wins ? original : trace.selected;
+            if (loser != null)
+                loser.decision = "Lost after refinement";
+            if (!wins)
+                trace.selected = original;
+            trace.winner(wins ? trial : leader, "Refined footprint comparison");
+        }
+        return wins ? trial : leader;
+    }
+
+    private LayoutResult refine(LayoutResult seed) {
+        var result = new TrunkMerge(site).reduce(seed);
+        if (site.trace != null)
+            site.trace.winner(result, "Branch merging");
+        result = new CollectorNetworkSearch(site).improve(result);
+        // Use the same approach search after a neighbor becomes real infrastructure.
+        if (result.ports == 1 && !result.links.isEmpty()) {
+            LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();
+            if (direct != null && direct.penalty < result.penalty && direct.links.size() <= result.links.size()) {
+                result = direct;
+                if (site.trace != null)
+                    site.trace.winner(result, "Simpler core approach");
+            }
+        }
+
+        return result;
     }
 
     public LayoutResult coordinateRoute(LayoutResult result) {

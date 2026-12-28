@@ -1,3 +1,9 @@
+/*
+ * Partition validated links into collection and delivery with explicit handoffs.
+ *
+ * Referenced by CollectorNetworkSearch, MiningLayout, CollectorRouting.
+ * Uses LayoutGrid, LayoutResult, RouteQuality.
+ */
 package mod.planning.layout;
 
 import java.util.*;

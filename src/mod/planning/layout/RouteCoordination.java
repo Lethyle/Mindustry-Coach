@@ -1,3 +1,9 @@
+/*
+ * Reconsider routes when neighbouring operations compete for the same space.
+ *
+ * Referenced by CollectorNetworkSearch, PlanCoordinator, MiningModules.
+ * Uses LayoutGrid, LayoutResult, PlanCoordinator.
+ */
 package mod.planning.layout;
 
 import java.util.function.*;
@@ -69,6 +75,7 @@ public final class RouteCoordination {
     }
 
     static int conflict(LayoutGrid g, int p) {
+        // A proposed corridor is negotiable even when it overlaps the reservation mask.
         return g.production.get(p) && !g.corridor.get(p) ? 1 : 0;
     }
 
@@ -148,9 +155,7 @@ public final class RouteCoordination {
                     continue;
                 Path next = new Path(v, path.conflicts + conflict(g, u),
                         path.effort + effort(g, u) + (g.throughPort(u, v) ? 24 : g.crossesApproach(u, v) ? 3 : 0),
-                        path.parallel
-                                + (align ? alignment(g, lanes, u, v) : 0),
-                        order++,
+                        path.parallel + (align ? alignment(g, lanes, u, v) : 0), order++,
                         distance == null ? 0 : distance.applyAsInt(v));
                 if (best[v] != null && best[v].compareTo(next) <= 0)
                     continue;
@@ -177,8 +182,7 @@ public final class RouteCoordination {
         int normal = Math.abs(target - p) == 1 ? g.width : 1;
         for (int side = -normal; side <= normal; side += 2 * normal) {
             int lane = p + side;
-            if (lane >= 0 && lane < g.size && g.installedPath[lane]
-                    && g.requiredTarget[lane] == target + side)
+            if (lane >= 0 && lane < g.size && g.installedPath[lane] && g.requiredTarget[lane] == target + side)
                 return true;
         }
         return false;

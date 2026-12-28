@@ -1,3 +1,8 @@
+/*
+ * Describe a single anchored building and check its required configuration.
+ *
+ * Referenced by ItemRoutes, BuildPlan, MiningPlanAdapter.
+ */
 package mod.planning;
 
 import java.util.Objects;
@@ -109,6 +114,8 @@ public final class PlanStep {
                     return State.CONFLICT;
                 match = b;
             }
+        // | match instanceof ConstructBuild)|A construction site can already report the
+        // requested block before it is usable.
         if (match == null || match instanceof ConstructBuild)
             return State.OPEN;
         return configuration.apply(match);

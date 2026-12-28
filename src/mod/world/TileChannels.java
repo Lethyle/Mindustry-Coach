@@ -1,3 +1,8 @@
+/*
+ * Define the shared channel layout for scanner arrays.
+ *
+ * Referenced by MiningPlanner, TileClassifier, WorldScanner.
+ */
 package mod.world;
 
 /** Stable byte offsets in the exported H x W x C tensor. */

@@ -1,3 +1,9 @@
+/*
+ * Capture the bounded terrain and equipment rules used to solve one deposit.
+ *
+ * Referenced by MiningPlanner, CollectionBalance, DeliveryEdit.
+ * Uses MiningDemand, HeatmapGenerator, LayoutGrid.
+ */
 package mod.mining;
 
 import mindustry.Vars;

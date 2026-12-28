@@ -1,3 +1,9 @@
+/*
+ * Expose selected tile information for development and debugging.
+ *
+ * Referenced by TileDetection.
+ * Uses AtomicFileWriter, TileDetection, TileRequestReader.
+ */
 package mod.debug;
 
 import arc.Events;

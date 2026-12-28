@@ -1,3 +1,9 @@
+/*
+ * Apply common conveyor and bridge policy to proposed item paths.
+ *
+ * Referenced by MiningPlanAdapter, MiningSite, PlanDebug.
+ * Uses PlanStep, TransportNetwork, BeltGap.
+ */
 package mod.planning.layout;
 
 import java.util.List;

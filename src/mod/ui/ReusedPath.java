@@ -1,3 +1,9 @@
+/*
+ * Trace existing transport reused by a plan for overlay inspection.
+ *
+ * Referenced by PlacementRenderer.
+ * Uses PlanStep, BuildPlan, PlanProgress.
+ */
 package mod.ui;
 
 import java.util.*;

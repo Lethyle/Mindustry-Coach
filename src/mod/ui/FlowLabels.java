@@ -1,3 +1,9 @@
+/*
+ * Choose label anchors on the plan and project rates at the current camera scale.
+ *
+ * Referenced by PlacementRenderer, PlanDetails, GameGUI.
+ * Uses MiningLayout, BuildPlan, OverlaySettings.
+ */
 package mod.ui;
 
 import arc.Core;
@@ -139,9 +145,9 @@ final class FlowLabels {
                     continue;
                 priority = owners.get(k) != null && layout.terminals.isEmpty() ? -1 : 2;
             }
-            labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority,
-                    new Rect()));
+            labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));
         }
+        // Resolve competing labels in the same order even when graph iteration changes.
         labels.sort(Comparator.comparingInt((Label a) -> a.priority).thenComparingInt(a -> key(a.edge)));
     }
 
@@ -180,8 +186,7 @@ final class FlowLabels {
             float scale = Math.max(px * 10, Math.min(px * 14, tile * .4f)) / Math.max(1, glyph.height);
             float length = glyph.width * scale + 4 * px, height = glyph.height * scale + 4 * px;
             boolean overview = height > tile || length > 3 * tile;
-            if (overview && a.priority > 1 && !selected(key(e))
-                    && (a.priority > 2 || tile < 9 * px))
+            if (overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
                 continue;
             if (overview)
                 vertical = false;
@@ -196,8 +201,8 @@ final class FlowLabels {
                     && after.ty - after.y == stepY;
             for (int i = 0; i < (overview ? 5 : 3); i++) {
                 float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
-                if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile ||
-                        offset + length / 2 > (forward ? 1.5f : .5f) * tile))
+                if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
+                        || offset + length / 2 > (forward ? 1.5f : .5f) * tile))
                     continue;
                 if (overview) {
                     box.setCentered(x + (i == 3 ? w : i == 4 ? -w : 0), y + (i == 1 ? h : i == 2 ? -h : 0), w, h);

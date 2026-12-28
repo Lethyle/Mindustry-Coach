@@ -1,3 +1,9 @@
+/*
+ * Capture planning evidence on the game thread for later serialization.
+ *
+ * Referenced by PlanDebug.
+ * Uses LayoutFixture, LayoutTrace, MiningLayout.
+ */
 package mod.debug;
 
 import java.io.*;
@@ -131,8 +137,8 @@ public final class PlanningCase {
                     if (plan.snapshot != null)
                         npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "timing.txt", plan.timing);
-                    text(z, "case.txt", "Format 1\nMap " + state.map + "\nGame build " + state.build
-                            + "\nNo plan\n" + plan.status + "\n" + plan.diagnostics);
+                    text(z, "case.txt", "Format 1\nMap " + state.map + "\nGame build " + state.build + "\nNo plan\n"
+                            + plan.status + "\n" + plan.diagnostics);
                 } else if (original == null) {
                     entry(z, "grid.bin", input);
                     text(z, "timing.txt", plan.timing);
@@ -158,9 +164,8 @@ public final class PlanningCase {
                                 int from = fork.getKey(), to = side;
                                 var device = plan.devices.get(from);
                                 splits.append(arc.math.geom.Point2.x(from)).append(',')
-                                        .append(arc.math.geom.Point2.y(from))
-                                        .append(',')
-                                        .append(device.name).append(',').append(arc.math.geom.Point2.x(to)).append(',')
+                                        .append(arc.math.geom.Point2.y(from)).append(',').append(device.name)
+                                        .append(',').append(arc.math.geom.Point2.x(to)).append(',')
                                         .append(arc.math.geom.Point2.y(to)).append(',');
                                 if (device instanceof mindustry.world.blocks.distribution.Sorter)
                                     splits.append(plan.filters.getOrDefault(from,

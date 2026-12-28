@@ -1,3 +1,9 @@
+/*
+ * Export scanner arrays for NumPy inspection.
+ *
+ * Referenced by PlanningCase, TileDetection.
+ * Uses WorldSnapshot, AtomicFileWriter.
+ */
 package mod.io;
 
 import java.io.FileOutputStream;

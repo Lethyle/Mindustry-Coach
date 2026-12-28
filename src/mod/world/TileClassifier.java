@@ -1,3 +1,9 @@
+/*
+ * Translate game tiles into the channel values consumed by world analysis.
+ *
+ * Referenced by WorldScanner.
+ * Uses BlockRegistry, ScanStatistics, TileChannels.
+ */
 package mod.world;
 
 import java.util.Map;

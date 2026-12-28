@@ -1,3 +1,9 @@
+/*
+ * Record decisions during local layout replay without submitting construction.
+ *
+ * Referenced by PlanningCase, LayoutFixture, PlanDebug.
+ * Uses LayoutResult, RouteQuality.
+ */
 package mod.planning.layout;
 
 import java.util.*;

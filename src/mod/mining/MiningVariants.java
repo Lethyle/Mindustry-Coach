@@ -1,3 +1,9 @@
+/*
+ * Generate and filter alternative layouts while retaining meaningful geometric differences.
+ *
+ * Referenced by MiningPlanner, MiningModules, RouteNeighbors.
+ * Uses MiningLayout, LayoutGrid, LayoutFixture.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -161,8 +167,8 @@ final class MiningVariants {
     }
 
     static boolean sameDrills(MiningLayout a, MiningLayout b) {
-        return a.drills.size() == b.drills.size() && a.drills.stream()
-                .allMatch(d -> b.drills.stream().anyMatch(other -> Arrays.equals(d, other)));
+        return a.drills.size() == b.drills.size()
+                && a.drills.stream().allMatch(d -> b.drills.stream().anyMatch(other -> Arrays.equals(d, other)));
     }
 
     static boolean similar(MiningLayout a, MiningLayout b) {

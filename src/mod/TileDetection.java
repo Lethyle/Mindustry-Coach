@@ -1,3 +1,9 @@
+/*
+ * Start the mod and connect game lifecycle events to world scans and planning.
+ *
+ * Referenced by GameGUI, NativeQueue, PlacementRenderer.
+ * Uses GameGUI, HeatmapGenerator, PlanningQueue.
+ */
 package mod;
 
 import arc.Events;

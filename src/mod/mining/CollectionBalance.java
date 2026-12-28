@@ -1,3 +1,9 @@
+/*
+ * Try short connections between collectors while preserving their delivery exits.
+ *
+ * Referenced by DeliveryEdit.
+ * Uses MiningLayout, MiningSite, ProductionGraph.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -59,8 +65,7 @@ final class CollectionBalance {
     // A receiving router must have exactly one possible discharge. In particular,
     // never expose a side to a foreign belt or a bridge sender.
     private boolean merge(MiningLayout layout, Link e) {
-        if (e.kind != 0 || layout.devices.containsKey(pack(e.x, e.y))
-                || layout.devices.containsKey(pack(e.tx, e.ty)))
+        if (e.kind != 0 || layout.devices.containsKey(pack(e.x, e.y)) || layout.devices.containsKey(pack(e.tx, e.ty)))
             return false;
         int p = pos(e.x, e.y), next = pos(e.tx, e.ty), inputs = 0;
         if (!site.free[p] || site.installedPath[p])
@@ -153,6 +158,7 @@ final class CollectionBalance {
                 proposals.add(path);
             }
         }
+        // Try the smallest changes first and keep discovery order for equal lengths.
         proposals.sort(Comparator.comparingInt(List::size));
         var variants = new ArrayList<MiningLayout>();
         var tried = new HashSet<Integer>();
@@ -177,8 +183,8 @@ final class CollectionBalance {
                     if (!clear(n) || !site.allows(p, d) || n == pos(head.x, head.y)
                             || branch.stream().anyMatch(a -> pos(a.x, a.y) == n))
                         continue;
-                    var port = new Link(origin.x, origin.y, site.x(n), site.y(n), Link.SPLITTER,
-                            exit.flow, exit.capacity);
+                    var port = new Link(origin.x, origin.y, site.x(n), site.y(n), Link.SPLITTER, exit.flow,
+                            exit.capacity);
                     var inlet = new Link(exit.x, exit.y, origin.x, origin.y, 0, exit.flow, exit.capacity);
                     var graph = base.graph().moveOutput(exit, inlet, origin, port, branch);
                     add(variants, graph, port, branch, Blocks.router, width, blocked, inlet);
@@ -220,11 +226,11 @@ final class CollectionBalance {
         m.devices = Collections.singletonMap(id, device);
         if (inlet != null) {
             m.reserved = Collections.singleton(id);
-            m.links.replaceAll(a -> a[0] == inlet.x && a[1] == inlet.y
-                    ? new int[] { inlet.x, inlet.y, inlet.tx, inlet.ty, 0, 0 }
-                    : a[0] == split.x && a[1] == split.y
-                            ? new int[] { split.x, split.y, split.tx, split.ty, 0, 0 }
-                            : a);
+            m.links.replaceAll(
+                    a -> a[0] == inlet.x && a[1] == inlet.y ? new int[] { inlet.x, inlet.y, inlet.tx, inlet.ty, 0, 0 }
+                            : a[0] == split.x && a[1] == split.y
+                                    ? new int[] { split.x, split.y, split.tx, split.ty, 0, 0 }
+                                    : a);
         }
         for (var e : branch)
             m.links.add(new int[] { e.x, e.y, e.tx, e.ty, 0, 0 });

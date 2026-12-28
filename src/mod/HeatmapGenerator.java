@@ -1,3 +1,9 @@
+/*
+ * Coordinate planner selection, published layouts and edit history across world revisions.
+ *
+ * Referenced by GameGUI, PlanPreparation, PlanningQueue.
+ * Uses MiningLayout, PlanCatalog, Delivery.
+ */
 package mod;
 
 import arc.Core;
@@ -246,6 +252,7 @@ public final class HeatmapGenerator {
             width = mapWidth;
             completed = version;
             Core.app.post(() -> {
+                // The player can edit the draft between worker completion and this frame.
                 if (version == revision.get() && generation == changes) {
                     if (query.draft != null) {
                         catalog.draft = null;

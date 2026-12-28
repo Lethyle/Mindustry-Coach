@@ -1,3 +1,9 @@
+/*
+ * Generate repeated drill rows with dedicated collection lanes.
+ *
+ * Referenced by MiningPlanner.
+ * Uses LayoutResult, MiningLayout, LayoutGrid.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -149,6 +155,7 @@ final class MiningModules {
         java.util.function.Supplier<LayoutResult> build = () -> {
             LayoutResult result = new LayoutResult();
             result.coverage = rows.coverage;
+            // Routing mutates tail links, so each neighbor retry needs fresh link arrays.
             result.placements.addAll(rows.placements);
             for (int[] link : rows.links)
                 result.links.add(link.clone());

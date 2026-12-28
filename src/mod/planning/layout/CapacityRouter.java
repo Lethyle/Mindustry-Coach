@@ -1,3 +1,9 @@
+/*
+ * Reserve downstream capacity as each branch of the chosen packing is routed.
+ *
+ * Referenced by TransportOptimizer, CollectorNetworkSearch.
+ * Uses LayoutGrid, LayoutResult, RouteQuality.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -46,6 +52,35 @@ final class CapacityRouter {
         router.rebuild = true;
         router.turn = turn;
         router.run(r, order);
+    }
+
+    private static void sortSources(LayoutGrid g, List<Integer> sources, int order) {
+        if (order == 0)
+            sources.sort(Comparator.comparingInt((Integer p) -> -g.score[p]).thenComparingInt(p -> p));
+        else
+            sources.sort(Comparator.comparingInt((Integer p) -> {
+                int key = order <= 2 ? p : p % g.width * g.height + p / g.width;
+                return order % 2 == 0 ? -key : key;
+            }));
+    }
+
+    // Different sort keys can produce identical source sequences, especially
+    // with one or two drills. Rebuilding then explores exactly the same paths.
+    static int distinctOrders(LayoutGrid grid, LayoutResult layout) {
+        var sources = new ArrayList<Integer>();
+        for (int[] xy : layout.placements) {
+            int p = (xy[1] + grid.offset - grid.bottom) * grid.width + xy[0] + grid.offset - grid.left;
+            if (!grid.connected[p])
+                sources.add(p);
+        }
+        int mask = 0;
+        var seen = new HashSet<List<Integer>>();
+        for (int order = 0; order < 5; order++) {
+            sortSources(grid, sources, order);
+            if (seen.add(new ArrayList<>(sources)))
+                mask |= 1 << order;
+        }
+        return mask;
     }
 
     private void run(LayoutResult layout, int order) {
@@ -133,13 +168,7 @@ final class CapacityRouter {
             links.add(a);
         }
         independent = false;
-        if (order == 0)
-            sources.sort(Comparator.comparingInt((Integer p) -> -g.score[p]).thenComparingInt(p -> p));
-        else
-            sources.sort(Comparator.comparingInt((Integer p) -> {
-                int key = order <= 2 ? p : p % g.width * g.height + p / g.width;
-                return order % 2 == 0 ? -key : key;
-            }));
+        sortSources(g, sources, order);
         for (int p : sources) {
             boolean direct = false;
             for (int i = 0; i < g.rim.length; i++) {

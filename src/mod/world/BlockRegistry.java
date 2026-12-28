@@ -1,3 +1,8 @@
+/*
+ * Map game blocks to the identifiers used by world scans.
+ *
+ * Referenced by MiningDemand, TileClassifier, WorldScanner.
+ */
 package mod.world;
 
 import java.util.HashMap;
@@ -8,8 +13,8 @@ import mindustry.Vars;
 import mindustry.world.Block;
 
 public final class BlockRegistry {
-    public static final String[] canonicalOreList = { "copper", "lead", "coal", "sand", "scrap", "titanium",
-            "thorium", "beryllium", "tungsten" };
+    public static final String[] canonicalOreList = { "copper", "lead", "coal", "sand", "scrap", "titanium", "thorium",
+            "beryllium", "tungsten" };
     public static final String[] canonicalFactoryList = { "graphite-press", "multi-press", "silicon-smelter",
             "silicon-crucible", "kiln", "plastanium-compressor", "phase-weaver", "surge-smelter", "cryofluid-mixer",
             "pyratite-mixer", "blast-mixer", "melter", "separator", "disassembler", "spore-press", "pulverizer",

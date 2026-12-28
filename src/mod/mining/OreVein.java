@@ -1,3 +1,9 @@
+/*
+ * Describe a connected resource deposit for site selection and coverage calculations.
+ *
+ * Referenced by MiningPlanner, RouteNeighbors, OreVeinDetector.
+ * Uses BlockRegistry, LayoutSearch.
+ */
 package mod.mining;
 
 import java.util.ArrayList;

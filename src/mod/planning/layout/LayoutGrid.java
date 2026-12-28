@@ -1,3 +1,9 @@
+/*
+ * Represent the bounded search area with a closed border and local tile indices.
+ *
+ * Referenced by RouteCoordination, MiningVariants, LayoutFixture.
+ * Uses LayoutFixture, RouteCoordination, LayoutTrace.
+ */
 package mod.planning.layout;
 
 import java.util.ArrayList;

@@ -1,3 +1,9 @@
+/*
+ * Determine available equipment and structural demand from the current game rules.
+ *
+ * Referenced by MiningPlanner, ConveyorEdit, GameGUI.
+ * Uses BlockRegistry, TransportNetwork, OreVein.
+ */
 package mod.mining;
 
 import mindustry.Vars;
@@ -21,8 +27,7 @@ public final class MiningDemand {
     private final java.util.List<Drill> tools = new java.util.ArrayList<>();
 
     public static boolean available(mindustry.world.Block d) {
-        return d.unlockedNowHost() && !d.isBanned() && d.isPlaceable()
-                && d.placeablePlayer && d.environmentBuildable();
+        return d.unlockedNowHost() && !d.isBanned() && d.isPlaceable() && d.placeablePlayer && d.environmentBuildable();
     }
 
     public static boolean compatible(Drill drill, int id) {
@@ -47,8 +52,8 @@ public final class MiningDemand {
         for (var b : Vars.content.blocks())
             if (b instanceof Drill d && available(d))
                 tools.add(d);
-        tools.sort(java.util.Comparator.comparingInt((Drill d) -> d.tier)
-                .thenComparingInt(d -> d.size).thenComparingInt(d -> d.id));
+        tools.sort(java.util.Comparator.comparingInt((Drill d) -> d.tier).thenComparingInt(d -> d.size)
+                .thenComparingInt(d -> d.id));
         for (int id = 1; id < priority.length; id++) {
             Item item = item(id);
             if (item != null && choose(id, null) != null)

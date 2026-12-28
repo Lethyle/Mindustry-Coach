@@ -1,3 +1,9 @@
+/*
+ * Bound attainable ore coverage by grouping targets with overlapping drill footprints.
+ *
+ * Referenced by DrillCoverageSearch.
+ * Uses DrillCoverageSearch, LayoutGrid.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -42,7 +48,7 @@ final class CoverageBounds {
         for (var part : parts.values()) {
             if (part.size() == 1)
                 continue;
-            CoverageSearch local = new CoverageSearch(g, part.stream().mapToInt(Integer::intValue).toArray());
+            DrillCoverageSearch local = new DrillCoverageSearch(g, part.stream().mapToInt(Integer::intValue).toArray());
             // Only completed loss levels count. Skipping an expensive bound
             // merely leaves more work for the joint search.
             local.advance(8192);

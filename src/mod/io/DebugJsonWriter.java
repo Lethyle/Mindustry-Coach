@@ -1,3 +1,9 @@
+/*
+ * Serialize diagnostic values for exported planning cases.
+ *
+ * Referenced by TileDetection.
+ * Uses ScanStatistics, AtomicFileWriter, BlockRegistry.
+ */
 package mod.io;
 
 import java.io.IOException;

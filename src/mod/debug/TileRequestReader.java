@@ -1,3 +1,8 @@
+/*
+ * Parse inspection requests for the tile debugging tools.
+ *
+ * Referenced by TileInspector.
+ */
 package mod.debug;
 
 import arc.util.Log;

@@ -1,3 +1,9 @@
+/*
+ * Convert mining geometry into ordered construction steps and material costs.
+ *
+ * Referenced by MiningPlanner, CollectionBalance, DeliveryEdit.
+ * Uses PlanStep, MiningDemand, BuildPlan.
+ */
 package mod.mining;
 
 import java.util.*;

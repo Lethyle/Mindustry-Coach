@@ -1,3 +1,8 @@
+/*
+ * Store player choices for overlay appearance and rate visibility.
+ *
+ * Referenced by PlacementRenderer, FlowLabels, GameGUI.
+ */
 package mod.ui;
 
 import arc.Core;

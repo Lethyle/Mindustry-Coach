@@ -1,3 +1,9 @@
+/*
+ * Collect measurements about the world scan pipeline.
+ *
+ * Referenced by WorldScanner, DebugJsonWriter, TileClassifier.
+ * Uses BlockRegistry.
+ */
 package mod.world;
 
 import java.util.HashMap;

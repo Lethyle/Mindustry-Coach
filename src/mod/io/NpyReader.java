@@ -1,3 +1,9 @@
+/*
+ * Read scanner byte arrays in NumPy v1 C order for offline analysis.
+ *
+ * Referenced by HeatmapGenerator.
+ * Uses WorldSnapshot.
+ */
 package mod.io;
 
 import java.io.IOException;

@@ -1,3 +1,9 @@
+/*
+ * Adjust delivery runs without rebuilding independent drill pickups.
+ *
+ * Referenced by MiningPlanner.
+ * Uses MiningLayout, LayoutResult, RouteCoordination.
+ */
 package mod.mining;
 
 import java.util.*;
@@ -101,6 +107,7 @@ final class DeliveryEdit {
         var selected = originalIds(q.selectedExits);
         var assigned = new LinkedHashMap<>(current.assignments);
         var order = new ArrayList<>(ports.keySet());
+        // Route the busiest outputs first while the available corridors are still clear.
         order.sort(Comparator.comparingDouble(this::rate).reversed());
         var results = new ArrayList<MiningLayout>();
         boolean specific = !q.selectedExits.isEmpty();
@@ -119,8 +126,8 @@ final class DeliveryEdit {
             for (int id : change)
                 tails.put(id, Collections.emptyList());
             for (int id : change) {
-                if (ports.get(id).kind != 0 && ports.get(id).kind != 3
-                        && ports.get(id).kind != Link.SPLITTER || isTerminal(ports.get(id)))
+                if (ports.get(id).kind != 0 && ports.get(id).kind != 3 && ports.get(id).kind != Link.SPLITTER
+                        || isTerminal(ports.get(id)))
                     return results;
                 var run = reroute(id, retained, off, discover);
                 if (run == null)

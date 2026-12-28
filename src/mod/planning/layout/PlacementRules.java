@@ -1,3 +1,9 @@
+/*
+ * Dry-run placements against live game constraints without queuing them.
+ *
+ * Referenced by ConveyorEdit, ItemRoutes.
+ * Uses BuildPlan, TransportNetwork, LayoutGrid.
+ */
 package mod.planning.layout;
 
 import arc.struct.Seq;

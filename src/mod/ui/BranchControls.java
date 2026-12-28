@@ -1,0 +1,161 @@
+/*
+ * Present outlet direction, device and sorter choices for the active belt gesture.
+ *
+ * Referenced by GameGUI.
+ * Uses PlannerButtons, PlacementRenderer, Delivery.
+ */
+package mod.ui;
+
+import arc.Core;
+import arc.scene.ui.layout.*;
+import arc.scene.style.TextureRegionDrawable;
+import arc.math.Mathf;
+import mindustry.Vars;
+import mindustry.gen.Icon;
+import mindustry.ui.Styles;
+
+final class BranchControls {
+    private final PlacementRenderer renderer;
+    private final java.util.function.Supplier<Table> root;
+    private final java.util.function.Consumer<mindustry.world.Block> accept;
+    private final Runnable cancel;
+    private Table branchMenu;
+    boolean orienting;
+
+    BranchControls(PlacementRenderer renderer, java.util.function.Supplier<Table> root,
+            java.util.function.Consumer<mindustry.world.Block> accept, Runnable cancel) {
+        this.renderer = renderer;
+        this.root = root;
+        this.accept = accept;
+        this.cancel = cancel;
+    }
+
+    boolean open() {
+        return branchMenu != null;
+    }
+
+    void close() {
+        if (open())
+            branchMenu.remove();
+        branchMenu = null;
+        orienting = false;
+    }
+
+    private void confirmDirection() {
+        orienting = false;
+        branchMenu.remove();
+        branchMenu = null;
+        if (renderer.gesture.branch)
+            chooseBranch();
+        else
+            accept.accept(null);
+    }
+
+    void chooseDirection() {
+        var edit = renderer.gesture;
+        var drop = edit.target();
+        orienting = true;
+        branchMenu = new Table();
+        branchMenu.setSize(Scl.scl(144), Scl.scl(144));
+        var symbols = new String[] { ">", "^", "<", "v" };
+        for (int i = 0; i <= 4; i++) {
+            var option = i == 4 ? drop : new mod.planning.Delivery(null, drop.x, drop.y, i);
+            arc.scene.ui.Button button = i == 4 ? new arc.scene.ui.Button(PlannerButtons.icon) {
+                @Override
+                public void draw() {
+                    super.draw();
+                    float cx = x + getWidth() / 2, cy = y + getHeight() / 2;
+                    arc.graphics.g2d.Draw.color(isDisabled() ? arc.graphics.Color.gray : arc.graphics.Color.white);
+                    arc.graphics.g2d.Lines.stroke(Scl.scl(2));
+                    arc.graphics.g2d.Lines.circle(cx, cy, Scl.scl(9));
+                    arc.graphics.g2d.Fill.circle(cx, cy, Scl.scl(4));
+                    arc.graphics.g2d.Draw.reset();
+                }
+            } : new arc.scene.ui.TextButton(symbols[i], PlannerButtons.text);
+            button.setDisabled(!edit.preview(option));
+            button.setSize(Scl.scl(44), Scl.scl(44));
+            button.setPosition(Scl.scl(50), Scl.scl(50));
+            branchMenu.addChild(button);
+            if (i != 4)
+                button.actions(arc.scene.actions.Actions.moveBy(Scl.scl(48) * arc.math.geom.Geometry.d4x(i),
+                        Scl.scl(48) * arc.math.geom.Geometry.d4y(i), .13f, arc.math.Interp.pow2Out));
+            button.hovered(() -> {
+                if (!button.isDisabled())
+                    renderer.gesture.preview(option);
+            });
+            button.clicked(() -> {
+                if (!button.isDisabled() && renderer.gesture.preview(option))
+                    confirmDirection();
+            });
+        }
+        // Probing direction buttons changed the live preview. Restore the release tile.
+        edit.preview(drop);
+        root.get().addChild(branchMenu);
+        positionBranch();
+    }
+
+    boolean filtering;
+
+    private void chooseFilter(mindustry.world.Block block) {
+        var menu = new mindustry.ui.dialogs.BaseDialog(block.localizedName);
+        int count = 0;
+        for (var item : Vars.content.items()) {
+            if (!item.unlockedNow() || item.hidden)
+                continue;
+            menu.cont.button(new TextureRegionDrawable(item.uiIcon), PlannerButtons.icon, 28, () -> {
+                menu.hide();
+                if (renderer.gesture != null) {
+                    renderer.gesture.filter = item;
+                    accept.accept(block);
+                }
+            }).size(48).tooltip(item.localizedName);
+            if (++count % 6 == 0)
+                menu.cont.row();
+        }
+        menu.addCloseButton();
+        filtering = true;
+        menu.hidden(() -> filtering = false);
+        menu.show();
+    }
+
+    void chooseBranch() {
+        branchMenu = new Table(Styles.black6);
+        branchMenu.margin(4);
+        for (var block : renderer.gesture.devices()) {
+            String tip = block.localizedName;
+            if (block instanceof mindustry.world.blocks.distribution.Sorter)
+                tip += "   Choose filter";
+            else if (block == mindustry.content.Blocks.overflowGate)
+                tip += "   Forward first";
+            else if (block == mindustry.content.Blocks.underflowGate)
+                tip += "   Sides first";
+            branchMenu.button(new TextureRegionDrawable(block.uiIcon), PlannerButtons.icon, 25, () -> {
+                if (block instanceof mindustry.world.blocks.distribution.Sorter)
+                    chooseFilter(block);
+                else
+                    accept.accept(block);
+            }).size(42).tooltip(tip);
+        }
+        branchMenu.button(Icon.cancel, PlannerButtons.icon, 16, cancel).size(42).tooltip("Cancel branch");
+        branchMenu.pack();
+        root.get().addChild(branchMenu);
+        positionBranch();
+    }
+
+    void positionBranch() {
+        if (orienting) {
+            var drop = renderer.gesture.target();
+            var center = Core.camera.project(drop.x * Vars.tilesize, drop.y * Vars.tilesize);
+            branchMenu.setPosition(center.x, center.y, arc.util.Align.center);
+            return;
+        }
+        var e = renderer.gesture.origin;
+        var pt = Core.camera.project(e.x * Vars.tilesize, e.y * Vars.tilesize);
+        float above = pt.y + Scl.scl(24), below = pt.y - Scl.scl(24) - branchMenu.getHeight();
+        boolean upward = renderer.gesture.path().get(0)[3] > e.y;
+        float y = upward && below >= 0 || above + branchMenu.getHeight() > Core.scene.getHeight() ? below : above;
+        branchMenu.setPosition(Mathf.clamp(pt.x - branchMenu.getWidth() / 2, 0,
+                Math.max(0, Core.scene.getWidth() - branchMenu.getWidth())), Math.max(0, y));
+    }
+
+}

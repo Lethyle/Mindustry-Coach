@@ -1,3 +1,8 @@
+/*
+ * Expose captured map data to downstream planners and export tools.
+ *
+ * Referenced by MiningPlanner, PlanningQueue, PlanPreparation.
+ */
 package mod.world;
 
 /**

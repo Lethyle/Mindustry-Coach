@@ -1,3 +1,9 @@
+/*
+ * Recognize completed or partial objectives from friendly buildings.
+ *
+ * Referenced by MiningPlanner, CandidateRanking, HeatmapGenerator.
+ * Uses PlanProgress, PlanTiming, BuildPlan.
+ */
 package mod.planning;
 
 import java.util.*;

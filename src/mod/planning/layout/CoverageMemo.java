@@ -1,3 +1,9 @@
+/*
+ * Cache placement search slices without sharing route decisions between candidates.
+ *
+ * Referenced by LayoutSearch, DrillCoverageSearch.
+ * Uses DrillCoverageSearch, LayoutGrid.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -14,6 +20,7 @@ final class CoverageMemo {
     private static final Map<List<?>, int[][]> indices = new LinkedHashMap<>(16, .75f, true);
 
     static int[][] footprints(LayoutGrid g) {
+        // Oversized searches still build the index but skip retaining it across solves.
         List<?> key = g.size <= 16384 && g.candidates.size() <= 2048
                 ? Arrays.asList(g.width, g.height, g.side, new ArrayList<>(g.candidates))
                 : null;
@@ -55,7 +62,7 @@ final class CoverageMemo {
         final boolean finished;
         final int[] placement;
 
-        Slice(CoverageSearch s, boolean found) {
+        Slice(DrillCoverageSearch s, boolean found) {
             nodes = s.nodes;
             misses = s.misses;
             finished = s.finished;
@@ -85,8 +92,8 @@ final class CoverageMemo {
             if (g.residual[p] > 0)
                 masks.set(p + 5 * g.size);
         }
-        key = Arrays.asList(g.width, g.height, g.left, g.bottom, g.side, g.offset,
-                new ArrayList<>(g.candidates), masks);
+        key = Arrays.asList(g.width, g.height, g.left, g.bottom, g.side, g.offset, new ArrayList<>(g.candidates),
+                masks);
         synchronized (cache) {
             List<Slice> previous = cache.get(key);
             if (previous != null)
@@ -95,7 +102,7 @@ final class CoverageMemo {
         }
     }
 
-    boolean next(CoverageSearch s) {
+    boolean next(DrillCoverageSearch s) {
         if (key == null)
             return s.advance(chunk);
         if (Thread.currentThread().isInterrupted())
@@ -112,7 +119,7 @@ final class CoverageMemo {
         return compute(s);
     }
 
-    private boolean compute(CoverageSearch s) {
+    private boolean compute(DrillCoverageSearch s) {
         if (cursor != 0) {
             // New routing constraints can request more than the cached prefix.
             // Reconstruct the exact traversal state once before extending it.

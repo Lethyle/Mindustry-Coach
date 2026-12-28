@@ -1,3 +1,8 @@
+/*
+ * Compute reverse distances from destination footprints to guide delivery search.
+ *
+ * Referenced by MiningPlanner, RouteNeighbors, MiningModules.
+ */
 package mod.planning.layout;
 
 import java.util.*;

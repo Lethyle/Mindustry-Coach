@@ -1,3 +1,8 @@
+/*
+ * Suppress duplicate planner notices while the first toast remains visible.
+ *
+ * Referenced by GameGUI, PlanDebug, HeatmapGenerator.
+ */
 package mod.ui;
 
 import java.util.HashMap;

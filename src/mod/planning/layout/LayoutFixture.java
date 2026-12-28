@@ -1,3 +1,9 @@
+/*
+ * Persist resolved layout masks for reproducible offline routing.
+ *
+ * Referenced by LayoutSearch, MiningPlanner, MiningVariants.
+ * Uses LayoutGrid, LayoutResult, LayoutSearch.
+ */
 package mod.planning.layout;
 
 import java.io.*;
@@ -168,7 +174,7 @@ public final class LayoutFixture {
         grid.trace = trace;
         LayoutResult result = new LayoutSearch(grid).solve(total);
         if (result != null)
-            NetworkSearch.compact(grid, result);
+            CollectorNetworkSearch.compact(grid, result);
         if (trace != null)
             trace.finish();
         return result;

@@ -1,3 +1,9 @@
+/*
+ * Capture infrastructure and remote inputs relevant to the local routing grid.
+ *
+ * Referenced by MiningSite.
+ * Uses LayoutGrid, PlanStep.
+ */
 package mod.planning.layout;
 
 import java.util.*;

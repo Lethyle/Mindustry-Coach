@@ -1,3 +1,9 @@
+/*
+ * Translate game events and selection changes into planner updates.
+ *
+ * Referenced by HeatmapGenerator, TileDetection.
+ * Uses HeatmapGenerator.
+ */
 package mod;
 
 import arc.Core;

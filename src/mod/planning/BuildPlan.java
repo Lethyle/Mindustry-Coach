@@ -1,3 +1,9 @@
+/*
+ * Group ordered construction steps and calculate remaining material needs.
+ *
+ * Referenced by PlacementRules, MiningLayout, MiningPlanAdapter.
+ * Uses PlanStep, ProductionGraph, PlanProgress.
+ */
 package mod.planning;
 
 import java.util.*;

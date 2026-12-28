@@ -1,3 +1,9 @@
+/*
+ * Score prospective transport using captured grid data on the worker.
+ *
+ * Referenced by CollectorNetworkSearch, LayoutSearch, CapacityRouter.
+ * Uses LayoutResult, LayoutGrid, PlanTiming.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -254,8 +260,7 @@ final class RouteQuality {
             if (g.trace != null)
                 breakdown = "Blocked ports " + blockedPorts + " / compression " + compression + " / built " + built
                         + " / bridge blocks " + r.bridgeCount + " / bends " + bends + " / gaps " + gaps
-                        + " / sacrificed "
-                        + r.sacrificed;
+                        + " / sacrificed " + r.sacrificed;
             r.ports = ports;
             r.overload = overload;
             r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * 1.1f

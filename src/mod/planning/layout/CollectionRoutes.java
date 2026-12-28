@@ -1,3 +1,9 @@
+/*
+ * Build a reverse path forest from available collection exits to drill neighbourhoods.
+ *
+ * Referenced by TransportOptimizer, LayoutSearch.
+ * Uses LayoutGrid, LayoutResult.
+ */
 package mod.planning.layout;
 
 import java.util.Arrays;
@@ -95,8 +101,7 @@ public final class CollectionRoutes {
         for (int i = 0; i < count; i++)
             for (int offset : site.rim) {
                 int p = sources[i] + offset;
-                if (next[p] < 0 && !occupied[p] && (reserved == null || !reserved[p])
-                        && site.axis[p] == 0 && open(p))
+                if (next[p] < 0 && !occupied[p] && (reserved == null || !reserved[p]) && site.axis[p] == 0 && open(p))
                     return false;
             }
         return true;

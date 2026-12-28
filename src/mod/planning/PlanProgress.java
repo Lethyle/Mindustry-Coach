@@ -1,3 +1,9 @@
+/*
+ * Check the progress of proposed construction against the live world.
+ *
+ * Referenced by MiningPlanner, PlacementRenderer, HeatmapGenerator.
+ * Uses BuildPlan, PlanStep.
+ */
 package mod.planning;
 
 import mindustry.Vars;

@@ -1,3 +1,9 @@
+/*
+ * Describe a selected delivery target and its permitted approach geometry.
+ *
+ * Referenced by ConveyorEdit, MiningLayout, GameGUI.
+ * Uses LayoutGrid, TransportNetwork.
+ */
 package mod.planning;
 
 import arc.math.geom.Geometry;
@@ -128,9 +134,8 @@ public final class Delivery {
                     return false;
                 count++;
             }
-            if (protectOutputs() && (inside(a[0] + 1, a[1]) || inside(a[0] - 1, a[1])
-                    || inside(a[0], a[1] + 1) || inside(a[0], a[1] - 1))
-                    && (a[5] != 0 || !inside(a[2], a[3])))
+            if (protectOutputs() && (inside(a[0] + 1, a[1]) || inside(a[0] - 1, a[1]) || inside(a[0], a[1] + 1)
+                    || inside(a[0], a[1] - 1)) && (a[5] != 0 || !inside(a[2], a[3])))
                 return false;
         }
         if (count == 0)

@@ -1,3 +1,9 @@
+/*
+ * Compare independent approaches to shared core space.
+ *
+ * Referenced by LayoutSearch, RouteCoordination.
+ * Uses LayoutResult, LayoutGrid, RouteCoordination.
+ */
 package mod.planning.layout;
 
 import java.util.*;
@@ -156,8 +162,7 @@ final class PlanCoordinator {
             int turn = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3);
             int[] prev = new int[g.size];
             java.util.function.IntPredicate legal = v -> !avoid[v] && (tail.get(v) || incoming[v] < 2 && !occupied[v])
-                    && g.axis[v] == 0
-                    && (g.requiredTarget[v] == 0 || g.destination[g.requiredTarget[v]]);
+                    && g.axis[v] == 0 && (g.requiredTarget[v] == 0 || g.destination[g.requiredTarget[v]]);
             int end = RouteCoordination.path(g, start, turn, prev, false, legal);
             if (end < 0)
                 continue;
@@ -174,8 +179,7 @@ final class PlanCoordinator {
                 int u = prev[v];
                 alt.links.add(new int[] { g.x(u), g.y(u), g.x(v), g.y(v), v == end ? 1 : 0, 0 });
             }
-            if (new RouteQuality(g).assess(alt) && alt.overload <= .00001f
-                    && (best == null || prefer(alt, best)))
+            if (new RouteQuality(g).assess(alt) && alt.overload <= .00001f && (best == null || prefer(alt, best)))
                 best = alt;
         }
         return best;

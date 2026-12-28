@@ -1,3 +1,9 @@
+/*
+ * Shorten parallel tails by redirecting a belt into a neighbouring trunk.
+ *
+ * Referenced by LayoutSearch.
+ * Uses LayoutResult, LayoutGrid, RouteQuality.
+ */
 package mod.planning.layout;
 
 import java.util.*;

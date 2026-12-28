@@ -1,3 +1,8 @@
+/*
+ * Watch for incoming tile inspection requests.
+ *
+ * Referenced by TileInspector.
+ */
 package mod.debug;
 
 import arc.Core;

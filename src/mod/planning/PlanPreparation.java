@@ -1,3 +1,9 @@
+/*
+ * Prepare one speculative result for reuse when the player requests it.
+ *
+ * Referenced by PlanningQueue, HeatmapGenerator.
+ * Uses HeatmapGenerator, PlanCatalog, MiningLayout.
+ */
 package mod.planning;
 
 import arc.Core;

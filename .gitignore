@@ -1,3 +1,4 @@
+# Keep build output, personal saves and local experiments out of source control.
 logs/
 /core/assets/mindustry-saves/
 /core/assets/mindustry-maps/

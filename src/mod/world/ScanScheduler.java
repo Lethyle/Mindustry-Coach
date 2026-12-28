@@ -1,3 +1,8 @@
+/*
+ * Coalesce bursts of world changes and serialize scanner work.
+ *
+ * Referenced by TileDetection.
+ */
 package mod.world;
 
 import arc.Core;
@@ -66,6 +71,7 @@ public final class ScanScheduler {
             if (session != token)
                 return;
             pending = null;
+            // More edits can push the deadline back while this timer is waiting.
             if (System.nanoTime() < deadline) {
                 schedule();
                 return;
@@ -75,6 +81,7 @@ public final class ScanScheduler {
             Runnable work;
             try {
                 batches++;
+                // Read live tiles here. Only the captured batch may cross to the worker.
                 work = capture.get();
             } catch (RuntimeException ex) {
                 Log.err("TileDetection: capture failed", ex);
