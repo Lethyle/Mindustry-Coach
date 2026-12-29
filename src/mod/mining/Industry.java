@@ -1,3 +1,9 @@
+/*
+ * Simulate existing production, storage and transport connected to planned deliveries.
+ *
+ * Referenced by FlowForecast, FlowNetwork.
+ * Uses FlowForecast, FlowNetwork.
+ */
 package mod.mining;
 
 import java.util.*;

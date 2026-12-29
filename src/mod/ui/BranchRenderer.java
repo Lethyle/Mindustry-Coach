@@ -1,3 +1,9 @@
+/*
+ * Align branch symbols with belt connections and draw bridge spans between endpoints.
+ *
+ * Referenced by PlacementRenderer.
+ * Uses OverlaySettings, PlannerSprite.
+ */
 package mod.ui;
 
 import arc.graphics.g2d.*;

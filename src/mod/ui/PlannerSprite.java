@@ -1,3 +1,9 @@
+/*
+ * Select atlas masks for planner devices, arrows and nodes by overlay style.
+ *
+ * Referenced by BranchRenderer, OverlaySettings, PlacementRenderer.
+ * Uses Core.atlas, Draw, TextureRegion.
+ */
 package mod.ui;
 
 import arc.Core;

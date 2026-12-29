@@ -1,3 +1,9 @@
+/*
+ * Estimate delivery rates and receiver fill times for live, idle and peak demand.
+ *
+ * Referenced by FlowCapture, FlowNetwork, Industry, MiningLayout.
+ * Uses FlowCapture, Industry, MiningLayout, FlowEstimate.
+ */
 package mod.mining;
 
 import java.util.*;
