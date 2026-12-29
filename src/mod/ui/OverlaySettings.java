@@ -105,6 +105,12 @@ public final class OverlaySettings {
         }
         Draw.color(color, alpha);
         float width = stroke(s * (style == 3 ? .05f : .058f));
+        // A fractional screen stroke can rasterize a pixel wider on the opposite edge.
+        if (!mod.compat.DepthustryView.terrainStrokes()) {
+            float scale = Math.abs(Draw.proj().val[arc.math.Mat.M00]) * Core.graphics.getBackBufferWidth() * .5f;
+            if (scale > 0f)
+                width = Math.min(s * .16f, Math.max(1, Math.round(width * scale)) / scale);
+        }
         float inner = r - width * .5f, outer = Math.min(s * .5f, r + width * .5f);
         // Each corner owns the join between two edges. Translucent previews
         // need single coverage even where a straight run turns or branches.
@@ -112,9 +118,17 @@ public final class OverlaySettings {
             int dx = arc.math.geom.Geometry.d4x(i), dy = arc.math.geom.Geometry.d4y(i);
             boolean open = (mask & (1 << i)) != 0;
             boolean nextOpen = (mask & (1 << ((i + 1) & 3))) != 0;
-            float end = open ? s * .5f : outer;
+            float end = open && !nextOpen ? s * .5f : outer;
             float next = nextOpen ? s * .5f : outer;
             float start = open ? inner : -inner;
+            // Two connected faces share an L-shaped inside corner.
+            if (open && nextOpen) {
+                float half = s * .5f;
+                Fill.quad(x + dx * outer - dy * inner, y + dy * outer + dx * inner,
+                        x + dx * outer - dy * outer, y + dy * outer + dx * outer,
+                        x + dx * half - dy * outer, y + dy * half + dx * outer,
+                        x + dx * half - dy * inner, y + dy * half + dx * inner);
+            }
             Fill.quad(x + dx * inner - dy * start, y + dy * inner + dx * start,
                     x + dx * inner - dy * next, y + dy * inner + dx * next,
                     x + dx * end - dy * next, y + dy * end + dx * next,

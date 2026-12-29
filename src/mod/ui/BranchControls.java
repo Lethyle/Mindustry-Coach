@@ -7,6 +7,11 @@
 package mod.ui;
 
 import arc.Core;
+import arc.graphics.Color;
+import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Fill;
+import arc.graphics.g2d.Lines;
+import arc.math.geom.Geometry;
 import arc.scene.ui.layout.*;
 import arc.scene.style.TextureRegionDrawable;
 import arc.math.Mathf;
@@ -52,27 +57,61 @@ final class BranchControls {
             accept.accept(null);
     }
 
+    private static final class DirectionButton extends arc.scene.ui.Button {
+        private final int direction;
+
+        DirectionButton(int direction) {
+            super(PlannerButtons.icon);
+            this.direction = direction;
+        }
+
+        @Override
+        public void draw() {
+            float cx = x + getWidth() / 2, cy = y + getHeight() / 2;
+            float radius = getWidth() / 2, edge = Math.round(Scl.scl(4)), cut = Math.round(Scl.scl(9));
+            float inner = radius - edge, flat = radius - cut, inside = flat - edge * .414214f;
+            float grey = 69f / 255f;
+            for (int i = 0; i < 4; i++) {
+                int dx = Geometry.d4x(i), dy = Geometry.d4y(i);
+                float ax = cx + dx * inner, ay = cy + dy * inner;
+                float bx = cx + dx * radius, by = cy + dy * radius;
+                Draw.color(0f, 0f, 0f, .6f);
+                Fill.tri(cx, cy, ax + dy * inside, ay - dx * inside, ax - dy * inside, ay + dx * inside);
+                Fill.tri(cx, cy, ax - dy * inside, ay + dx * inside,
+                        cx + dx * inside - dy * inner, cy + dy * inside + dx * inner);
+                Draw.color(grey, grey, grey, 1f);
+                Fill.quad(ax + dy * inside, ay - dx * inside, ax - dy * inside, ay + dx * inside,
+                        bx - dy * flat, by + dx * flat, bx + dy * flat, by - dx * flat);
+                Fill.quad(ax - dy * inside, ay + dx * inside, cx + dx * inside - dy * inner,
+                        cy + dy * inside + dx * inner, cx + dx * flat - dy * radius,
+                        cy + dy * flat + dx * radius, bx - dy * flat, by + dx * flat);
+            }
+            Draw.color(isDisabled() ? Color.gray : isOver() || isPressed() ? Color.gold : Color.white);
+            Lines.stroke(Scl.scl(2));
+            if (direction == 4) {
+                Lines.circle(cx, cy, Scl.scl(9));
+                Fill.circle(cx, cy, Scl.scl(4));
+            } else {
+                float dx = Geometry.d4x(direction), dy = Geometry.d4y(direction);
+                float tip = Scl.scl(4), wing = Scl.scl(7);
+                for (int side = -1; side <= 1; side += 2)
+                    Lines.line(cx - dx * tip - side * dy * wing, cy - dy * tip + side * dx * wing,
+                            cx + dx * tip, cy + dy * tip);
+            }
+            Draw.reset();
+        }
+    }
+
     void chooseDirection() {
         var edit = renderer.gesture;
         var drop = edit.target();
         orienting = true;
         branchMenu = new Table();
         branchMenu.setSize(Scl.scl(144), Scl.scl(144));
-        var symbols = new String[] { ">", "^", "<", "v" };
+
         for (int i = 0; i <= 4; i++) {
             var option = i == 4 ? drop : DestinationPicker.facing(drop.x, drop.y, i);
-            arc.scene.ui.Button button = i == 4 ? new arc.scene.ui.Button(PlannerButtons.icon) {
-                @Override
-                public void draw() {
-                    super.draw();
-                    float cx = x + getWidth() / 2, cy = y + getHeight() / 2;
-                    arc.graphics.g2d.Draw.color(isDisabled() ? arc.graphics.Color.gray : arc.graphics.Color.white);
-                    arc.graphics.g2d.Lines.stroke(Scl.scl(2));
-                    arc.graphics.g2d.Lines.circle(cx, cy, Scl.scl(9));
-                    arc.graphics.g2d.Fill.circle(cx, cy, Scl.scl(4));
-                    arc.graphics.g2d.Draw.reset();
-                }
-            } : new arc.scene.ui.TextButton(symbols[i], PlannerButtons.text);
+            var button = new DirectionButton(i);
             button.setDisabled(!edit.preview(option));
             button.setSize(Scl.scl(44), Scl.scl(44));
             button.setPosition(Scl.scl(50), Scl.scl(50));

@@ -616,6 +616,20 @@ public final class ConveyorEdit {
         return true;
     }
 
+    // Reserving an outlet before finding the approach can force the last belt
+    // to turn back on itself. Probe the approach without a reserved face.
+    public int approachDirection(Delivery ground) {
+        int cursor = pack(ground.x, ground.y);
+        var w = routingWindow(ground, first.x, first.y, ground.x, ground.y);
+        var tiles = endpoint ? reconnect(w, cursor, false, false) : null;
+        if (tiles == null)
+            tiles = w.route(key(first), cursor, false);
+        if (tiles == null || tiles.size() < 2)
+            return -1;
+        int previous = tiles.get(tiles.size() - 2);
+        return mindustry.world.Tile.relativeTo(Point2.x(previous), Point2.y(previous), ground.x, ground.y);
+    }
+
     public boolean preview(Delivery dest) {
         if (version == mod.HeatmapGenerator.changeVersion()) {
             if (Objects.equals(dest, target))

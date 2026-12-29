@@ -434,7 +434,7 @@ final class PlacementRenderer {
             if (gesture != null && gesture.target() != null && !gesture.unchanged()) {
                 Draw.z(view.layer(Layer.overlayUI));
                 Draw.color(
-                        gesture.path().isEmpty() ? Color.scarlet : gesture.changesManual() ? Color.orange : editColor);
+                        gesture.path().isEmpty() ? Color.scarlet : previewColor());
                 Lines.stroke(OverlaySettings.stroke(.085f * s));
                 if (!gesture.path().isEmpty())
                     previewRun(gesture.offset(), style, s);
@@ -447,7 +447,8 @@ final class PlacementRenderer {
                     Draw.color(editColor);
                 }
                 if (!gesture.sliding() || gesture.path().isEmpty()) {
-                    Lines.square(dest.x * s, dest.y * s, .46f * s);
+                    if (style == 0 || gesture.path().isEmpty() || !(gesture.endpoint || gesture.branch))
+                        Lines.square(dest.x * s, dest.y * s, .46f * s);
                     Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);
                 } else {
                     float gx = gesture.grab().x * s, gy = gesture.grab().y * s;
@@ -474,6 +475,8 @@ final class PlacementRenderer {
     private void previewEdges(java.util.List<int[]> run) {
         for (var link : run) {
             previewTiles.add(arc.math.geom.Point2.pack(link[0], link[1]));
+            if (link[4] == 1 && (gesture.endpoint || gesture.branch))
+                continue;
             previewEdge(link[0], link[1], link[2], link[3]);
         }
     }
@@ -486,8 +489,14 @@ final class PlacementRenderer {
         connect(previewFaces, u, v, (dir + 2) % 4);
     }
 
+    private Color previewColor() {
+        if (gesture.endpoint || gesture.branch)
+            return Color.gold;
+        return gesture.changesManual() ? Color.orange : editColor;
+    }
+
     private void previewRun(java.util.List<int[]> run, int style, float s) {
-        var tint = gesture.changesManual() ? Color.orange : editColor;
+        var tint = previewColor();
         for (var a : run) {
             int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
             if (gesture.retained(a))
@@ -505,6 +514,8 @@ final class PlacementRenderer {
                 arrow(a[0], a[1], a[2], a[3], s);
             else {
                 int mask = previewFaces.get(arc.math.geom.Point2.pack(a[0], a[1]), 1 << dir);
+                if (a[4] == 1 && (gesture.endpoint || gesture.branch))
+                    mask &= ~(1 << dir);
                 OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, tint, .95f, true);
                 Draw.color(tint);
             }

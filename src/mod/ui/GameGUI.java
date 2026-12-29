@@ -29,7 +29,8 @@ public class GameGUI implements InputProcessor {
     final PlanBrowser browser = new PlanBrowser(renderer);
     private Table root, tab;
     Table panel, toolbar, drillMenu;
-    private final EditGesture drag = new EditGesture(renderer, this::destinationAt, this::cancelBelt);
+    private final EditGesture drag = new EditGesture(renderer, (x, y, snap) -> DestinationPicker.at(x, y, snap, -1),
+            this::cancelBelt);
     private final BranchControls branches = new BranchControls(renderer, () -> root, this::acceptBelt,
             this::cancelBelt);
     private mod.planning.layout.ProductionGraph.Link tappedOutput;

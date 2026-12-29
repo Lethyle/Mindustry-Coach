@@ -106,13 +106,16 @@ final class EditGesture {
             edit.slide = !waypoint;
             edit.restricted = strict;
         }
-        if (dest != null && dest.building == null && (edit.endpoint || edit.branch)) {
-            int dx = dest.x - edit.origin.x, dy = dest.y - edit.origin.y;
-            int preferred = wheelDirection ? rotation
-                    : Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 2 : 0) : (dy < 0 ? 3 : 1);
+        if (dest != null && (edit.endpoint || edit.branch) && dest.building == null) {
+            var current = edit.target();
+            if (!wheelDirection && current != null && current.x == dest.x && current.y == dest.y
+                    && !edit.path().isEmpty() && edit.preview(current))
+                return;
+            int preferred = wheelDirection ? rotation : Math.max(0, edit.approachDirection(dest));
             for (int i = 0; i < 4; i++)
                 if (edit.preview(DestinationPicker.facing(dest.x, dest.y, (preferred + i) % 4)))
                     return;
+            return;
         }
         edit.preview(dest);
     }
