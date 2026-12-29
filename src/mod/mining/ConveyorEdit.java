@@ -123,7 +123,7 @@ public final class ConveyorEdit {
 
     public boolean pickDevice() {
         int pos = key(pressed);
-        if (!branch || pressed != origin || !current() || base.parkedLinks().contains(pos)
+        if ((!branch && !movingDevice()) || pressed != origin || !current() || base.parkedLinks().contains(pos)
                 || !BranchEdit.clearSides(this, pressed, base.forks.getOrDefault(pos, Collections.emptyList())))
             return false;
         devices = BranchEdit.choices(this, pressed);

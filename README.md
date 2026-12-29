@@ -22,7 +22,7 @@ Coach uses Mindustry’s construction queue. You decide what to build. The plann
 | --- | --- |
 | Make room for a building | Drag a belt sideways. At a corner, the direction of your drag picks the segment. |
 | Supply a turret from a core line | **Ctrl+drag** from the belt to a compatible turret. Try lead and a Scatter. |
-| Change how a branch splits items | **Ctrl+click** the splitter to choose a block or filter. Drag the splitter along the line to move it. |
+| Change how a branch splits items | **Click** or **Ctrl+click** the splitter to choose a block or filter. Drag the splitter along the line to move it. |
 
 **Ctrl+Z** undoes a draft edit. **Ctrl+Y** redoes it. If dragging starts placing buildings, clear Mindustry’s selected block first.
 

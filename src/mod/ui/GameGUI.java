@@ -339,7 +339,7 @@ public class GameGUI implements InputProcessor {
         if (e.output())
             return "Drag diamond to move output     Click to select";
         if (e.movingDevice())
-            return "Drag along conveyor to move branch block     Ctrl+click to change block";
+            return "Drag along conveyor to move branch block     Click or Ctrl+click to change block";
         if (e.branch)
             return "Click to choose a branch block     Drag to route a branch";
         if (drag.draggingBelt && e.target() != null) {
@@ -604,7 +604,7 @@ public class GameGUI implements InputProcessor {
             drag.release();
             renderer.debug.record("up", x, y, drag.draggingBelt ? "drop" : "tap");
             if (!drag.draggingBelt) {
-                if (edit.branch) {
+                if (edit.branch || edit.movingDevice()) {
                     if (edit.pickDevice())
                         branches.chooseDevice();
                     else {
