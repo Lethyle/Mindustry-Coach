@@ -36,7 +36,7 @@ public final class ConveyorEdit {
 
     final MiningLayout draft;
     private final List<int[]> offset;
-    public final boolean branch, endpoint;
+    public final boolean branch, endpoint, extending;
     private final long version = mod.HeatmapGenerator.changeVersion();
     final Map<Integer, Link> edges = new HashMap<>(), incoming = new HashMap<>();
     final Set<Integer> fixed = new HashSet<>(), rim = new HashSet<>(), occupied = new HashSet<>();
@@ -110,7 +110,7 @@ public final class ConveyorEdit {
     }
 
     public boolean bridge() {
-        return origin.kind == 1 || origin.kind == 3;
+        return !extending && (origin.kind == 1 || origin.kind == 3);
     }
 
     public boolean sliding() {
@@ -118,7 +118,7 @@ public final class ConveyorEdit {
     }
 
     public boolean movingDevice() {
-        return !branch && base.devices.containsKey(key(origin));
+        return !extending && !branch && base.devices.containsKey(key(origin));
     }
 
     public boolean pickDevice() {
@@ -139,8 +139,18 @@ public final class ConveyorEdit {
     }
 
     public static ConveyorEdit begin(MiningLayout layout, int x, int y, boolean branch) {
-        if (QueueTiles.contains(pack(x, y)) || layout.describe == null || !layout.editable()
-                || Vars.world.build(x, y) != null)
+        if (layout.describe == null || !layout.editable())
+            return null;
+        int pos = pack(x, y);
+        // The handoff can already be built or queued. Extension starts in
+        // front of it and keeps its output face and construction step intact.
+        if (!branch && layout.reserved.contains(pos))
+            for (var output : layout.graph().outputs) {
+                var exit = output.exit;
+                if (key(exit) == pos)
+                    return new ConveyorEdit(layout, exit, false, true, null, Collections.emptyList());
+            }
+        if (QueueTiles.contains(pos) || Vars.world.build(x, y) != null)
             return null;
         for (var step : layout.plan.steps)
             if (step.x == x && step.y == y && (step.block == layout.input.belt
@@ -176,9 +186,10 @@ public final class ConveyorEdit {
         this.offset = offset;
         origin = first = last = e;
         branch = split;
-        endpoint = !split && terminal && !movingDevice();
+        extending = !split && terminal && layout.reserved.contains(key(e));
+        endpoint = extending || !split && terminal && !movingDevice();
         var graph = layout.graph();
-        local = !branch && graph.collection.contains(origin);
+        local = !branch && !extending && graph.collection.contains(origin);
         for (var group : Arrays.asList(graph.collection, graph.delivery))
             for (var link : group) {
                 int p = key(link);
@@ -204,7 +215,8 @@ public final class ConveyorEdit {
                     && graph.delivery.contains(edges.get(next(out))))
                 continue;
             fixed.add(key(out));
-            occupied.add(next(out));
+            if (!extending || out != origin)
+                occupied.add(next(out));
         }
         base.forks.values().forEach(fixed::addAll);
         for (var drill : layout.drills)
@@ -235,7 +247,7 @@ public final class ConveyorEdit {
                 for (int i = 0; i < old.block.size; i++)
                     for (int j = 0; j < old.block.size; j++)
                         occupied.add(pack(old.x + old.block.sizeOffset + i, old.y + old.block.sizeOffset + j));
-        if (split || movingDevice())
+        if (split || extending || movingDevice())
             return;
         splice();
     }
@@ -389,9 +401,13 @@ public final class ConveyorEdit {
             int x = Point2.x(p), y = Point2.y(p);
             if (Vars.world.build(x, y) != null || !Build.validPlace(base.input.belt, Vars.player.team(), x, y, 0))
                 return false;
-            for (int d = 0; d < 4; d++)
-                if (TransportNetwork.emits(Vars.world.build(near(p, d)), x, y, null))
+            for (int d = 0; d < 4; d++) {
+                int neighbor = near(p, d);
+                // A built handoff is the intended feed into the first new tile.
+                if ((!extending || p != next(origin) || neighbor != key(origin))
+                        && TransportNetwork.emits(Vars.world.build(neighbor), x, y, null))
                     return false;
+            }
             return true;
         });
     }
@@ -676,7 +692,7 @@ public final class ConveyorEdit {
             return dest.building == null && BridgeMove.preview(this, cursor) || reject("bridge-blocked");
         }
         includeIsolation();
-        int from = key(first), end = next(last);
+        int from = extending ? next(origin) : key(first), end = next(last);
         boolean moving = endpoint || branch;
         if (handoff != null && !restricted && dest.building == null && !edges.containsKey(cursor))
             return collection.detour(cursor);
@@ -708,12 +724,14 @@ public final class ConveyorEdit {
         // Slides are bounded by the swept strip. Only free routing needs the wider
         // search window and its per-target forbidden tiles.
         var w = shifting ? null : routingWindow(dest, x, y, ex, ey);
+        if (extending && !free(from))
+            return reject("occupied-waypoint");
         if (!shifting && dest.rotation >= 0 && (!(moving || handoff != null ? free(cursor) : w.passable(cursor))
-                || cursor == from || !moving && cursor == end))
+                || !extending && cursor == from || !moving && cursor == end))
             return reject("occupied-waypoint");
         if (branch && (!edges.containsKey(next(origin)) || base.parkedLinks().contains(key(origin))))
             return reject("inactive-or-terminal");
-        if (endpoint && (fixed.contains(key(origin))))
+        if (endpoint && !extending && fixed.contains(key(origin)))
             return reject("fixed-end");
         if (moving && dest.building == null) {
             int forward = pack(dest.tx(), dest.ty());
@@ -736,9 +754,9 @@ public final class ConveyorEdit {
             if (tiles == null)
                 return BeltSplice.fallback(this, cursor) || reject("blocked-slide");
         } else if (moving) {
-            tiles = endpoint ? reconnect(w, cursor, false, dest.rotation < 0) : null;
+            tiles = endpoint && !extending ? reconnect(w, cursor, false, dest.rotation < 0) : null;
             if (tiles == null)
-                tiles = w.route(from, cursor, dest.rotation < 0);
+                tiles = w.route(from, cursor, dest.rotation < 0, !extending);
             if (tiles == null)
                 return reject("no-route");
             if (dest.rotation >= 0)
@@ -761,7 +779,8 @@ public final class ConveyorEdit {
             result.add(new int[] { Point2.x(p), Point2.y(p), Point2.x(n), Point2.y(n),
                     moving && i + 2 == tiles.size() ? 1 : 0, junctions.contains(p) ? 2 : 0 });
         }
-        checkJunctionShortcut(dest, tiles, x, y, ex, ey, from);
+        if (!extending)
+            checkJunctionShortcut(dest, tiles, x, y, ex, ey, from);
         if (shifting && !selectPreviewRun(result))
             return false;
         path = Collections.unmodifiableList(result);

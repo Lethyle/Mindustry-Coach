@@ -69,6 +69,16 @@ final class EditCommit {
             targets.put(key(run.get(run.size() - 1)), edit.target);
             m.terminals = Collections.unmodifiableMap(targets);
         }
+        if (edit.extending) {
+            m.deliveryOnly = edit.base.deliveryOnly;
+            int exit = key(edit.origin);
+            var parked = new LinkedHashSet<>(m.reserved);
+            parked.remove(exit);
+            m.reserved = Collections.unmodifiableSet(parked);
+            var assignments = new LinkedHashMap<>(m.assignments);
+            assignments.put(exit, edit.target);
+            m.assignments = Collections.unmodifiableMap(assignments);
+        }
         if (edit.handoff != null) {
             if (!relocate(edit, m, removedLinks, run))
                 return null;

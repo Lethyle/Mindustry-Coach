@@ -334,7 +334,8 @@ public class GameGUI implements InputProcessor {
         if (e.bridge())
             return "Drag a bridge end to resize or move the span";
         if (e.endpoint)
-            return e.researchHint != null ? e.researchHint : "Drag to move destination";
+            return e.extending ? "Drag to connect this output"
+                    : e.researchHint != null ? e.researchHint : "Drag to move destination";
         if (e.output())
             return "Drag diamond to move output     Click to select";
         if (e.movingDevice())
@@ -586,15 +587,15 @@ public class GameGUI implements InputProcessor {
                 return true;
             }
             var edit = renderer.gesture;
-            if (edit.endpoint || edit.branch || edit.output()) {
+            if (!edit.extending && (edit.endpoint || edit.branch || edit.output())) {
                 drag.preview(x, y, rotation);
                 edit = renderer.gesture;
             } else if (drag.draggingBelt) {
                 // Release commits the last rendered preview, even if modifiers changed between
                 // frames.
                 var shown = renderer.displayed;
-                if (shown == null || !shown.current() || edit.unchanged()
-                        || !edit.movingDevice() && (shown == drag.pressedEdit || edit == drag.pressedEdit)) {
+                if (shown == null || !shown.current() || edit.unchanged() || !edit.movingDevice() && !edit.extending
+                        && (shown == drag.pressedEdit || edit == drag.pressedEdit)) {
                     cancelBelt();
                     return true;
                 }
