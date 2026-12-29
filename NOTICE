@@ -1,0 +1,26 @@
+Mindustry Coach
+Copyright (C) 2026 Lethyle
+
+Mindustry Coach is free software. You can redistribute it and/or modify
+it under the terms of the GNU General Public License, version 3 only,
+as published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the complete terms.
+
+Source and build instructions
+https://github.com/Lethyle/MindustryCoach
+
+FlowNetwork.java adapts transport mechanics from Mindustry v160.9 by
+Anuken and contributors for isolated, fixed-tick simulation. See the
+source header for the adapted components.
+https://github.com/Anuken/Mindustry/tree/v160.9/core/src/mindustry
+
+The documentation includes an in-game screenshot of Mindustry.
+Mindustry and its artwork belong to their respective authors.
+Mindustry Coach is an independent community mod.
+
+The Gradle wrapper in the source repository is distributed by Gradle
+under the Apache License, Version 2.0.
+https://github.com/gradle/gradle/blob/v8.10.2/LICENSE
