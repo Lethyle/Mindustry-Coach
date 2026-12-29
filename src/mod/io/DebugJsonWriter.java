@@ -40,7 +40,6 @@ public final class DebugJsonWriter {
         dbg.append("    \"enemy\": " + stats.builtEnemy + ",\n");
         dbg.append("    \"total\": " + (stats.builtFriendly + stats.builtEnemy) + "\n");
         dbg.append("  },\n");
-        // compute total friendly/enemy factories (normalized)
         int totalFriendlyFactories = 0;
         int totalEnemyFactories = 0;
         for (String f : canonicalFactoryList) {

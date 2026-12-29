@@ -136,8 +136,7 @@ final class BeltSplice {
         return true;
     }
 
-    // Reroot an ordinary feeder at the requested tile. Its path may wind
-    // through several bends. Only bypass an outlet tail with no dependencies.
+    // Reroot an ordinary feeder at the requested tile.
     private boolean shortcut(Link pick, boolean allowExtension) {
         if (!edit.output() || pick == edit.origin || !plain(pick) || !edit.incoming.containsKey(key(pick)))
             return false;
@@ -151,14 +150,11 @@ final class BeltSplice {
         if (!plain(e) || edit.edges.values().stream().noneMatch(a -> next(a) == key(edit.origin) && !feed.contains(a)))
             return false;
 
-        // Look for a straight, shorter rejoin. Keep the existing downstream
-        // route and every side feed, stopping at devices, merges or pickups.
+        // Look for a straight, shorter rejoin.
         var tail = new LinkedHashSet<Link>();
         Link join = edit.edges.get(next(e));
         while (plain(join) && !port(join) && !feed.contains(join) && join != edit.origin) {
             // Try both shortest elbows, preferring the old discharge axis.
-            // A moved merge can require a longer outlet. Never spend extra
-            // belts bypassing a reachable earlier join.
             boolean vertical = e.x == e.tx;
             int distance = Math.abs(join.x - pick.x) + Math.abs(join.y - pick.y);
             boolean shorter = distance <= tail.size() && (join.x == pick.x || join.y == pick.y);
@@ -204,8 +200,6 @@ final class BeltSplice {
         return true;
     }
 
-    // A slide moves the entire return run. Follow it to the far elbow so
-    // grabbing the middle or the first tile finds the same merge.
     private Link returnTarget(int cursor) {
         Link start = edit.origin;
         if (!edit.output() && plain(start)) {
@@ -223,8 +217,7 @@ final class BeltSplice {
         return edit.edges.get(cursor);
     }
 
-    // A pickup row can double back one tile above itself after moving
-    // an output. Reverse the row into the requested merge and bypass the
+    // Reverse the pickup row into the requested merge and bypass the
     // return leg only if no other inlet or device needs those tiles.
     private boolean collapseReturn(Link pick) {
         if (!plain(pick) || !edit.incoming.containsKey(key(pick)))
@@ -249,8 +242,7 @@ final class BeltSplice {
         Link join = edit.edges.get(key(pick) + side);
         if (!plain(join) || next(join) - key(join) != side)
             return false;
-        // A non-output drag may retain a port at the new merge, never
-        // discard one elsewhere along the row.
+        // A non-output drag may retain a port at the new merge.
         var returning = new ArrayList<Link>();
         for (Link e = bend; e != pick; e = edit.edges.get(key(e) - step)) {
             Link back = edit.edges.get(key(e) + side);
@@ -266,7 +258,6 @@ final class BeltSplice {
         removed.add(bend);
         if (!edit.output() && port(pick))
             retainedPort = pick;
-        // Commit partitions the path at the new output in traversal order.
         for (int i = row.size() - 1; i >= 0; i--) {
             Link e = row.get(i);
             connect(next(e), key(e));
@@ -283,7 +274,6 @@ final class BeltSplice {
     }
 
     // Flip a two-edge elbow into the other free tile of its square.
-    // The incoming anchor stays in place even when it receives a side feed.
     private boolean corner(Link a, int dest) {
         Link b = edit.edges.get(next(a));
         if (edit.output() || port(a) || !plain(b) || port(b) || edit.fixed.contains(key(b))
@@ -297,8 +287,7 @@ final class BeltSplice {
         return true;
     }
 
-    // Push a U-shaped detour onto an existing pickup. Only remove the
-    // exclusive leg, stopping at the first shared downstream tile.
+    // Push a U-shaped detour onto an existing pickup.
     private boolean joinParallel(Link origin, int offset) {
         Link lane = edit.edges.get(key(origin) + offset);
         int step = next(origin) - key(origin);
@@ -349,8 +338,7 @@ final class BeltSplice {
         return true;
     }
 
-    // Collapse a rectangular detour onto its returning feeder. Reverse the
-    // short inlet so its bridge and every side pickup still have an outlet.
+    // Collapse a rectangular detour onto its returning feeder.
     private boolean fold(Link origin, int dest) {
         var inlet = edit.edges.get(dest);
         if (!plain(inlet) || port(inlet) || edit.output())
@@ -382,8 +370,7 @@ final class BeltSplice {
                 if (merge != origin
                         && (merge.x - head.x != inlet.x - origin.x || merge.y - head.y != inlet.y - origin.y))
                     break;
-                // Keep the output at the head when the player drags its
-                // downstream belt. Only the outgoing direction changes.
+                // Keep the output at the head when the player drags its downstream belt.
                 if (port(head))
                     retainedPort = head;
                 removed.add(head);
@@ -404,8 +391,6 @@ final class BeltSplice {
         return false;
     }
 
-    // Straighten a detour against a pickup lane ending at another merge.
-    // The old merge must still have a live feeder after the lane changes sides.
     private boolean straighten(Link origin, int offset) {
         if (edit.output())
             return false;
@@ -455,10 +440,8 @@ final class BeltSplice {
         return true;
     }
 
-    // Slide onto a parallel pickup row. Turn back at the existing outgoing
-    // leg, leaving the rest of the neighbouring row on its original output.
+    // Slide onto a parallel pickup row.
     private boolean share(Link origin, int offset) {
-        // Find both bends independently of which tile the player grabbed.
         Link head = origin;
         int step = next(origin) - key(origin);
         if (offset == step || offset == -step)

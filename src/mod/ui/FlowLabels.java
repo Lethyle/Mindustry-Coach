@@ -12,7 +12,7 @@ import arc.math.geom.Point2;
 import arc.math.geom.Rect;
 import java.util.*;
 import mindustry.Vars;
-import mindustry.ui.Fonts;
+import arc.freetype.FreeTypeFontGenerator;
 import mod.mining.MiningLayout;
 import mod.planning.*;
 import mod.planning.layout.ProductionGraph.Link;
@@ -28,6 +28,27 @@ final class FlowLabels {
     private final Map<Integer, Link> edges = new HashMap<>();
     private final Map<Integer, Link> legs = new HashMap<>();
     private FontCache cache;
+    private Font digits;
+
+    // A separate numeric atlas keeps label sampling independent of the HUD font and
+    // UI scale.
+    private void prepareDigits() {
+        var generator = new FreeTypeFontGenerator(Core.files.internal("fonts/font.woff"));
+        try {
+            var params = new FreeTypeFontGenerator.FreeTypeFontParameter();
+            params.characters = "0123456789.~ -";
+            params.size = 38;
+            params.borderWidth = 2.8f;
+            params.borderColor = arc.graphics.Color.black;
+            params.minFilter = params.magFilter = arc.graphics.Texture.TextureFilter.linear;
+            digits = generator.generateFont(params);
+            cache = new FontCache(digits, false);
+            arc.Events.on(mindustry.game.EventType.DisposeEvent.class, event -> digits.dispose());
+        } finally {
+            generator.dispose();
+        }
+    }
+
     private MiningLayout owner;
     private final Set<Link> ends = new HashSet<>();
     Link focus, mapFocus;
@@ -216,7 +237,7 @@ final class FlowLabels {
         if (mode == 0 || labels.isEmpty())
             return;
         if (cache == null)
-            cache = new FontCache(Fonts.outline, false);
+            prepareDigits();
         used.clear();
         float px = screen ? 1f : Core.camera.width / Core.graphics.getWidth(), tile = Vars.tilesize;
         float span = screen ? tile * Core.graphics.getWidth() / Core.camera.width : tile;
@@ -339,12 +360,18 @@ final class FlowLabels {
             if (!screen && (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
                     || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile))
                 continue;
+            if (!screen && !mod.compat.DepthustryView.terrainStrokes()) {
+                var point = Core.camera.project(x, y);
+                var center = Core.camera.unproject(Math.round(point.x), Math.round(point.y));
+                x = center.x;
+                y = center.y;
+            }
             cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
                     : a.priority < 0 ? arc.graphics.Color.orange
                             : (a.text.equals("0.00") || a.text.equals("~0.00")) ? arc.graphics.Color.lightGray
                                     : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
             glyph = cache.setText(a.text, 0, 0);
-            for (int page = 0; page < Fonts.outline.getRegions().size; page++) {
+            for (int page = 0; page < digits.getRegions().size; page++) {
                 float[] vertices = cache.getVertices(page);
                 for (int j = 0; j < cache.getVertexCount(page); j += 6) {
                     float dx = (vertices[j] - glyph.width / 2) * scale,

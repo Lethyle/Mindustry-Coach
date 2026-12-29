@@ -24,8 +24,6 @@ final class CollectionEdit {
         this.edit = edit;
     }
 
-    // Off-belt routing spans both build stages. Merge tiles anchor the physical
-    // route.
     private HandoffRoute route;
 
     boolean detour(int cursor) {
@@ -36,8 +34,6 @@ final class CollectionEdit {
         return route.preview(cursor);
     }
 
-    // Join only feeders that already share a delivery trunk. Moving the stage
-    // boundary to their first common tile leaves every physical belt intact.
     boolean merge(Link other) {
         var graph = edit.base.graph();
         if (graph.outputs.stream().anyMatch(o -> o.exit == other)
@@ -75,12 +71,10 @@ final class CollectionEdit {
         return run;
     }
 
-    // Relabeling moves the build-stage boundary without replacing belts.
     boolean relabel(Link pick) {
         return relabel(pick, false);
     }
 
-    // With preserveFeeds, delivery belts can retain incoming collection branches.
     boolean relabel(Link pick, boolean preserveFeeds) {
         if (pick == null || edit.first != edit.origin || pick.kind != 0 || edit.base.devices.containsKey(key(pick))
                 || edit.base.graph().outputs.stream().anyMatch(port -> port.exit == pick))
@@ -88,7 +82,6 @@ final class CollectionEdit {
         var keep = new ArrayList<Link>();
         var graph = edit.base.graph();
 
-        // Directed links determine reachability across alternating build stages.
         if (downstream(pick, keep)) {
             if (!edit.edges.containsKey(next(pick)))
                 return false;
@@ -98,8 +91,6 @@ final class CollectionEdit {
                     keep.add(e);
         } else {
             keep.clear();
-            // Passing an existing merge does not require reversing the trunk.
-            // Leave all side feeds in place on an ordinary boundary drag.
             boolean passMerge = edit.slide && !edit.restricted && edit.target.building == null;
             for (Link e = pick; e != edit.origin; e = edit.edges.get(next(e))) {
                 if (e == null || e.kind != 0 || keep.contains(e) || Vars.world.build(key(e)) != null
@@ -113,8 +104,6 @@ final class CollectionEdit {
                 if (keep.contains(port.exit))
                     return false;
 
-            // A restricted drag keeps a real convergence at the selected tile.
-            // An ordinary pickup-row drag can leave a feeder on delivery.
             Link side = null;
             for (Link e : edit.edges.values()) {
                 if (preserveFeeds
@@ -126,8 +115,6 @@ final class CollectionEdit {
                     return false;
                 side = e;
             }
-            // Slide a single side feeder into the new merge instead of
-            // reversing the trunk and routing it around its former exit.
             if (side != null) {
                 var inlet = new ConveyorEdit(edit.base, side, false, false, null, Collections.emptyList());
                 inlet.occupied.remove(key(pick));

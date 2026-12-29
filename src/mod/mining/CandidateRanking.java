@@ -89,8 +89,6 @@ final class CandidateRanking {
         }
     }
 
-    // Live dependencies belong to the game thread. Workers advance isolated
-    // networks.
     static void rank(List<MiningLayout> choices) throws Exception {
         if (choices.isEmpty())
             return;
@@ -109,7 +107,7 @@ final class CandidateRanking {
             }
             return jobs;
         });
-        // Input order breaks ties independently of worker completion order.
+        // Input order tiebreaker.
         var jobs = new ArrayList<>(pending.entrySet());
         boolean parallel = !mindustry.Vars.mobile && Runtime.getRuntime().availableProcessors() >= 4;
         for (int i = 0; i < jobs.size(); i++) {
@@ -125,7 +123,6 @@ final class CandidateRanking {
                     other.cancel(true);
             }
         }
-        // Never compare a simulated delivery with an analytical estimate.
         if (choices.stream().allMatch(m -> Float.isFinite(m.measuredDelivery)))
             choices.sort(Comparator
                     .comparingLong(

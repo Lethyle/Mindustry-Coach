@@ -46,15 +46,14 @@ final class PlanningEvents implements InputProcessor {
         Events.on(UnlockEvent.class, e -> changed.run());
         Events.on(PlanRequested.class, e -> {
             if (e.stale)
-                mark.accept(null); // The live placement check disagreed with the cached world.
+                mark.accept(null);
             else
                 request.run();
         });
         Events.on(ClientLoadEvent.class, e -> Core.input.getInputMultiplexer().addProcessor(0, this));
     }
 
-    // Selection becomes observable after native input dispatch. Multiple events
-    // share one deferred read.
+    // Multiple events share one read.
     private boolean selectionInput() {
         if (!inputPending) {
             inputPending = true;

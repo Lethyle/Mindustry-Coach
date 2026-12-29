@@ -1,4 +1,5 @@
 /*
+ * Compatibility with Depthdustry (https://github.com/alexban01/Depthustry)
  * Keep plan geometry near the terrain and defer perspective labels to the HUD.
  *
  * Referenced by PlacementRenderer, OverlaySettings.
@@ -17,15 +18,12 @@ public final class DepthustryView {
     private Field active;
     private static boolean perspective;
 
-    // The orbit camera expands its culling rectangle towards the horizon.
-    // Using that span as a pixel scale makes nearby borders balloon.
     public static boolean terrainStrokes() {
         return perspective;
     }
 
     private final Mat saved = new Mat();
 
-    // Depthustry keeps its camera installed in 2D. Check the live flag each frame.
     public void begin() {
         perspective = false;
         var camera = Core.camera;

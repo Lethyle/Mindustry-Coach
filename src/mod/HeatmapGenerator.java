@@ -35,8 +35,6 @@ public final class HeatmapGenerator {
         selected = layout.drill;
         revision.incrementAndGet();
         publish(layout.transportPreview());
-        // The selected transport occupies the first slot. Alternatives share its drill
-        // footprint.
         arc.Events.fire(new PlanningEvents.PlanRequested(false));
     }
 
@@ -234,8 +232,7 @@ public final class HeatmapGenerator {
         return revision.get();
     }
 
-    // Called on the planning worker. Validate the active plan against live blocks,
-    // including direction and bridge links.
+    // Delegate on the planning worker.
     public static void update(int mapWidth, long version, long generation,
             java.util.concurrent.Callable<WorldSnapshot> snapshot, mod.planning.PlanPreparation prepared) {
         if (version != revision.get() || generation != changes)
@@ -253,7 +250,6 @@ public final class HeatmapGenerator {
             width = mapWidth;
             completed = version;
             Core.app.post(() -> {
-                // The player can edit the draft between worker completion and this frame.
                 if (version == revision.get() && generation == changes) {
                     if (query.draft != null) {
                         catalog.draft = null;

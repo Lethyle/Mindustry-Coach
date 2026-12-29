@@ -150,6 +150,18 @@ final class PlacementRenderer {
         rates.draw(localLabels, true);
     }
 
+    private final java.util.Map<Integer, Float> destinationAlpha = new java.util.HashMap<>();
+
+    private float markerAlpha(int key, boolean visible) {
+        float previous = destinationAlpha.getOrDefault(key, 0f);
+        float amount = arc.math.Mathf.approach(previous, visible ? 1f : 0f, arc.Core.graphics.getDeltaTime() / .09f);
+        if (amount > 0)
+            destinationAlpha.put(key, amount);
+        else
+            destinationAlpha.remove(key);
+        return amount;
+    }
+
     private final FlowLabels rates = new FlowLabels();
     private mod.planning.layout.FlowEstimate job;
     private Object lastFlow;
@@ -222,6 +234,8 @@ final class PlacementRenderer {
         if (!diagnostic && current.plan != null && current.input != null)
             current.forecast.refresh(current);
         var flow = current.evaluation == null ? null : current.evaluation.displayed;
+        if (shown != plan)
+            destinationAlpha.clear();
         if (shown != plan || checkedVersion != version || lastFlow != flow) {
             lastFlow = flow;
             progress.fits(plan);
@@ -395,6 +409,10 @@ final class PlacementRenderer {
                     int mask = preview == null || preview.isEmpty() || gesture.replaced(step.x, step.y)
                             ? faces.get(key, 0)
                             : previewFaces.get(key, 0);
+                    boolean endpoint = output.terminal && !device && !bridge
+                            && step.block != mindustry.content.Blocks.junction;
+                    if (endpoint && style == 0 && !conflict)
+                        Draw.color(Color.gold, alpha);
                     if (output.terminal && !device && !output.span)
                         dir = step.rotation;
                     if (output.terminal)
@@ -407,8 +425,10 @@ final class PlacementRenderer {
                             arrow(step.x, step.y, step.x + arc.math.geom.Geometry.d4x(dir),
                                     step.y + arc.math.geom.Geometry.d4y(dir), s);
                     } else if (dir >= 0) {
-                        OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha, !device
-                                && !bridge && (style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0));
+                        OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha,
+                                !endpoint && !device
+                                        && !bridge
+                                        && (style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0));
                         Lines.stroke(OverlaySettings.stroke(s * .065f));
                     }
                     if (bridge) {
@@ -429,10 +449,19 @@ final class PlacementRenderer {
                     if (device)
                         symbols.device(step.block, step.config instanceof mindustry.type.Item item ? item : null, x, y,
                                 s, inputs.get(key, dir), style);
-                    if (output.terminal && !conflict)
-                        Draw.color(footprint, alpha);
-                    if (output.terminal)
-                        PlannerSprite.destination.draw(x, y, s, 0);
+                    if (endpoint) {
+                        Draw.color(conflict ? Color.scarlet : Color.gold, alpha);
+                        if (style != 0)
+                            PlannerSprite.arrow.draw(x, y, s, dir, style);
+                        boolean open = diagnostic || current.receiver(output.x, output.y) == null;
+                        boolean hovered = hoverEdit != null && hoverEdit.origin.x == step.x
+                                && hoverEdit.origin.y == step.y;
+                        float opacity = open || conflict ? 1f : markerAlpha(key, selected || hovered);
+                        if (opacity > 0f) {
+                            Draw.alpha(alpha * opacity);
+                            PlannerSprite.destination.draw(x, y, s, 0);
+                        }
+                    }
                 }
             }
             if (orePreview == current && !diagnostic && current.input != null && current.drill != null) {
@@ -459,7 +488,7 @@ final class PlacementRenderer {
                 Draw.color(Color.gold);
                 Lines.stroke(OverlaySettings.stroke(.055f * s));
                 var e = hoverEdit.origin;
-                if (hoverEdit.output() || hoverEdit.endpoint)
+                if (hoverEdit.output() && !hoverEdit.endpoint)
                     Lines.square(e.x * s, e.y * s, .42f * s, 45);
 
                 Draw.reset();
@@ -485,9 +514,10 @@ final class PlacementRenderer {
                     symbols.device(current.devices.get(origin), item, dest.x * s, dest.y * s, s, inputs.get(key, 0),
                             style);
                 } else if (!gesture.sliding() || gesture.path().isEmpty()) {
-                    if (style == 0 || gesture.path().isEmpty() || !(gesture.endpoint || gesture.branch))
+                    if (gesture.path().isEmpty() || !(gesture.endpoint || gesture.branch))
                         Lines.square(dest.x * s, dest.y * s, .46f * s);
-                    Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);
+                    if (!gesture.endpoint)
+                        Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);
                 } else {
                     float gx = gesture.grab().x * s, gy = gesture.grab().y * s;
                     Lines.stroke(OverlaySettings.stroke(.11f * s));
@@ -569,6 +599,8 @@ final class PlacementRenderer {
                             !(gesture.movingDevice() && gesture.target().x == a[0] && gesture.target().y == a[1]));
                     Draw.color(tint);
                 }
+                if (a[4] == 1 && (gesture.endpoint || gesture.branch))
+                    PlannerSprite.destination.draw(a[0] * s, a[1] * s, s, 0);
             }
     }
 

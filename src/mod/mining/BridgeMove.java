@@ -49,7 +49,6 @@ final class BridgeMove {
         int delta = cursor - key(edit.origin);
         if (move.tryPair(edit.origin == a ? cursor : key(a), edit.origin == b ? cursor : key(b)))
             return true;
-        // Off-axis drags translate both endpoints without changing span length.
         if ((a.x == a.tx ? Point2.x(cursor) == edit.origin.x : Point2.y(cursor) == edit.origin.y))
             return false;
         return move.tryPair(key(a) + delta, key(b) + delta);
@@ -70,8 +69,7 @@ final class BridgeMove {
         patch.removed.add(source);
         patch.removed.add(receiver);
         int out = next(receiver);
-        // A receiving bridge cannot accept a side input. If the requested
-        // tile belongs to a converging belt, reconnect its feeders separately.
+        // A receiving bridge cannot accept a side input.
         var feeds = new ArrayList<Link>();
         if (edit.edges.containsKey(b) && b != key(receiver) && b != key(source)) {
             Link tile = edit.edges.get(b);

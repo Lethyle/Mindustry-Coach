@@ -52,8 +52,6 @@ final class BranchEdit {
             filters.put(pos, edit.filter);
         result.devices = Collections.unmodifiableMap(devices);
         result.filters = Collections.unmodifiableMap(filters);
-        // Device priority and sorter filters affect flow even when topology is
-        // unchanged.
         var graph = result.graph();
         result.replaceGraph(link.kind == Link.SPLITTER ? graph : graph.withLinkKind(link, Link.SPLITTER));
         result.handEdited = true;
@@ -83,8 +81,6 @@ final class BranchEdit {
         var reusable = new HashSet<Integer>();
         var sides = new ArrayList<Integer>();
         for (int side : edit.base.forks.getOrDefault(old, Collections.emptyList())) {
-            // The first outlet is fixed by the splitter itself. Further merges and
-            // any user-replaced links form the boundary of the editable connector.
             int pos = side;
             while (true) {
                 Link e = edit.edges.get(pos);
@@ -102,8 +98,7 @@ final class BranchEdit {
             return false;
 
         var preview = new ArrayList<int[]>();
-        // Draw both changed block cells. Their main links keep their original
-        // direction and queue positions, so only branch connectors are appended.
+        // Draw both changed block cells.
         preview.add(step(old, next(from)));
         preview.add(step(cursor, next(to)));
         var used = new HashSet<Integer>();
@@ -138,8 +133,7 @@ final class BranchEdit {
         window.forbidden.addAll(used);
         window.forbidden.add(pos);
         window.forbidden.add(next(outlet));
-        // Only the first connector tile can touch the splitter. Other adjacent
-        // belts would become additional physical outlets.
+        // Only the first connector tile can touch the splitter.
         for (int d = 0; d < 4; d++)
             window.forbidden.add(near(pos, d));
         List<Integer> best = null;

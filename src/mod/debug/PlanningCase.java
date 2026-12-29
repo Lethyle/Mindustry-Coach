@@ -45,8 +45,7 @@ public final class PlanningCase {
         if (result != null && layout.destination != null && !layout.destination.finish(result.links))
             result = null;
         matches = result != null && LayoutTrace.same(result, layout.drills, layout.links);
-        // Replay explains the search. Opening diagnostics must show the exact
-        // selected build subset, even for an alternative or a partial queue.
+        // Show exact selected build subset.
         trace.published(layout.drills, layout.links, layout.coverage);
     }
 

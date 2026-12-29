@@ -20,8 +20,7 @@ public final class NpyWriter {
                 + map.channels + ") }";
         byte[] dictBytes = dict.getBytes(StandardCharsets.US_ASCII);
         int initial = dictBytes.length;
-        // NumPy v1 aligns the payload after the ten-byte prefix and newline-terminated
-        // header.
+        // NumPy aligns the payload after the ten-byte prefix and newline-terminated header.
         int pad = (16 - ((10 + initial + 1) % 16)) % 16;
         StringBuilder headerBuilder = new StringBuilder();
         headerBuilder.append(dict);

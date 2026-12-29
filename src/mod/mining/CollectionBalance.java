@@ -47,7 +47,7 @@ final class CollectionBalance {
             (base.connected(e) ? live : idle).set(pos(e.x, e.y));
             busy.set(pos(e.tx, e.ty));
         }
-        // Collection links are topologically ordered.
+        // Order collection links topologically.
         for (int i = graph.collection.size() - 1; i >= 0; i--) {
             Link e = graph.collection.get(i);
             int p = pos(e.x, e.y), q = pos(e.tx, e.ty);
@@ -62,8 +62,6 @@ final class CollectionBalance {
         live.and(bitsetOfBelts());
     }
 
-    // A receiving router must have exactly one possible discharge. In particular,
-    // never expose a side to a foreign belt or a bridge sender.
     private boolean merge(MiningLayout layout, Link e) {
         if (e.kind != 0 || layout.devices.containsKey(pack(e.x, e.y)) || layout.devices.containsKey(pack(e.tx, e.ty)))
             return false;
@@ -173,8 +171,6 @@ final class CollectionBalance {
             for (var a : path.subList(1, path.size()))
                 branch.add(new Link(a[0], a[1], a[2], a[3], 0, 0, site.beltRate));
             var exit = belts.get(pos(origin.tx, origin.ty));
-            // At a final merge, turn the former exit into the router. Leave
-            // an open side of that router for reconnecting the spare line.
             if (exit != null && base.reserved.contains(pack(exit.x, exit.y)) && feeds(exit, origin)) {
                 int p = pos(origin.x, origin.y);
                 var head = branch.get(0);
