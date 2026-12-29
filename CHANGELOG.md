@@ -1,5 +1,12 @@
 # What's new in Mindustry Coach
 
+## Unreleased
+
+- Ctrl+click a planned belt to choose a branch block. Drag an existing splitter along its conveyor and back without leaving extra connecting belts.
+- Changing a splitter or sorter filter refreshes the flow simulation.
+- Connect a branch to a compatible ammo turret. Building a receiver in front of an open branch updates its flow.
+- Straighten longer detours by dragging them onto a clear line. Hover a merge to see its connected arms.
+
 ## 0.1.6
 
 Tested on Mindustry 160.9 for desktop. Import **MindustryCoachDesktop.jar** and restart the game.
