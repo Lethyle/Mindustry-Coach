@@ -22,10 +22,13 @@ final class DestinationFlow {
     final Map<Link, Link> controls = new IdentityHashMap<>();
     private final MiningLayout layout;
     final Building target;
+    private final boolean accepts;
 
     private DestinationFlow(MiningLayout layout, Building target) {
         this.layout = layout;
         this.target = target;
+        accepts = target != null
+                && mod.planning.Delivery.accepts(target.block, MiningDemand.item(layout.graph().resource));
     }
 
     // Trace ownership for pin/disconnect actions only. A shared physical
@@ -60,7 +63,7 @@ final class DestinationFlow {
             var e = edges.get(p);
             if (e == null || parked.contains(p))
                 continue;
-            var b = layout.receiver(e.tx, e.ty);
+            var b = layout.target(e.tx, e.ty);
             // Vaults linked to the core share the same item module.
             Object key = b == null ? null : b.block instanceof StorageBlock ? b.items : b;
             var g = groups.computeIfAbsent(key, k -> new DestinationFlow(layout, b));
@@ -74,7 +77,7 @@ final class DestinationFlow {
     }
 
     float rate(Link e) {
-        return target == null ? 0 : PlanDetails.flow(layout, e);
+        return !accepts ? 0 : PlanDetails.flow(layout, e);
     }
 
     String name() {
@@ -88,6 +91,8 @@ final class DestinationFlow {
         for (var e : meters)
             supply += rate(e);
         var item = MiningDemand.item(layout.graph().resource);
+        if (!accepts)
+            return "[orange]Cannot accept " + item.localizedName + ".[]";
         var forecast = layout.forecast.shown;
         var state = forecast == null ? null : forecast.at(target);
         if (state != null && state.turret) {

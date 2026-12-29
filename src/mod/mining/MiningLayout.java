@@ -154,6 +154,10 @@ public final class MiningLayout {
         return parked;
     }
 
+    public mindustry.gen.Building target(int x, int y) {
+        return FlowCapture.target(this, x, y);
+    }
+
     public mindustry.gen.Building receiver(int x, int y) {
         return FlowCapture.receiver(this, x, y);
     }
@@ -209,7 +213,7 @@ public final class MiningLayout {
             var live = new ArrayList<mindustry.gen.Building>();
             for (int[] link : links)
                 if (link[4] != 0)
-                    live.add(receiver(link[2], link[3]));
+                    live.add(target(link[2], link[3]));
             if (!live.equals(receivers)) {
                 if (evaluation != null)
                     evaluation.cancel();

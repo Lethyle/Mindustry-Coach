@@ -471,7 +471,7 @@ public class GameGUI implements InputProcessor {
                     HeatmapGenerator.refreshSelection();
                 }
             } else
-                mod.ui.PlannerNotice.show("Choose a clear output tile or compatible input", 2f);
+                mod.ui.PlannerNotice.show("Choose a clear output tile or a friendly building", 2f);
         } else
             return false;
         return true;

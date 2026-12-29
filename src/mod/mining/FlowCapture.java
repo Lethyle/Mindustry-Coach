@@ -17,13 +17,19 @@ import static mod.mining.FlowNetwork.pos;
 
 final class FlowCapture {
     static mindustry.gen.Building receiver(MiningLayout layout, int x, int y) {
+        var b = target(layout, x, y);
+        return b != null && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource))
+                ? b : null;
+    }
+
+    // The endpoint remains editable even when its belt backs up permanently.
+    static mindustry.gen.Building target(MiningLayout layout, int x, int y) {
         var b = mindustry.Vars.world.build(x, y);
         if (b == null || b.team != mindustry.Vars.player.team())
             return null;
         if (b.block instanceof mindustry.world.blocks.storage.StorageBlock)
             return b;
-        return layout.assigned(x, y)
-                && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource)) ? b : null;
+        return layout.assigned(x, y) ? b : null;
     }
 
     // Snapshot on the game thread. Assume accepting cores, normal power,

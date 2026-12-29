@@ -92,8 +92,7 @@ final class MiningPlanAdapter {
             } else {
                 for (int p = outlets.nextSetBit(0); p >= 0; p = outlets.nextSetBit(p + 1)) {
                     var receiver = Vars.world.build(p % width, p / width);
-                    if (receiver != null && (receiver.team != Vars.player.team() || !mod.planning.Delivery
-                            .accepts(PlanStep.blockOf(receiver), MiningDemand.item(layout.vein.oreType))))
+                    if (receiver != null && receiver.team != Vars.player.team())
                         return false;
                 }
             }

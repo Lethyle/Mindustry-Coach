@@ -38,7 +38,7 @@ Clear the building selected in Mindustry before you drag. Hover over the draft t
 | Remove an added branch | Right-click the last belt of that branch. |
 | Cancel or revisit an edit | **Esc** cancels a preview. **Ctrl+Z** and **Ctrl+Y** undo and redo draft edits. |
 
-A red preview means Coach couldn't find a legal connection for that gesture. Check for queued buildings, an occupied bridge endpoint or an incompatible receiver. A splitter needs room on its sides. Try a clear section of the same line.
+A red preview means Coach couldn't find a legal connection for that gesture. Check for queued buildings, an occupied bridge endpoint or a blocked approach. A splitter needs room on its sides. Try a clear section of the same line.
 
 ### Example – feed a Scatter
 
@@ -47,7 +47,7 @@ A red preview means Coach couldn't find a legal connection for that gesture. Che
 3. Check both destinations. To prioritise the straight route, try an overflow gate on a straight section with the core ahead.
 4. Drag the splitter along the same conveyor to change where the branch leaves it.
 
-You can also leave the branch pointing at empty ground and build the turret in front of it later. The final belt must remain outside the turret footprint. Coach checks ammunition compatibility, so copper cannot supply a Scatter.
+You can also leave the branch pointing at empty ground and build the turret in front of it later. The final belt must remain outside the turret footprint. You can route to any friendly building. If it cannot accept the item, the panel names the building, shows zero delivery and explains why. For example, a Duo cannot accept lead.
 
 ## Read flow and capacity
 

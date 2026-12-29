@@ -13,7 +13,6 @@ import mindustry.type.Item;
 import mindustry.world.Block;
 import mindustry.world.Build;
 import mindustry.world.blocks.storage.StorageBlock;
-import mindustry.world.blocks.production.GenericCrafter;
 import mod.planning.layout.LayoutGrid;
 import java.util.Arrays;
 
@@ -67,16 +66,14 @@ public final class Delivery {
 
     public static boolean accepts(Block block, Item item) {
         return block instanceof StorageBlock
-                || (block instanceof GenericCrafter || block == mindustry.content.Blocks.combustionGenerator
-                        || block == mindustry.content.Blocks.steamGenerator) && block.consumesItem(item)
+                || block.consumesItem(item)
                 || block instanceof mindustry.world.blocks.defense.turrets.ItemTurret turret
                         && turret.ammoTypes.containsKey(item);
     }
 
     public boolean valid(Item item, Block belt) {
         if (building != null) {
-            if (Vars.world.build(left, bottom) != building || building.team != Vars.player.team()
-                    || !accepts(building.block, item))
+            if (Vars.world.build(left, bottom) != building || building.team != Vars.player.team())
                 return false;
             if (rotation < 0)
                 return true;
