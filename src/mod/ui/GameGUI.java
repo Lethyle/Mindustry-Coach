@@ -637,7 +637,12 @@ public class GameGUI implements InputProcessor {
     }
 
     void disconnect(mod.mining.MiningLayout layout, mod.planning.layout.ProductionGraph.Link e) {
-        if (!layout.handEdited && !layout.deliveryOnly && layout.connected(e) && !aiming)
+        if (layout.deliveryOnly || !layout.connected(e) || aiming)
+            return;
+        if (layout.handEdited) {
+            if (!HeatmapGenerator.applyEdit(layout, mod.mining.ConveyorEdit.disconnect(layout, e)))
+                PlannerNotice.show("Cannot disconnect this output", 2f);
+        } else
             HeatmapGenerator.edit(-1, layout.connectedCount() - 1, layout.destination,
                     java.util.Collections.singleton(arc.math.geom.Point2.pack(e.x, e.y)));
     }
@@ -794,7 +799,6 @@ public class GameGUI implements InputProcessor {
         setMiningCursor(hover || renderer.hover != null);
     }
 
-    // White pickaxe with a dark rim. The upper-left point is the click hotspot.
     private final PlannerCursor cursor = new PlannerCursor();
 
     private void setMiningCursor(boolean hover) {

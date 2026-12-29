@@ -56,8 +56,6 @@ final class DeliveryEdit {
             throw new IllegalArgumentException("Shared delivery cannot be separated");
     }
 
-    // Before construction a compressed collector can be restored. Match
-    // relocated ports by their stable output slot in the original graph.
     private int currentId(int id) {
         if (source != draft)
             for (int i = 0; i < graph.outputs.size(); i++) {
@@ -107,8 +105,6 @@ final class DeliveryEdit {
         var selected = originalIds(q.selectedExits);
         var assigned = new LinkedHashMap<>(current.assignments);
         var order = new ArrayList<>(ports.keySet());
-        // Route the busiest outputs first while the available corridors are still
-        // clear.
         order.sort(Comparator.comparingDouble(this::rate).reversed());
         var results = new ArrayList<MiningLayout>();
         boolean specific = !q.selectedExits.isEmpty();
@@ -158,8 +154,6 @@ final class DeliveryEdit {
             }
             if (off.size() != needed)
                 return results;
-            // The player can use a dormant route's old tiles. Restore its exact run
-            // if possible, otherwise find a new approach to the automatic receiver.
             boolean rerouted = false;
             for (int id : parked) {
                 if (off.contains(id) || !tails.get(id).isEmpty() && !overlap(id, off))
@@ -176,8 +170,7 @@ final class DeliveryEdit {
                 if (rerouted || !assigned.equals(source.assignments)) {
                     results.add(build(off, assigned, null));
                 } else {
-                    // Restoring the last parked outlet also restores its recommendation
-                    // family. Copy each member so ranking never mutates history.
+                    // Copy each member so ranking never mutates history.
                     results.add(source.copy());
                     if (!specific && !current.deliveryOnly && !current.handEdited && assigned.isEmpty())
                         for (var option : source.options)
@@ -189,7 +182,7 @@ final class DeliveryEdit {
                                 results.add(option.copy());
                 }
             } else {
-                results.add(build(off, assigned, source));
+                results.add(build(off, assigned, source, specific));
                 // Compare each possible single disconnection on equal terms.
                 if (!specific && needed == 1 && assigned.isEmpty())
                     for (int id : order)
@@ -198,8 +191,9 @@ final class DeliveryEdit {
                         }
             }
         }
-        if (!current.transport && !current.deliveryOnly && q.delivery == null && assigned.isEmpty() && off.size() == 1
-                && ports.size() > 1 && !results.isEmpty() && graph.outputs.stream().allMatch(o -> o.exit.kind >= 0))
+        if (!specific && !current.transport && !current.deliveryOnly && q.delivery == null && assigned.isEmpty()
+                && off.size() == 1 && ports.size() > 1 && !results.isEmpty()
+                && graph.outputs.stream().allMatch(o -> o.exit.kind >= 0))
             for (var base : new ArrayList<>(results))
                 results.addAll(new CollectionBalance(base, site).variants(width, blocked));
         for (int i = 0; i < results.size(); i++) {
@@ -323,14 +317,22 @@ final class DeliveryEdit {
     }
 
     private MiningLayout build(Set<Integer> off, Map<Integer, Delivery> assigned, MiningLayout full) {
-        // Redirecting only delivery must preserve any accepted local compression.
-        var collection = off.equals(originalIds(draft.reserved)) && !off.isEmpty() ? draft : source;
+        return build(off, assigned, full, false);
+    }
+
+    private MiningLayout build(Set<Integer> off, Map<Integer, Delivery> assigned, MiningLayout full,
+            boolean keepCollection) {
+        var collection = keepCollection || off.equals(originalIds(draft.reserved)) && !off.isEmpty() ? draft : source;
         var m = collection.copy();
         m.input = site;
         m.complete = full;
         m.assignments = Collections.unmodifiableMap(new LinkedHashMap<>(assigned));
-        m.reserved = collection == draft && draft != source ? draft.reserved
-                : Collections.unmodifiableSet(new LinkedHashSet<>(off));
+        // A balanced draft can have different port coordinates from its reconnect
+        // snapshot.
+        var reserved = new LinkedHashSet<Integer>();
+        for (int id : off)
+            reserved.add(collection == draft ? currentId(id) : id);
+        m.reserved = Collections.unmodifiableSet(reserved);
         m.links.clear();
         var runs = new ArrayList<Link>();
         var local = new HashSet<Integer>();

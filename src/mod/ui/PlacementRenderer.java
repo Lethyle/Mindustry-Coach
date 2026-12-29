@@ -150,18 +150,6 @@ final class PlacementRenderer {
         rates.draw(localLabels, true);
     }
 
-    private final java.util.Map<Integer, Float> destinationAlpha = new java.util.HashMap<>();
-
-    private float markerAlpha(int key, boolean visible) {
-        float previous = destinationAlpha.getOrDefault(key, 0f);
-        float amount = arc.math.Mathf.approach(previous, visible ? 1f : 0f, arc.Core.graphics.getDeltaTime() / .09f);
-        if (amount > 0)
-            destinationAlpha.put(key, amount);
-        else
-            destinationAlpha.remove(key);
-        return amount;
-    }
-
     private final FlowLabels rates = new FlowLabels();
     private mod.planning.layout.FlowEstimate job;
     private Object lastFlow;
@@ -189,6 +177,7 @@ final class PlacementRenderer {
     private static final Color editColor = Color.valueOf("9275ff");
     private final java.util.Set<Integer> highlightedRun = new java.util.HashSet<>();
     private mod.mining.ConveyorEdit highlightedEdit;
+    private Object highlightedPath;
     private final java.util.Set<Integer> previewTiles = new java.util.HashSet<>();
     private java.util.List<int[]> drawnPath;
     mod.mining.ConveyorEdit gesture, hoverEdit;
@@ -234,8 +223,6 @@ final class PlacementRenderer {
         if (!diagnostic && current.plan != null && current.input != null)
             current.forecast.refresh(current);
         var flow = current.evaluation == null ? null : current.evaluation.displayed;
-        if (shown != plan)
-            destinationAlpha.clear();
         if (shown != plan || checkedVersion != version || lastFlow != flow) {
             lastFlow = flow;
             progress.fits(plan);
@@ -307,17 +294,25 @@ final class PlacementRenderer {
             Draw.reset();
             Draw.z(old);
         }
-        var highlight = diagnostic || drillsOnly ? null
-                : gesture == null ? hoverEdit
-                        : gesture.target() == null && gesture.branch && hoverEdit != null
-                                && hoverEdit.origin == gesture.origin ? hoverEdit
-                                        : gesture.target() == null || gesture.unchanged() ? gesture : null;
-        if (highlight != highlightedEdit) {
+        var highlight = diagnostic
+                || drillsOnly
+                        ? null
+                        : gesture == null ? hoverEdit
+                                : gesture.target() == null && gesture.branch && hoverEdit != null
+                                        && hoverEdit.origin == gesture.origin
+                                                ? hoverEdit
+                                                : gesture.target() == null || gesture.unchanged()
+                                                        || gesture.sliding() && !gesture.path().isEmpty() ? gesture
+                                                                : null;
+        var activePath = highlight == null ? null : highlight.path();
+        if (highlight != highlightedEdit || highlightedPath != activePath) {
+            highlightedPath = activePath;
             highlightedEdit = highlight;
             highlightedRun.clear();
             if (highlight != null && !highlight.endpoint && !highlight.output())
                 for (var link : highlight.highlight())
-                    highlightedRun.add(arc.math.geom.Point2.pack(link.x, link.y));
+                    if (activePath.isEmpty() || !highlight.replaced(link.x, link.y))
+                        highlightedRun.add(arc.math.geom.Point2.pack(link.x, link.y));
         }
         int style = OverlaySettings.style();
         var preview = gesture == null ? null : gesture.path();
@@ -398,17 +393,20 @@ final class PlacementRenderer {
                         (collectionOnly ? PlannerSprite.largeCollection : PlannerSprite.collection).draw(x, y,
                                 collectionOnly ? 1.5f * s : s, 0);
                     }
+                    boolean live = preview != null && !preview.isEmpty() && !gesture.replaced(step.x, step.y);
+                    int originalMask = faces.get(key, 0);
+                    int mask = live ? previewFaces.get(key, 0) : originalMask;
+                    boolean turned = live && gesture.sliding() && mask != originalMask && !output.terminal
+                            && step.block == current.input.belt && Integer.bitCount(mask) == 2 && mask != 5
+                            && mask != 10;
                     Draw.color(conflict ? Color.scarlet
-                            : selected ? Color.gold
-
-                                    : highlightedRun.contains(key) ? editColor : pickup ? collector : path,
+                            : turned ? previewColor()
+                                    : selected ? Color.gold
+                                            : highlightedRun.contains(key) ? editColor : pickup ? collector : path,
                             alpha);
                     boolean device = !diagnostic && current.devices.containsKey(key);
                     boolean bridge = step.block == mindustry.content.Blocks.itemBridge;
                     int dir = output.span ? direction(step.x, step.y, output.x, output.y) : step.outputDirection();
-                    int mask = preview == null || preview.isEmpty() || gesture.replaced(step.x, step.y)
-                            ? faces.get(key, 0)
-                            : previewFaces.get(key, 0);
                     boolean endpoint = output.terminal && !device && !bridge
                             && step.block != mindustry.content.Blocks.junction;
                     if (endpoint && style == 0 && !conflict)
@@ -426,8 +424,7 @@ final class PlacementRenderer {
                                     step.y + arc.math.geom.Geometry.d4y(dir), s);
                     } else if (dir >= 0) {
                         OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha,
-                                !endpoint && !device
-                                        && !bridge
+                                !endpoint && !device && !bridge
                                         && (style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0));
                         Lines.stroke(OverlaySettings.stroke(s * .065f));
                     }
@@ -453,14 +450,7 @@ final class PlacementRenderer {
                         Draw.color(conflict ? Color.scarlet : Color.gold, alpha);
                         if (style != 0)
                             PlannerSprite.arrow.draw(x, y, s, dir, style);
-                        boolean open = diagnostic || current.receiver(output.x, output.y) == null;
-                        boolean hovered = hoverEdit != null && hoverEdit.origin.x == step.x
-                                && hoverEdit.origin.y == step.y;
-                        float opacity = open || conflict ? 1f : markerAlpha(key, selected || hovered);
-                        if (opacity > 0f) {
-                            Draw.alpha(alpha * opacity);
-                            PlannerSprite.destination.draw(x, y, s, 0);
-                        }
+                        PlannerSprite.destination.draw(x, y, s, 0);
                     }
                 }
             }
@@ -502,6 +492,13 @@ final class PlacementRenderer {
                     previewRun(gesture.offset(), style, s);
                 previewRun(gesture.path(), style, s);
                 var dest = gesture.target();
+                if (dest.inlet) {
+                    int dx = arc.math.geom.Geometry.d4x(dest.rotation), dy = arc.math.geom.Geometry.d4y(dest.rotation);
+                    float mx = (dest.x - dx * .5f) * s, my = (dest.y - dy * .5f) * s;
+                    Draw.color(gesture.joining() ? Color.gold : Color.scarlet);
+                    Lines.stroke(OverlaySettings.stroke(.09f * s));
+                    Lines.line(mx - dy * .25f * s, my + dx * .25f * s, mx + dy * .25f * s, my - dx * .25f * s);
+                }
                 if (gesture.movingDevice() && !gesture.path().isEmpty()) {
                     int origin = arc.math.geom.Point2.pack(gesture.origin.x, gesture.origin.y);
                     int key = arc.math.geom.Point2.pack(dest.x, dest.y);

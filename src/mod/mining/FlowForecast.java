@@ -117,8 +117,7 @@ public final class FlowForecast {
             }
         }
 
-        // Storage warnings cover the first two minutes, including transit and
-        // redistribution.
+        // Storage warnings cover the first two minutes.
         public int fillSeconds(int room) {
             if (room <= 0)
                 return 0;

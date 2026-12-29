@@ -199,8 +199,6 @@ final class CollectionEdit {
         return null;
     }
 
-    // Reverse the path from the chosen feeder to its original merge. Side feeds
-    // still reach the same output, and only its delivery suffix needs routing.
     boolean moveUpstream(Link pick) {
         if (edit.first != edit.origin)
             return edit.reject("protected-anchor");
@@ -212,7 +210,6 @@ final class CollectionEdit {
                 return edit.reject("protected-anchor");
             run.add(new int[] { e.tx, e.ty, e.x, e.y, 0, 0 });
         }
-        // Reversed edges must also appear in upstream-to-downstream order.
         Collections.reverse(run);
         Link anchor = edit.edges.get(next(edit.last));
         if (anchor == null || anchor.kind != 0 || edit.base.devices.containsKey(key(anchor))

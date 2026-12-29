@@ -281,44 +281,40 @@ final class FlowLabels {
             boolean overview = height > tile || length > 3 * tile;
             if (!screen && overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
                 continue;
-            if (overview)
-                vertical = false;
             float w = vertical ? height : length, h = vertical ? length : height;
             var box = a.bounds;
             boolean fits = false;
             if (ends.contains(e)) {
-                // Reserve terminal readings before optional labels. Search in screen
-                // axes so adjacent ports can stagger even when a tile is sub-glyph.
-                float left = screen ? 0 : Core.camera.position.x - Core.camera.width / 2;
-                float bottom = screen ? 0 : Core.camera.position.y - Core.camera.height / 2;
-                float right = left + (screen ? Core.graphics.getWidth() : Core.camera.width);
-                float top = bottom + (screen ? Core.graphics.getHeight() : Core.camera.height);
-                if (x < left || x > right || y < bottom || y > top)
+                if (inlet == null)
                     continue;
-                if (inlet != null) {
-                    x += Integer.signum(inlet.x - e.x) * (span + w) / 2;
-                    y += Integer.signum(inlet.y - e.y) * (span + h) / 2;
-                }
-                float cx = arc.math.Mathf.clamp(x, left + w / 2, right - w / 2);
-                float cy = arc.math.Mathf.clamp(y, bottom + h / 2, top - h / 2);
-                for (int i = 0; i <= 4 * used.size() + 4; i++) {
-                    int n = (i + 3) / 4;
-                    float dx = i % 4 == 1 ? n : i % 4 == 3 ? -n : 0, dy = i % 4 == 2 ? n : i % 4 == 0 ? -n : 0;
-                    box.setCentered(cx + dx * (w + 8 * px), cy + dy * (h + 8 * px), w, h);
-                    if (box.x < left || box.y < bottom || box.x + w > right || box.y + h > top)
-                        continue;
-                    fits = true;
-                    for (var taken : used)
-                        if (taken.overlaps(box)) {
-                            fits = false;
-                            break;
-                        }
-                    if (fits)
+                int dx = Integer.signum(inlet.x - e.x), dy = Integer.signum(inlet.y - e.y);
+                // Only the straight inlet between the output and the next marker belongs to
+                // this reading.
+                int count = 0;
+                for (int i = 1; i <= 4; i++) {
+                    var link = edges.get(Point2.pack(e.x + dx * i, e.y + dy * i));
+                    if (link == null || link.kind != 0 || ends.contains(link) || owners.get(key(link)) == link
+                            || link.tx != link.x - dx || link.ty != link.y - dy)
                         break;
+                    count++;
                 }
-                if (!fits)
-                    box.setCentered(cx, cy, w, h);
+                float room = (count + .12f) * span;
+                float ratio = Math.min(1f, Math.min(room / (dx == 0 ? h : w), span / (dx == 0 ? w : h)));
+                if (glyph.height * scale * ratio < 8 * px)
+                    continue;
+                scale *= ratio;
+                w *= ratio;
+                h *= ratio;
+                float distance = (.88f * span + (dx == 0 ? h : w)) / 2;
+                box.setCentered(x + dx * distance, y + dy * distance, w, h);
                 fits = true;
+                for (var other : used)
+                    if (other.overlaps(box)) {
+                        fits = false;
+                        break;
+                    }
+                if (!fits)
+                    continue;
             }
             int stepX = e.tx - e.x, stepY = e.ty - e.y;
             var prev = edges.get(Point2.pack(e.x - stepX, e.y - stepY));
@@ -326,13 +322,13 @@ final class FlowLabels {
             boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
             boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
                     && after.ty - after.y == stepY;
-            for (int i = 0; !fits && i < (screen ? 1 : overview ? 5 : 3); i++) {
+            for (int i = 0; !fits && i < (screen || overview ? 1 : 3); i++) {
                 float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
                 if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
                         || offset + length / 2 > (forward ? 1.5f : .5f) * tile))
                     continue;
                 if (overview) {
-                    box.setCentered(x + (i == 3 ? w : i == 4 ? -w : 0), y + (i == 1 ? h : i == 2 ? -h : 0), w, h);
+                    box.setCentered(x, y, w, h);
                     if (screen
                             ? box.x < 0 || box.y < 0 || box.x + w > Core.graphics.getWidth()
                                     || box.y + h > Core.graphics.getHeight()

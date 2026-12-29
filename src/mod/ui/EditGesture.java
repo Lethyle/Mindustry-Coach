@@ -22,6 +22,7 @@ final class EditGesture {
     boolean wheelDirection, draggingBelt;
     int pointerX, pointerY;
     private int axis, downX, downY;
+    private int inletSide = -1, inletX, inletY;
 
     EditGesture(PlacementRenderer renderer, Destination destination, Runnable cancel) {
         this.renderer = renderer;
@@ -30,6 +31,7 @@ final class EditGesture {
     }
 
     void press(int x, int y) {
+        inletSide = -1;
         pressedEdit = renderer.gesture;
         axis = 0;
         downX = x;
@@ -122,12 +124,31 @@ final class EditGesture {
             edit.slide = !waypoint;
             edit.restricted = strict;
         }
+        if (dest != null && (edit.endpoint || edit.branch)) {
+            var point = Core.input.mouseWorld(x, y);
+            var tile = mindustry.Vars.world.tileWorld(point.x, point.y);
+            if (tile != null && tile.build == null && edit.receiverAt(tile.x, tile.y)) {
+                int previous = tile.x == inletX && tile.y == inletY ? inletSide : -1;
+                inletX = tile.x;
+                inletY = tile.y;
+                inletSide = DestinationPicker.inlet((point.x - tile.worldx()) / mindustry.Vars.tilesize,
+                        (point.y - tile.worldy()) / mindustry.Vars.tilesize, previous);
+                edit.preview(inletSide < 0 ? new mod.planning.Delivery(null, tile.x, tile.y, 0)
+                        : mod.planning.Delivery.inlet(tile.x, tile.y, inletSide));
+                return;
+            }
+            inletSide = -1;
+        }
         if (dest != null && (edit.endpoint || edit.branch) && dest.building == null) {
+            if (wheelDirection) {
+                edit.preview(edit.facing(DestinationPicker.facing(dest.x, dest.y, rotation)));
+                return;
+            }
             var current = edit.target();
-            if (!wheelDirection && current != null && current.x == dest.x && current.y == dest.y
+            if (current != null && !current.inlet && current.x == dest.x && current.y == dest.y
                     && !edit.path().isEmpty() && edit.preview(current))
                 return;
-            int preferred = wheelDirection ? rotation : Math.max(0, edit.approachDirection(dest));
+            int preferred = Math.max(0, edit.approachDirection(dest));
             for (int i = 0; i < 4; i++)
                 if (edit.preview(DestinationPicker.facing(dest.x, dest.y, (preferred + i) % 4)))
                     return;

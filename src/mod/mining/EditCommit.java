@@ -20,8 +20,7 @@ final class EditCommit {
         var m = edit.draft.copy();
         m.handEdited = true;
         m.strategy = edit.branch ? "Branch" : "Rerouted";
-        // Boundary changes preserve queue order because insertion order determines
-        // merge priority.
+        // Insertion order determine smerge priority.
         if (!edit.boundary.isEmpty()) {
             if (!relocate(edit, m, new LinkedHashSet<>(edit.boundary), edit.boundary))
                 return null;
@@ -29,8 +28,6 @@ final class EditCommit {
         }
         var removedLinks = new LinkedHashSet<>(edit.patch == null ? edit.replaced : edit.patch.removed);
         removedLinks.addAll(edit.redirected);
-        // Manual ownership follows surviving tiles and redirected links inside the
-        // splice.
         var manual = new LinkedHashSet<>(edit.base.manual);
         for (var e : removedLinks)
             manual.remove(key(e));
@@ -80,7 +77,10 @@ final class EditCommit {
             parked.remove(exit);
             m.reserved = Collections.unmodifiableSet(parked);
             var assignments = new LinkedHashMap<>(m.assignments);
-            assignments.put(exit, edit.target);
+            if (edit.joining())
+                assignments.remove(exit);
+            else
+                assignments.put(exit, edit.target);
             m.assignments = Collections.unmodifiableMap(assignments);
         }
         if (edit.handoff != null) {
@@ -96,8 +96,7 @@ final class EditCommit {
             var graph = edit.draft.graph().splice(removedLinks, Collections.emptyList(), !edit.patch.collection, null);
             m.replaceGraph(graph.splice(removedLinks, run, edit.patch.collection, null));
         } else if (edit.crossed != null) {
-            // Keep the stage boundary on the nearest surviving ordinary belt.
-            // A bridge or junction cannot serve as a draggable output.
+            // A bridge or junction is not a draggable output.
             int index = -1, distance = Integer.MAX_VALUE;
             Link old = edit.crossed.exit;
             for (int i = 0; i < run.size(); i++) {
@@ -148,9 +147,11 @@ final class EditCommit {
         m.assignments = Collections.unmodifiableMap(assignments);
     }
 
-    // Only the subgraph reachable exclusively through the removed side outlets
-    // belongs to them.
     static Set<Link> exclusive(MiningLayout base, int root, Collection<Integer> sides) {
+        return exclusive(base, root, sides, false);
+    }
+
+    private static Set<Link> exclusive(MiningLayout base, int root, Collection<Integer> sides, boolean disconnect) {
         var edges = new HashMap<Integer, Link>();
         for (var e : base.graph().delivery)
             edges.put(key(e), e);
@@ -167,7 +168,7 @@ final class EditCommit {
         for (var group : Arrays.asList(base.graph().collection, base.graph().delivery))
             for (Link e : group)
                 if (!branch.contains(e)) {
-                    if (key(e) != root || base.devices.containsKey(root) || !sides.contains(next(e)))
+                    if (key(e) != root || (!disconnect && base.devices.containsKey(root)) || !sides.contains(next(e)))
                         queue.add(next(e));
                     for (int side : base.forks.getOrDefault(key(e), Collections.emptyList()))
                         if (key(e) != root || !sides.contains(side))
@@ -189,6 +190,22 @@ final class EditCommit {
         if (edit == null || !edit.movingDevice())
             return null;
         var removed = exclusive(base, pos, base.forks.getOrDefault(pos, Collections.emptyList()));
+        return prune(base, edit.origin, removed, false);
+    }
+
+    static MiningLayout disconnect(MiningLayout base, Link exit) {
+        if (base.describe == null || !base.connected(exit)
+                || base.graph().outputs.stream().noneMatch(o -> o.exit == exit))
+            return null;
+        int pos = key(exit);
+        var starts = new LinkedHashSet<>(base.forks.getOrDefault(pos, Collections.emptyList()));
+        starts.add(next(exit));
+        var removed = exclusive(base, pos, starts, true);
+        return prune(base, exit, removed, true);
+    }
+
+    private static MiningLayout prune(MiningLayout base, Link root, Set<Link> removed, boolean disconnect) {
+        int pos = key(root);
         var m = base.copy();
         var devices = new LinkedHashMap<>(base.devices);
         var filters = new LinkedHashMap<>(base.filters);
@@ -197,8 +214,10 @@ final class EditCommit {
         var manual = new LinkedHashSet<>(base.manual);
         var connectors = new LinkedHashSet<>(base.connectors);
         connectors.removeAll(removed);
+        var tiles = new HashSet<Integer>();
         for (var link : removed) {
             int p = key(link);
+            tiles.add(p);
             if (link.kind != 2 && Vars.world.build(p) != null || QueueTiles.contains(p))
                 return null;
             terminals.remove(p);
@@ -207,18 +226,31 @@ final class EditCommit {
             forks.remove(p);
             filters.remove(p);
         }
-        devices.remove(pos);
+        var graph = base.graph();
+        if (disconnect) {
+            var reserved = new LinkedHashSet<>(base.reserved);
+            reserved.add(pos);
+            m.reserved = Collections.unmodifiableSet(reserved);
+            var assignments = new LinkedHashMap<>(base.assignments);
+            assignments.remove(pos);
+            m.assignments = Collections.unmodifiableMap(assignments);
+            m.complete = null;
+            terminals.remove(pos);
+        } else {
+            devices.remove(pos);
+            filters.remove(pos);
+            graph = graph.withLinkKind(root, 0);
+        }
         forks.remove(pos);
-        filters.remove(pos);
-        m.links.removeIf(a -> removed.contains(edit.edges.get(pack(a[0], a[1]))));
+        m.links.removeIf(a -> tiles.contains(pack(a[0], a[1])));
         m.devices = Collections.unmodifiableMap(devices);
         m.forks = Collections.unmodifiableMap(forks);
         m.filters = Collections.unmodifiableMap(filters);
         m.terminals = Collections.unmodifiableMap(terminals);
         m.manual = Collections.unmodifiableSet(manual);
         m.connectors = Collections.unmodifiableSet(connectors);
-        m.replaceGraph(base.graph().withLinkKind(edit.origin, 0)
-                .splice(removed, Collections.emptyList(), false, null).withPickups(Collections.emptyList(), m.input));
+        m.replaceGraph(graph.splice(removed, Collections.emptyList(), false, null).withPickups(Collections.emptyList(),
+                m.input));
         m.handEdited = true;
         return rebuild(m);
     }

@@ -54,8 +54,7 @@ final class FlowCapture {
                 return null;
         }
         var steps = new ArrayList<>(layout.transport ? MiningPlanAdapter.steps(layout, belt) : layout.plan.steps);
-        // Match build order because it determines which input wins a merge on the first
-        // tick.
+        // Build order determines which input wins a merge on the first tick.
         mod.planning.NativeQueue.constructionOrder(steps);
         var specs = new ArrayList<Spec>();
         var sinks = new LinkedHashMap<Integer, Spec>();

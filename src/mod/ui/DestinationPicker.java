@@ -39,6 +39,18 @@ final class DestinationPicker {
         return b == null ? facing(u, v, dir) : new mod.planning.Delivery(b, u, v, dir);
     }
 
+    static int inlet(float dx, float dy, int previous) {
+        float radius = Math.max(Math.abs(dx), Math.abs(dy));
+        if (previous >= 0) {
+            float projection = -dx * arc.math.geom.Geometry.d4x(previous) - dy * arc.math.geom.Geometry.d4y(previous);
+            if (projection >= .17f && radius - projection < .05f)
+                return previous;
+        }
+        if (radius < .2f)
+            return -1;
+        return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 2 : 0) : (dy > 0 ? 3 : 1);
+    }
+
     // Direction buttons and pointer rotation must resolve the same receiver.
     static mod.planning.Delivery facing(int u, int v, int dir) {
         var b = dir < 0 ? null

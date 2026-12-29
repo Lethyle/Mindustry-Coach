@@ -88,21 +88,29 @@ public final class ConveyorEdit {
         // physical inlet belongs to the highlight, including side feeds.
         var run = new LinkedHashSet<Link>();
         run.add(start);
+        boolean dragging = sliding() && target != null && !path.isEmpty() && !unchanged();
         for (int d = 0; d < 4; d++) {
-            int previous = center;
-            int pos = near(center, d);
-            boolean downstream = next(start) == pos;
-            while (!fixed.contains(pos)) {
-                Link e = edges.get(pos);
-                if (e == null || e.kind != 0 || !downstream && next(e) != previous || !run.add(e))
-                    break;
-                previous = pos;
-                pos = near(pos, d);
-                if (downstream && next(e) != pos)
-                    break;
+            var end = highlightArm(run, start, d);
+            // Hover stops at the first bend.
+            if (dragging && end != start && !fixed.contains(center) && (d % 2 == 1) == (origin.x == origin.tx)) {
+                highlightArm(run, end, (d + 1) % 4);
+                highlightArm(run, end, (d + 3) % 4);
             }
         }
         return new ArrayList<>(run);
+    }
+
+    private Link highlightArm(Set<Link> run, Link start, int direction) {
+        Link end = start;
+        boolean downstream = next(start) == near(key(start), direction);
+        while (true) {
+            int p = near(key(end), direction);
+            Link e = edges.get(p);
+            if (e == null || e.kind != 0 || fixed.contains(p) || (downstream ? next(end) != p : next(e) != key(end))
+                    || !run.add(e))
+                return end;
+            end = e;
+        }
     }
 
     public boolean unchanged() {
@@ -611,8 +619,8 @@ public final class ConveyorEdit {
     // A lateral drag can join an adjacent route only after the separating gap is
     // closed.
     private boolean slideInto(Link receiver) {
-        if (local || crossed != null || handoff != null || restricted || receiver == null
-                || replaced.contains(receiver) || receiver.kind != 0 && !base.devices.containsKey(key(receiver))
+        if (local || crossed != null || handoff != null || restricted || receiver == null || replaced.contains(receiver)
+                || receiver.kind != 0 && !base.devices.containsKey(key(receiver))
                 || Math.abs(receiver.x - grab().x) + Math.abs(receiver.y - grab().y) != 1
                 || next(receiver) == key(grab()) || next(grab()) == key(receiver))
             return false;
@@ -644,6 +652,19 @@ public final class ConveyorEdit {
         joined = true;
         path = Collections.unmodifiableList(links);
         return true;
+    }
+
+    public boolean receiverAt(int x, int y) {
+        int p = pack(x, y);
+        var link = edges.get(p);
+        return (endpoint || branch) && link != null && !replaced.contains(link) && link != origin
+                && (link.kind == 0 || base.devices.containsKey(p));
+    }
+
+    public Delivery facing(Delivery option) {
+        if (option.building == null && option.rotation >= 0 && receiverAt(option.tx(), option.ty()))
+            return Delivery.inlet(option.tx(), option.ty(), option.rotation);
+        return option;
     }
 
     public boolean preview(Delivery dest) {
@@ -720,8 +741,10 @@ public final class ConveyorEdit {
                 && (dest.building != null || handoff == null && fixed.contains(key(origin)) || !edges.containsKey(end)))
             return reject("protected-anchor");
         Link receiver = edges.get(cursor);
-        if (moving && !extending && receiver != null && !replaced.contains(receiver)
-                && (receiver.kind == 0 || base.devices.containsKey(cursor))) {
+        boolean receiving = receiverAt(dest.x, dest.y);
+        if (dest.inlet && !receiving)
+            return reject("blocked-merge");
+        if (receiving) {
             var route = routingWindow(dest, Point2.x(from), Point2.y(from), dest.x, dest.y);
             if (branch && (cursor == next(origin)
                     || base.forks.getOrDefault(from, Collections.emptyList()).contains(cursor)
@@ -730,9 +753,22 @@ public final class ConveyorEdit {
             route.forbidden.add(next(receiver));
             if (branch)
                 route.forbidden.add(next(origin));
-            var leg = endpoint ? reconnect(route, cursor, false, false) : route.route(from, cursor, false);
+            int goal = cursor;
+            if (dest.inlet) {
+                goal = near(cursor, (dest.rotation + 2) % 4);
+                if (route.forbidden.contains(goal) || goal != from && !free(goal))
+                    return reject("blocked-merge");
+                route.forbidden.add(cursor);
+            }
+            if (extending && !free(from))
+                return reject("occupied-waypoint");
+            var leg = endpoint && !extending ? reconnect(route, goal, false, false)
+                    : from == goal ? new ArrayList<>(Collections.singletonList(from))
+                            : route.route(from, goal, false, !extending);
             if (leg == null)
                 return reject("no-route");
+            if (dest.inlet)
+                leg.add(cursor);
             if (leg.size() < 2 || next(receiver) == leg.get(leg.size() - 2)
                     || !validateDevices(leg, from, false, route))
                 return reject("blocked-merge");
@@ -968,6 +1004,10 @@ public final class ConveyorEdit {
         var result = EditCommit.apply(this, device);
         ReverseDrag.remember(this, result);
         return result;
+    }
+
+    public static MiningLayout disconnect(MiningLayout base, Link exit) {
+        return EditCommit.disconnect(base, exit);
     }
 
     public static MiningLayout removeBranch(MiningLayout base, int x, int y) {

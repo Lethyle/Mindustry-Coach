@@ -22,9 +22,20 @@ import java.util.Arrays;
  */
 public final class Delivery {
     public final Building building;
+    public final boolean inlet;
+
+    public static Delivery inlet(int x, int y, int rotation) {
+        return new Delivery(null, x, y, rotation, true);
+    }
+
     public final int x, y, rotation, left, bottom, size;
 
     public Delivery(Building b, int x, int y, int rotation) {
+        this(b, x, y, rotation, false);
+    }
+
+    private Delivery(Building b, int x, int y, int rotation, boolean inlet) {
+        this.inlet = inlet;
         building = b;
         this.x = x;
         this.y = y;
@@ -38,13 +49,13 @@ public final class Delivery {
     public boolean equals(Object obj) {
         if (!(obj instanceof Delivery other))
             return false;
-        return building == other.building && left == other.left && bottom == other.bottom && size == other.size
-                && rotation == other.rotation && (rotation < 0 || x == other.x && y == other.y);
+        return inlet == other.inlet && building == other.building && left == other.left && bottom == other.bottom
+                && size == other.size && rotation == other.rotation && (rotation < 0 || x == other.x && y == other.y);
     }
 
     @Override
     public int hashCode() {
-        return java.util.Objects.hash(System.identityHashCode(building), left, bottom, size, rotation,
+        return java.util.Objects.hash(inlet, System.identityHashCode(building), left, bottom, size, rotation,
                 rotation < 0 ? 0 : x, rotation < 0 ? 0 : y);
     }
 
@@ -65,8 +76,7 @@ public final class Delivery {
     }
 
     public static boolean accepts(Block block, Item item) {
-        return block instanceof StorageBlock
-                || block.consumesItem(item)
+        return block instanceof StorageBlock || block.consumesItem(item)
                 || block instanceof mindustry.world.blocks.defense.turrets.ItemTurret turret
                         && turret.ammoTypes.containsKey(item);
     }

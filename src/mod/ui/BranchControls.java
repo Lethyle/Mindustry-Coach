@@ -25,6 +25,7 @@ final class BranchControls {
     private final java.util.function.Consumer<mindustry.world.Block> accept;
     private final Runnable cancel;
     private Table branchMenu;
+    private int dropX, dropY;
     boolean orienting, selectingDevice;
 
     BranchControls(PlacementRenderer renderer, java.util.function.Supplier<Table> root,
@@ -77,14 +78,14 @@ final class BranchControls {
                 float bx = cx + dx * radius, by = cy + dy * radius;
                 Draw.color(0f, 0f, 0f, .6f);
                 Fill.tri(cx, cy, ax + dy * inside, ay - dx * inside, ax - dy * inside, ay + dx * inside);
-                Fill.tri(cx, cy, ax - dy * inside, ay + dx * inside,
-                        cx + dx * inside - dy * inner, cy + dy * inside + dx * inner);
+                Fill.tri(cx, cy, ax - dy * inside, ay + dx * inside, cx + dx * inside - dy * inner,
+                        cy + dy * inside + dx * inner);
                 Draw.color(grey, grey, grey, 1f);
-                Fill.quad(ax + dy * inside, ay - dx * inside, ax - dy * inside, ay + dx * inside,
-                        bx - dy * flat, by + dx * flat, bx + dy * flat, by - dx * flat);
+                Fill.quad(ax + dy * inside, ay - dx * inside, ax - dy * inside, ay + dx * inside, bx - dy * flat,
+                        by + dx * flat, bx + dy * flat, by - dx * flat);
                 Fill.quad(ax - dy * inside, ay + dx * inside, cx + dx * inside - dy * inner,
-                        cy + dy * inside + dx * inner, cx + dx * flat - dy * radius,
-                        cy + dy * flat + dx * radius, bx - dy * flat, by + dx * flat);
+                        cy + dy * inside + dx * inner, cx + dx * flat - dy * radius, cy + dy * flat + dx * radius,
+                        bx - dy * flat, by + dx * flat);
             }
             Draw.color(isDisabled() ? Color.gray : isOver() || isPressed() ? Color.gold : Color.white);
             Lines.stroke(Scl.scl(2));
@@ -95,8 +96,8 @@ final class BranchControls {
                 float dx = Geometry.d4x(direction), dy = Geometry.d4y(direction);
                 float tip = Scl.scl(4), wing = Scl.scl(7);
                 for (int side = -1; side <= 1; side += 2)
-                    Lines.line(cx - dx * tip - side * dy * wing, cy - dy * tip + side * dx * wing,
-                            cx + dx * tip, cy + dy * tip);
+                    Lines.line(cx - dx * tip - side * dy * wing, cy - dy * tip + side * dx * wing, cx + dx * tip,
+                            cy + dy * tip);
             }
             Draw.reset();
         }
@@ -105,12 +106,14 @@ final class BranchControls {
     void chooseDirection() {
         var edit = renderer.gesture;
         var drop = edit.target();
+        dropX = drop.x;
+        dropY = drop.y;
         orienting = true;
         branchMenu = new Table();
         branchMenu.setSize(Scl.scl(144), Scl.scl(144));
 
         for (int i = 0; i <= 4; i++) {
-            var option = i == 4 ? drop : DestinationPicker.facing(drop.x, drop.y, i);
+            var option = i == 4 ? drop : edit.facing(DestinationPicker.facing(drop.x, drop.y, i));
             var button = new DirectionButton(i);
             button.setDisabled(!edit.preview(option));
             button.setSize(Scl.scl(44), Scl.scl(44));
@@ -205,8 +208,7 @@ final class BranchControls {
 
     void positionBranch() {
         if (orienting) {
-            var drop = renderer.gesture.target();
-            var center = Core.camera.project(drop.x * Vars.tilesize, drop.y * Vars.tilesize);
+            var center = Core.camera.project(dropX * Vars.tilesize, dropY * Vars.tilesize);
             branchMenu.setPosition(center.x, center.y, arc.util.Align.center);
             return;
         }

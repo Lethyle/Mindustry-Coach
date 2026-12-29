@@ -53,8 +53,8 @@ final class MiningPanel {
             t.table(row -> {
                 row.add("[accent]Production").left();
                 row.image().color(Pal.accent).height(1).padLeft(10).padRight(8).growX();
-                row.button(layout.forecast.mode.name(), PlannerButtons.text, layout.forecast::cycle)
-                        .size(88, 36).tooltip("Cycle Live, Idle and Peak firing.\nBars show sustained delivery.");
+                row.button(layout.forecast.mode.name(), PlannerButtons.text, layout.forecast::cycle).size(88, 36)
+                        .tooltip("Cycle Live, Idle and Peak firing.\nBars show sustained delivery.");
             }).growX().padTop(10).padBottom(4).row();
         } else
             section(t, "Production");
@@ -95,8 +95,7 @@ final class MiningPanel {
                 : d == null ? "Core"
                         : (d.building == null ? "Tile" : d.building.block.localizedName) + "  " + d.x + ", " + d.y;
         return target + "\nClick to pin, Shift-click to group."
-                + (layout.handEdited || layout.deliveryOnly || !layout.connected(e) ? ""
-                        : "\nRight-click to disconnect.");
+                + (layout.deliveryOnly || !layout.connected(e) ? "" : "\nRight-click to disconnect.");
     }
 
     static final int caseRowHeight = 46 + 2 * 6;
