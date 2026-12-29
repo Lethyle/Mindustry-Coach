@@ -124,22 +124,17 @@ public final class OverlaySettings {
             // Two connected faces share an L-shaped inside corner.
             if (open && nextOpen) {
                 float half = s * .5f;
-                Fill.quad(x + dx * outer - dy * inner, y + dy * outer + dx * inner,
-                        x + dx * outer - dy * outer, y + dy * outer + dx * outer,
-                        x + dx * half - dy * outer, y + dy * half + dx * outer,
+                Fill.quad(x + dx * outer - dy * inner, y + dy * outer + dx * inner, x + dx * outer - dy * outer,
+                        y + dy * outer + dx * outer, x + dx * half - dy * outer, y + dy * half + dx * outer,
                         x + dx * half - dy * inner, y + dy * half + dx * inner);
             }
-            Fill.quad(x + dx * inner - dy * start, y + dy * inner + dx * start,
-                    x + dx * inner - dy * next, y + dy * inner + dx * next,
-                    x + dx * end - dy * next, y + dy * end + dx * next,
+            Fill.quad(x + dx * inner - dy * start, y + dy * inner + dx * start, x + dx * inner - dy * next,
+                    y + dy * inner + dx * next, x + dx * end - dy * next, y + dy * end + dx * next,
                     x + dx * end - dy * start, y + dy * end + dx * start);
         }
         Lines.stroke(width);
-        if (mark) {
-            float dx = arc.math.geom.Geometry.d4x(dir) * s * .16f, dy = arc.math.geom.Geometry.d4y(dir) * s * .16f;
-            for (int f = -1; f <= 1; f += 2)
-                Lines.line(x - dx - f * dy, y - dy + f * dx, x + dx, y + dy);
-        }
+        if (mark)
+            PlannerSprite.arrow.draw(x, y, s, dir, style);
     }
 
     private static final class Sample extends Element {
