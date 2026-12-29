@@ -22,9 +22,9 @@ final class HandoffRoute {
 
     HandoffRoute(ConveyorEdit edit) {
         this.edit = edit;
-        for (var port : edit.base.graph().outputs)
-            if (port != edit.handoff)
-                pinned.add(key(port.exit));
+        for (var end : edit.base.graph().collectionEnds())
+            if (end != edit.handoff)
+                pinned.add(key(end));
         edit.base.forks.values().forEach(pinned::addAll);
         // Follow a unique ordinary feeder through a bridge merge. Do not
         // choose arbitrarily between two independent upstream branches.

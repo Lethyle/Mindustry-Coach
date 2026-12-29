@@ -49,7 +49,7 @@ final class ReverseDrag {
             return;
         // A blocked slide may stop short or split around an obstacle.
         // Never attach a reverse gesture to an unrelated belt at the cursor.
-        if (edit.output() ? result.graph().outputs.stream().anyMatch(o -> key(o.exit) == target)
+        if (edit.output() ? result.graph().collectionEnds().stream().anyMatch(e -> key(e) == target)
                 : edit.path().stream().anyMatch(a -> pack(a[0], a[1]) == target && a[5] == 0
                         && (a[0] == a[2]) == (edit.origin.x == edit.origin.tx)))
             result.reverseDrag = new ReverseDrag(edit, target);

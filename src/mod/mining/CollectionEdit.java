@@ -36,6 +36,45 @@ final class CollectionEdit {
         return route.preview(cursor);
     }
 
+    // Join only feeders that already share a delivery trunk. Moving the stage
+    // boundary to their first common tile leaves every physical belt intact.
+    boolean merge(Link other) {
+        var graph = edit.base.graph();
+        if (graph.outputs.stream().anyMatch(o -> o.exit == other)
+                && graph.outputs.stream().anyMatch(o -> o.exit == edit.origin))
+            return false;
+        var routes = new HashSet<>(graph.delivery);
+        var left = trunk(edit.origin, routes);
+        var right = trunk(other, routes);
+        for (var join : right) {
+            if (!left.contains(join))
+                continue;
+            var run = new ArrayList<Link>();
+            for (var arm : Arrays.asList(left, right))
+                for (var e : arm) {
+                    if (e == join)
+                        break;
+                    run.add(e);
+                }
+            run.add(join);
+            edit.mergedAt = join;
+            edit.redirected.addAll(run);
+            return boundary(run);
+        }
+        return false;
+    }
+
+    private Set<Link> trunk(Link start, Set<Link> routes) {
+        var run = new LinkedHashSet<Link>();
+        for (Link e = start; e != null && e.kind == 0 && edit.edges.containsKey(next(e)); e = edit.edges.get(next(e))) {
+            int tile = key(e);
+            if (edit.base.devices.containsKey(tile) || Vars.world.build(tile) != null || QueueTiles.contains(tile)
+                    || e != start && !routes.contains(e) || !run.add(e))
+                break;
+        }
+        return run;
+    }
+
     // Relabeling moves the build-stage boundary without replacing belts.
     boolean relabel(Link pick) {
         return relabel(pick, false);
@@ -102,6 +141,10 @@ final class CollectionEdit {
             edit.redirected.addAll(keep);
             keep.addAll(edit.replaced);
         }
+        return boundary(keep);
+    }
+
+    private boolean boundary(List<Link> keep) {
         edit.boundary = keep;
         var run = new ArrayList<int[]>();
         for (Link e : keep)

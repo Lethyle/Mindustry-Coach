@@ -222,9 +222,9 @@ final class PlacementRenderer {
                 var graph = HeatmapGenerator.layout.graph();
                 for (var a : graph.collection)
                     local.add(arc.math.geom.Point2.pack(a.x, a.y));
-                for (var o : graph.outputs)
-                    if (o.exit.kind >= 0)
-                        exits.add(arc.math.geom.Point2.pack(o.exit.x, o.exit.y));
+                for (var e : graph.collectionEnds())
+                    if (e.kind >= 0)
+                        exits.add(arc.math.geom.Point2.pack(e.x, e.y));
             }
             drawnPath = null;
             faces.clear();

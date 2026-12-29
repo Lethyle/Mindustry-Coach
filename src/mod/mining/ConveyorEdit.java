@@ -45,7 +45,7 @@ public final class ConveyorEdit {
     private final Map<Integer, Boolean> clearance = new HashMap<>();
     final boolean local;
     Link first, last;
-    ProductionGraph.Output handoff;
+    Link handoff, mergedAt;
     // A diamond on plain belt is a build-stage marker, not a physical anchor.
     ProductionGraph.Output crossed;
     Delivery target;
@@ -195,16 +195,16 @@ public final class ConveyorEdit {
                     for (int d = 0; d < 4; d++)
                         occupied.add(near(p, d));
             }
-        for (var out : graph.outputs) {
-            if (out.exit == origin && !bridge() && !split && !endpoint && !movingDevice() && layout.connected(origin)
+        for (var out : graph.collectionEnds()) {
+            if (out == origin && !bridge() && !split && !endpoint && !movingDevice() && layout.connected(origin)
                     && graph.delivery.contains(edges.get(next(origin))) && !layout.deliveryOnly)
                 handoff = out;
-            if (!split && !endpoint && !layout.deliveryOnly && out.exit != origin && out.exit.kind == 0
-                    && !fixed.contains(key(out.exit)) && layout.connected(out.exit)
-                    && graph.delivery.contains(edges.get(next(out.exit))))
+            if (!split && !endpoint && !layout.deliveryOnly && out != origin && out.kind == 0
+                    && !fixed.contains(key(out)) && layout.connected(out)
+                    && graph.delivery.contains(edges.get(next(out))))
                 continue;
-            fixed.add(key(out.exit));
-            occupied.add(next(out.exit));
+            fixed.add(key(out));
+            occupied.add(next(out));
         }
         base.forks.values().forEach(fixed::addAll);
         for (var drill : layout.drills)
@@ -650,6 +650,7 @@ public final class ConveyorEdit {
         patch = null;
         restored = null;
         boundary = Collections.emptyList();
+        mergedAt = null;
         redirected.clear();
         junctions.clear();
         retained.clear();
@@ -685,6 +686,8 @@ public final class ConveyorEdit {
             return true;
         if (sliding() && (origin.x == origin.tx ? dest.x == origin.x : dest.y == origin.y))
             return reject("unchanged");
+        if (handoff != null && cursor != key(origin) && base.graph().collectionEnds().contains(edges.get(cursor)))
+            return collection.merge(edges.get(cursor)) || reject("protected-anchor");
         // Boundary-only moves preserve the delivery corridor and manual belt edits.
         if (handoff != null && cursor != key(origin) && collection.relabel(edges.get(cursor)))
             return true;

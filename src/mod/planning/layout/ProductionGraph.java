@@ -28,6 +28,25 @@ public final class ProductionGraph {
         this.delivery = delivery;
     }
 
+    // A delivery route may collect several feeders.
+    private volatile Set<Link> collectionEnds;
+
+    public Set<Link> collectionEnds() {
+        var cached = collectionEnds;
+        if (cached != null)
+            return cached;
+        var ends = new LinkedHashSet<Link>();
+        for (var output : outputs)
+            ends.add(output.exit);
+        var routes = new HashSet<Long>();
+        for (var e : delivery)
+            routes.add(key(e.x, e.y));
+        for (var e : collection)
+            if (e.kind == 0 && routes.contains(key(e.tx, e.ty)))
+                ends.add(e);
+        return collectionEnds = Collections.unmodifiableSet(ends);
+    }
+
     // Propagate the last measured rate upstream within each uninterrupted
     // stream. Merges and producer contacts start a new stream at their tile.
     Map<Link, Float> displayRates(Map<Link, Float> raw) {
@@ -246,6 +265,10 @@ public final class ProductionGraph {
      * splitter.
      */
     public ProductionGraph relocate(Output port, Set<Link> replaced, List<Link> run, int index) {
+        return moveBoundary(port.exit, replaced, run, index);
+    }
+
+    public ProductionGraph moveBoundary(Link exit, Set<Link> replaced, List<Link> run, int index) {
         var local = new ArrayList<>(collection);
         var routes = new ArrayList<>(delivery);
         local.removeAll(replaced);
@@ -253,7 +276,7 @@ public final class ProductionGraph {
         local.addAll(run.subList(0, index + 1));
         routes.addAll(run.subList(index + 1, run.size()));
         var ports = new ArrayList<>(outputs);
-        ports.set(ports.indexOf(port), new Output(run.get(index), port.upstream));
+        ports.replaceAll(o -> o.exit == exit ? new Output(run.get(index), o.upstream) : o);
         return new ProductionGraph(resource, producers, freeze(local), freeze(ports), freeze(routes));
     }
 

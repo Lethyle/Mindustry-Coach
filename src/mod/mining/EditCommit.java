@@ -109,13 +109,20 @@ final class EditCommit {
     }
 
     private static boolean relocate(ConveyorEdit edit, MiningLayout m, Set<Link> removedLinks, List<Link> run) {
+        int target = edit.mergedAt == null ? pack(edit.target.x, edit.target.y) : key(edit.mergedAt);
         int index = 0;
-        while (index < run.size() && key(run.get(index)) != pack(edit.target.x, edit.target.y))
+        while (index < run.size() && key(run.get(index)) != target)
             index++;
         if (index == run.size())
             return false;
-        moveAssignment(m, edit.origin, run.get(index));
-        m.replaceGraph(edit.base.graph().relocate(edit.handoff, removedLinks, run, index));
+        var graph = edit.base.graph();
+        Link owner = edit.handoff;
+        if (edit.mergedAt != null)
+            for (var output : graph.outputs)
+                if (removedLinks.contains(output.exit))
+                    owner = output.exit;
+        moveAssignment(m, owner, run.get(index));
+        m.replaceGraph(graph.moveBoundary(owner, removedLinks, run, index));
         return true;
     }
 
