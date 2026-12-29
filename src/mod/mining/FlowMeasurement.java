@@ -77,13 +77,13 @@ final class FlowMeasurement {
     }
 
     private static boolean steady(int a, int b) {
-        // Even a one-item difference matters when a previously idle branch starts
-        // flowing.
+        // A transition between zero and positive flow breaks steady state regardless of
+        // tolerance.
         return Math.abs(a - b) <= 2 && (a == 0) == (b == 0);
     }
 
-    // Warm up for at least two windows. Long networks also need time for an
-    // item to reach the receiver before the first measurement begins.
+    // Warm-up covers two sample windows or one full traversal, whichever takes
+    // longer.
     static float[] sample(FlowNetwork network, float speed) {
         var nodes = network.nodes;
         network.advance(Math.max(7200, (int) Math.ceil(nodes.length / speed)));

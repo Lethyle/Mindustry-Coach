@@ -1,5 +1,5 @@
 /*
- * Expose selected tile information for development and debugging.
+ * Export live tile and building state for coordinate queries.
  *
  * Referenced by TileDetection.
  * Uses AtomicFileWriter, TileDetection, TileRequestReader.
@@ -24,37 +24,26 @@ import mindustry.world.blocks.storage.CoreBlock;
 import mod.io.AtomicFileWriter;
 
 /**
- * Tile inspector used during mod development.
- *
- * Listens for world load events and file changes in the Coach data folder. When
- * a
- * TileCheck request file is present (either `TileCheckRequest.json` or
- * `TileCheck.txt`) it reads coordinate requests, inspects the corresponding
- * `mindustry.world.Tile` objects from the currently loaded world, and writes a
- * `TileChecks.json` result file in that same folder.
- *
- * Output is produced using Arc's `Json` serializer with strict JSON output and
- * without prototype metadata so tools can parse the result.
+ * Reads TileCheckRequest.json or TileCheck.txt on world load and request
+ * changes.
+ * External tools consume TileChecks.json as strict JSON without Arc type
+ * metadata.
  */
 public class TileInspector {
 
     private static class TileInfo {
-        // Basic
         public int x;
         public int y;
         public String block;
         public String floor;
         public String overlay;
 
-        // Drops
         public String blockItemDrop;
         public String floorItemDrop;
 
-        // Tile state
         public boolean solid;
         public boolean passable;
 
-        // Building data
         public boolean hasBuilding;
         public String buildingBlock;
         public float buildingHealth;

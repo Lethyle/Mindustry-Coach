@@ -53,7 +53,8 @@ final class PlanningEvents implements InputProcessor {
         Events.on(ClientLoadEvent.class, e -> Core.input.getInputMultiplexer().addProcessor(0, this));
     }
 
-    // Let Mindustry handle the input first. Never consume a player's input.
+    // Selection becomes observable after native input dispatch. Multiple events
+    // share one deferred read.
     private boolean selectionInput() {
         if (!inputPending) {
             inputPending = true;

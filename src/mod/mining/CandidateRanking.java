@@ -36,8 +36,8 @@ final class CandidateRanking {
         }
     }
 
-    // Capture live dependencies together. Only private networks advance on the
-    // worker.
+    // Live dependencies belong to the game thread. Workers advance isolated
+    // networks.
     static void rank(List<MiningLayout> choices) throws Exception {
         if (choices.isEmpty())
             return;
@@ -56,8 +56,7 @@ final class CandidateRanking {
             }
             return jobs;
         });
-        // Apply paired evaluations in input order so completion timing cannot break
-        // ties.
+        // Input order breaks ties independently of worker completion order.
         var jobs = new ArrayList<>(pending.entrySet());
         boolean parallel = !mindustry.Vars.mobile && Runtime.getRuntime().availableProcessors() >= 4;
         for (int i = 0; i < jobs.size(); i++) {

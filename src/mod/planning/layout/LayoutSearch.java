@@ -280,7 +280,7 @@ public final class LayoutSearch {
                     for (LayoutFixture peer : peers) {
                         LayoutResult other = peer.independent(site.cancelled);
                         LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
-                        // A later reroute must preserve previously compatible corridors.
+                        // Rerouting must preserve all compatible corridors.
                         for (int i = 0; proposal != result && i < plans.size(); i++) {
                             var previous = peers.get(i).grid;
                             var prior = plans.get(i);
@@ -308,8 +308,8 @@ public final class LayoutSearch {
     private LayoutResult compareRefined(TransportOptimizer optimizer, LayoutResult leader, LayoutResult seed) {
         if (site.cancelled.getAsBoolean())
             throw new java.util.concurrent.CancellationException();
-        // Keep trial stages separate so a rejected alternative cannot replace the
-        // original trace. Neighbor coordination only runs on the final winner.
+        // Trial traces are private until selection. Only the winner coordinates with
+        // neighbors.
         var trace = site.trace;
         var original = trace == null ? null : trace.selected;
         if (trace != null) {

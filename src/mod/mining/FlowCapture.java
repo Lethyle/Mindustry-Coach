@@ -16,6 +16,15 @@ import mod.mining.FlowNetwork.Spec;
 import static mod.mining.FlowNetwork.pos;
 
 final class FlowCapture {
+    static mindustry.gen.Building receiver(MiningLayout layout, int x, int y) {
+        var b = mindustry.Vars.world.build(x, y);
+        if (b == null || b.team != mindustry.Vars.player.team())
+            return null;
+        if (b.block instanceof mindustry.world.blocks.storage.StorageBlock)
+            return b;
+        return layout.assigned(x, y) && b.block.consumesItem(MiningDemand.item(layout.graph().resource)) ? b : null;
+    }
+
     // Snapshot on the game thread. Assume accepting cores, normal power,
     // no boosters and no traffic from outside this operation.
     static FlowNetwork capture(MiningLayout layout) {
@@ -38,7 +47,7 @@ final class FlowCapture {
         mod.planning.NativeQueue.constructionOrder(steps);
         var specs = new ArrayList<Spec>();
         var sinks = new LinkedHashMap<Integer, Spec>();
-        boolean assumesDemand = false;
+        boolean hasTerminal = false;
         var item = MiningDemand.item(layout.graph().resource);
         for (var step : steps) {
             Block b = step.block;
@@ -55,19 +64,22 @@ final class FlowCapture {
                 return null;
             var out = step.output;
             if (out != null && out.terminal) {
-                var core = mindustry.Vars.world.build(out.x, out.y);
+                hasTerminal = true;
+                var core = receiver(layout, out.x, out.y);
                 if (core != null && core.block instanceof mindustry.world.blocks.storage.CoreBlock)
                     sinks.putIfAbsent(core.pos(), new Spec(core.block, core.tileX(), core.tileY(), 0));
-                else if (b == belt && layout.assigned(out.x, out.y)) {
+                else if (b == belt) {
                     // The destination is outside this network. Only this belt may feed it.
-                    s.demand = assumesDemand = true;
+                    // An empty waypoint is a dead end. Let the physical belt fill
+                    // so backpressure also reaches any shared upstream splitter.
+                    s.demand = core != null;
                 } else
                     return null;
             } else if (out != null && out.span)
                 s.link = pos(out.x, out.y);
             specs.add(s);
         }
-        if (!assumesDemand && sinks.isEmpty() && layout.connectedCount() != 0)
+        if (!hasTerminal && layout.connectedCount() != 0)
             return null;
         specs.addAll(sinks.values());
         var network = new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));

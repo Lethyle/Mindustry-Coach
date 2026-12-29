@@ -84,8 +84,7 @@ public final class RouteCoordination {
     }
 
     static int effort(LayoutGrid g, int p) {
-        // A hypothetical belt can move. Reserve actual production and access,
-        // but do not lengthen today's route to leave an empty lane for it.
+        // Production and access reserve space. Speculative belts impose no detour cost.
         return 1 + (g.protectedTiles[p] ? 1 : 0);
     }
 

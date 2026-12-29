@@ -15,6 +15,7 @@ import static arc.math.geom.Point2.pack;
 final class EditRoutingWindow extends LayoutGrid {
     private final ConveyorEdit edit;
     final int[] prev;
+    Set<Integer> openRun = Collections.emptySet();
     final Set<Integer> forbidden = new HashSet<>();
 
     EditRoutingWindow(ConveyorEdit edit, int x, int y, int right, int top) {
@@ -38,7 +39,7 @@ final class EditRoutingWindow extends LayoutGrid {
     final Set<Integer> checked = new HashSet<>();
 
     boolean passable(int tile) {
-        if (edit.free(tile))
+        if (openRun.contains(tile) || edit.free(tile))
             return true;
         if (!canCross)
             return false;

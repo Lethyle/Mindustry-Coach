@@ -2,7 +2,7 @@
  * Bind a belt gesture to its draft and validate the preview before committing a copy.
  *
  * Referenced by GameGUI, PlacementRenderer, EditGesture.
- * Uses SegmentEdit, CollectionEdit, EditRoutingWindow, EditCommit.
+ * Uses SegmentEdit, CollectionEdit, BridgeMove, BeltSplice, EditRoutingWindow, EditCommit.
  */
 package mod.mining;
 
@@ -58,6 +58,8 @@ public final class ConveyorEdit {
     }
 
     public String explanation() {
+        if (bridge())
+            return "No clear bridge connection here";
         return EditFeedback.explanation(result(), restricted, branch);
     }
 
@@ -75,7 +77,7 @@ public final class ConveyorEdit {
     public List<Link> highlight() {
         var before = corner();
         var both = new ArrayList<>(segment());
-        // A link owns its start tile. Include the turn at its other end too.
+        // Links own their start tiles, so the final turn belongs to the next link.
         if (!both.isEmpty()) {
             Link end = edges.get(next(both.get(both.size() - 1)));
             if (end != null && end.kind == 0 && !fixed.contains(key(end)))
@@ -92,8 +94,12 @@ public final class ConveyorEdit {
         return "unchanged".equals(rejection);
     }
 
+    public boolean bridge() {
+        return origin.kind == 1 || origin.kind == 3;
+    }
+
     public boolean sliding() {
-        return slide && !branch && !endpoint && handoff == null;
+        return !bridge() && slide && !branch && !endpoint && handoff == null;
     }
 
     public boolean output() {
@@ -105,12 +111,13 @@ public final class ConveyorEdit {
                 || Vars.world.build(x, y) != null)
             return null;
         for (var step : layout.plan.steps)
-            if (step.x == x && step.y == y
-                    && (step.block == layout.input.belt || branch && layout.devices.containsKey(pack(x, y)))
+            if (step.x == x && step.y == y && (step.block == layout.input.belt
+                    || !branch && step.block == Blocks.itemBridge || branch && layout.devices.containsKey(pack(x, y)))
                     && step.output != null) {
                 for (var group : Arrays.asList(layout.graph().delivery, layout.graph().collection))
                     for (Link e : group)
-                        if (e.x == x && e.y == y && (e.kind == 0 || branch && layout.devices.containsKey(key(e))))
+                        if (e.x == x && e.y == y && (e.kind == 0 || !branch && (e.kind == 1 || e.kind == 3)
+                                || branch && layout.devices.containsKey(key(e))))
                             return new ConveyorEdit(layout, e, branch, step.output.terminal, null,
                                     Collections.emptyList()).isolateBranch();
             }
@@ -157,7 +164,7 @@ public final class ConveyorEdit {
                         occupied.add(near(p, d));
             }
         for (var out : graph.outputs) {
-            if (out.exit == origin && !split && !endpoint && layout.connected(origin)
+            if (out.exit == origin && !bridge() && !split && !endpoint && layout.connected(origin)
                     && graph.delivery.contains(edges.get(next(origin))) && !layout.deliveryOnly)
                 handoff = out;
             if (!split && !endpoint && !layout.deliveryOnly && out.exit != origin && out.exit.kind == 0
@@ -328,7 +335,7 @@ public final class ConveyorEdit {
         if (restored != null)
             return reverseRemoved.contains(edges.get(pos));
         if (patch != null)
-            return patch.removed.contains(edges.get(pos));
+            return patch.removed.contains(edges.get(pos)) && !retained.contains(pos);
         return (replaced.contains(edges.get(pos)) || redirected.contains(edges.get(pos))) && !retained.contains(pos);
     }
 
@@ -350,7 +357,7 @@ public final class ConveyorEdit {
         });
     }
 
-    private String rejection;
+    String rejection;
 
     public String result() {
         return rejection != null ? rejection : target == null ? "started" : "valid";
@@ -519,8 +526,8 @@ public final class ConveyorEdit {
                 unchanged.add(p);
         }
         for (int p : base.manual)
-            if (p != key(origin) && (replaced.contains(edges.get(p)) || redirected.contains(edges.get(p)))
-                    && !unchanged.contains(p))
+            if (p != key(origin) && ((patch == null ? replaced : patch.removed).contains(edges.get(p))
+                    || redirected.contains(edges.get(p))) && !unchanged.contains(p))
                 return true;
         return false;
     }
@@ -532,7 +539,7 @@ public final class ConveyorEdit {
     List<Link> boundary = Collections.emptyList();
     final Set<Link> redirected = new LinkedHashSet<>();
 
-    private EditRoutingWindow routingWindow(Delivery dest, int x, int y, int ex, int ey) {
+    EditRoutingWindow routingWindow(Delivery dest, int x, int y, int ex, int ey) {
         int margin = Math.max(10, dest.size + 1);
         int left = Math.max(0, Math.min(x, Math.min(ex, dest.x)) - margin),
                 bottom = Math.max(0, Math.min(y, Math.min(ey, dest.y)) - margin);
@@ -551,8 +558,8 @@ public final class ConveyorEdit {
         return window;
     }
 
-    // Keep an existing viable translation. An elbow into the first
-    // downstream tile is a fallback when the long route cannot reconnect.
+    // An outlet can rejoin the first downstream tile when a full translation is
+    // blocked.
     private boolean repairOutlet(Link pick) {
         if (!BeltSplice.extendOutlet(this, pick) && !(slide && !restricted && target.building == null
                 && !base.deliveryOnly && collection.relabel(pick, true)))
@@ -568,8 +575,9 @@ public final class ConveyorEdit {
         if (version == mod.HeatmapGenerator.changeVersion()) {
             if (Objects.equals(dest, target))
                 return !path.isEmpty();
-            // A drag along the original axis can still fold a return corner into a merge.
-            if (base.reverseDrag == null && sliding() && target != null && dest != null && target.building == null
+            // An axial move can fold a return corner into a merge on an occupied tile.
+            if (base.reverseDrag == null && sliding() && !path.isEmpty() && patch == null && target != null
+                    && dest != null && !edges.containsKey(pack(dest.x, dest.y)) && target.building == null
                     && dest.building == null && target.rotation == dest.rotation
                     && (origin.x == origin.tx ? target.x == dest.x && dest.x != origin.x
                             : target.y == dest.y && dest.y != origin.y)) {
@@ -593,22 +601,29 @@ public final class ConveyorEdit {
         if (dest == null || version != mod.HeatmapGenerator.changeVersion()
                 || dest.rotation < 0 && dest.building == null)
             return reject("invalid-target");
-        includeIsolation();
-        int from = key(first), cursor = pack(dest.x, dest.y), end = next(last);
-        boolean moving = endpoint || branch;
+        int cursor = pack(dest.x, dest.y);
         if (base.reverseDrag != null) {
             restored = base.reverseDrag.preview(this, cursor);
             if (restored != null)
                 return true;
         }
+        if (bridge()) {
+            if (dest.x == origin.x && dest.y == origin.y)
+                return reject("unchanged");
+            return dest.building == null && BridgeMove.preview(this, cursor) || reject("bridge-blocked");
+        }
+        includeIsolation();
+        int from = key(first), end = next(last);
+        boolean moving = endpoint || branch;
+        if (handoff != null && !restricted && dest.building == null && !edges.containsKey(cursor))
+            return collection.detour(cursor);
         // Dragging the return corner onto the merge can collapse a loop
         // even when the cursor stays on the outgoing belt's axis.
         if (BeltSplice.tryMove(this, cursor))
             return true;
         if (sliding() && (origin.x == origin.tx ? dest.x == origin.x : dest.y == origin.y))
             return reject("unchanged");
-        // Try moving the collection boundary along existing links first. A general
-        // route search could replace a delivery corridor the player already adjusted.
+        // Boundary-only moves preserve the delivery corridor and manual belt edits.
         if (handoff != null && cursor != key(origin) && collection.relabel(edges.get(cursor)))
             return true;
         if (handoff != null && cursor != key(origin) && base.graph().collection.contains(edges.get(cursor)))
@@ -688,16 +703,14 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Rendering follows the resulting straight, even where individual tiles did
-    // not change. Only the common tails outside this run stay in their old colour.
+    // Preview bounds include unchanged tiles on the translated straight and exclude
+    // shared tails.
     private boolean selectPreviewRun(List<int[]> result) {
         int low = 0, high = result.size();
         while (low < high && sameLink(result.get(low)))
             low++;
         while (high > low && sameLink(result.get(high - 1)))
             high--;
-        // A surviving feeder can now be part of the moved straight.
-        // Highlight back to its first turn without changing those links.
         if (low < high) {
             int[] firstChanged = result.get(low);
             while (low > 0) {
@@ -725,8 +738,7 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // This is advisory only. Research availability must never replace a legal
-    // preview.
+    // Research hints cannot invalidate a legal preview.
     private void checkJunctionShortcut(Delivery dest, List<Integer> tiles, int x, int y, int ex, int ey, int from) {
         if (endpoint && dest.rotation >= 0 && !Blocks.junction.unlockedNowHost()
                 && Blocks.junction.environmentBuildable() && !Blocks.junction.isBanned()
@@ -763,7 +775,7 @@ public final class ConveyorEdit {
 
     // A crossing requires two straight channels. Segment slides have already
     // checked their crossings while joining the displaced run to its anchors.
-    private boolean validateDevices(List<Integer> tiles, int from, boolean shifting, EditRoutingWindow w) {
+    boolean validateDevices(List<Integer> tiles, int from, boolean shifting, EditRoutingWindow w) {
         if (branch) {
             for (int i = 2; i < tiles.size(); i++)
                 if (Math.abs(Point2.x(tiles.get(i)) - origin.x) + Math.abs(Point2.y(tiles.get(i)) - origin.y) == 1)

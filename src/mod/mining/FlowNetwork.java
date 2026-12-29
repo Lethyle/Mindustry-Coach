@@ -285,7 +285,7 @@ final class FlowNetwork {
         }
 
         public void incrementDump(int prox) {
-            // this is possible if transferring an item changed a block
+            // A transfer can leave the sender with no adjacent buildings.
             if (prox != 0) {
                 cdump = ((cdump + 1) % prox);
             }

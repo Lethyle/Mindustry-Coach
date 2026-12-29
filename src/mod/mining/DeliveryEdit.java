@@ -107,7 +107,8 @@ final class DeliveryEdit {
         var selected = originalIds(q.selectedExits);
         var assigned = new LinkedHashMap<>(current.assignments);
         var order = new ArrayList<>(ports.keySet());
-        // Route the busiest outputs first while the available corridors are still clear.
+        // Route the busiest outputs first while the available corridors are still
+        // clear.
         order.sort(Comparator.comparingDouble(this::rate).reversed());
         var results = new ArrayList<MiningLayout>();
         boolean specific = !q.selectedExits.isEmpty();
@@ -172,8 +173,21 @@ final class DeliveryEdit {
                 tails.put(id, run);
             }
             if (off.isEmpty()) {
-                results.add(
-                        !rerouted && assigned.equals(source.assignments) ? source.copy() : build(off, assigned, null));
+                if (rerouted || !assigned.equals(source.assignments)) {
+                    results.add(build(off, assigned, null));
+                } else {
+                    // Restoring the last parked outlet also restores its recommendation
+                    // family. Copy each member so ranking never mutates history.
+                    results.add(source.copy());
+                    if (!specific && !current.deliveryOnly && !current.handEdited && assigned.isEmpty())
+                        for (var option : source.options)
+                            if (option != source && option.editable() && option.connectedCount() == q.exports
+                                    && option.exports() == q.exports && option.input.belt == q.belt
+                                    && (q.bridges || !option.bridges) && option.assignments.isEmpty()
+                                    && Objects.equals(option.destination, q.delivery)
+                                    && MiningVariants.sameDrills(source, option))
+                                results.add(option.copy());
+                }
             } else {
                 results.add(build(off, assigned, source));
                 // Compare each possible single disconnection on equal terms.

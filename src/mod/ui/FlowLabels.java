@@ -26,6 +26,7 @@ final class FlowLabels {
     private final List<Rect> used = new ArrayList<>();
     private final Map<Integer, Link> owners = new HashMap<>();
     private final Map<Integer, Link> edges = new HashMap<>();
+    private final Map<Integer, Link> legs = new HashMap<>();
     private FontCache cache;
     private MiningLayout owner;
     private final Set<Link> ends = new HashSet<>();
@@ -73,7 +74,9 @@ final class FlowLabels {
     void prepare(BuildPlan plan, PlanProgress progress, MiningLayout layout) {
         labels.clear();
         ends.clear();
+        edges.clear();
         owners.clear();
+        legs.clear();
         if (owner != layout) {
             focus = null;
             pinned.clear();
@@ -82,7 +85,6 @@ final class FlowLabels {
         if (layout == null || !layout.editable())
             return;
         var graph = layout.graph();
-        edges.clear();
         var incoming = new HashMap<Integer, Integer>();
         var open = new HashSet<Integer>();
         for (int i = 0; i < plan.steps.size(); i++) {
@@ -92,6 +94,10 @@ final class FlowLabels {
         }
         for (var e : graph.collection)
             edges.put(key(e), e);
+        var terminals = new HashSet<Integer>();
+        for (var a : layout.links)
+            if (a[4] != 0)
+                terminals.add(Point2.pack(a[0], a[1]));
         var delivery = new HashSet<Link>(graph.delivery);
         for (var e : graph.delivery)
             edges.put(key(e), e);
@@ -123,9 +129,10 @@ final class FlowLabels {
         Set<Integer> parked = layout.parkedLinks();
         for (var e : edges.values()) {
             int k = key(e);
-            if (!open.contains(k) || parked.contains(k) || layout.devices.containsKey(k))
+            boolean terminal = terminals.contains(k);
+            if (!terminal && !open.contains(k) || parked.contains(k) || layout.devices.containsKey(k))
                 continue;
-            if (!edges.containsKey(next(e)))
+            if (terminal)
                 ends.add(e);
             int priority = layout.devices.containsKey(next(e)) || outlets.contains(k) ? 0
                     : owners.get(k) == e ? 0
@@ -134,9 +141,9 @@ final class FlowLabels {
                                             : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
             var rates = layout.evaluation == null ? null : layout.evaluation.displayed;
             float amount = rates == null ? e.flow : rates.getOrDefault(e, e.flow);
-            if (amount <= 0 && e.flow <= 0 && (rates == null || !rates.containsKey(e)))
+            if (!terminal && amount <= 0 && e.flow <= 0 && (rates == null || !rates.containsKey(e)))
                 continue;
-            if (amount < .005f && e.flow > .1f && layout.terminals.isEmpty()) {
+            if (!terminal && amount < .005f && e.flow > .1f && layout.terminals.isEmpty()) {
                 // Mark the downstream end of a stalled run, not every tile.
                 Link next = edges.get(next(e));
                 if (rates != null && next != null && open.contains(key(next)) && next.flow > .1f
@@ -145,24 +152,44 @@ final class FlowLabels {
                     continue;
                 priority = owners.get(k) != null && layout.terminals.isEmpty() ? -1 : 2;
             }
+            if (terminal) {
+                priority = 1;
+                if (layout.receiver(e.tx, e.ty) == null)
+                    amount = 0;
+            }
             labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));
         }
+        // A terminal selects its own leg up to the nearest splitter. The
+        // collection diamond still owns the whole tree for group operations.
+        var feeds = new HashMap<Integer, List<Link>>();
+        for (var edge : edges.values())
+            if (!layout.forks.containsKey(key(edge)) && owners.containsKey(key(edge)))
+                feeds.computeIfAbsent(next(edge), k -> new ArrayList<>()).add(edge);
+        for (var end : ends) {
+            var pending = new ArrayDeque<Link>();
+            pending.add(end);
+            while (!pending.isEmpty()) {
+                var edge = pending.remove();
+                if (legs.putIfAbsent(key(edge), end) == null)
+                    pending.addAll(feeds.getOrDefault(key(edge), Collections.emptyList()));
+            }
+        }
         // Resolve competing labels in the same order even when graph iteration changes.
-        labels.sort(Comparator.comparingInt((Label a) -> a.priority).thenComparingInt(a -> key(a.edge)));
+        labels.sort(Comparator.comparingInt((Label a) -> ends.contains(a.edge) ? -2 : a.priority)
+                .thenComparingInt(a -> key(a.edge)));
+    }
+
+    Link owner(Link link) {
+        return link == null ? null : owners.getOrDefault(key(link), link);
     }
 
     Link outputAt(int key) {
-        Link exit = owners.get(key);
-        if (exit == null || key(exit) == key)
-            return exit;
-        for (var end : ends)
-            if (key(end) == key)
-                return exit;
-        return null;
+        var edge = edges.get(key);
+        return ends.contains(edge) || owners.get(key) == edge ? edge : null;
     }
 
     boolean selected(int key) {
-        return highlighted(owners.get(key));
+        return highlighted(owners.get(key)) || highlighted(legs.get(key));
     }
 
     void draw(boolean collectionOnly, boolean screen) {
@@ -201,13 +228,43 @@ final class FlowLabels {
             float w = vertical ? height : length, h = vertical ? length : height;
             var box = a.bounds;
             boolean fits = false;
+            if (ends.contains(e)) {
+                // Reserve terminal readings before optional labels. Search in screen
+                // axes so adjacent ports can stagger even when a tile is sub-glyph.
+                float left = screen ? 0 : Core.camera.position.x - Core.camera.width / 2;
+                float bottom = screen ? 0 : Core.camera.position.y - Core.camera.height / 2;
+                float right = left + (screen ? Core.graphics.getWidth() : Core.camera.width);
+                float top = bottom + (screen ? Core.graphics.getHeight() : Core.camera.height);
+                if (x < left || x > right || y < bottom || y > top)
+                    continue;
+                float cx = arc.math.Mathf.clamp(x, left + w / 2, right - w / 2);
+                float cy = arc.math.Mathf.clamp(y, bottom + h / 2, top - h / 2);
+                for (int i = 0; i <= 4 * used.size() + 4; i++) {
+                    int n = (i + 3) / 4;
+                    float dx = i % 4 == 1 ? n : i % 4 == 3 ? -n : 0, dy = i % 4 == 2 ? n : i % 4 == 0 ? -n : 0;
+                    box.setCentered(cx + dx * (w + 8 * px), cy + dy * (h + 8 * px), w, h);
+                    if (box.x < left || box.y < bottom || box.x + w > right || box.y + h > top)
+                        continue;
+                    fits = true;
+                    for (var taken : used)
+                        if (taken.overlaps(box)) {
+                            fits = false;
+                            break;
+                        }
+                    if (fits)
+                        break;
+                }
+                if (!fits)
+                    box.setCentered(cx, cy, w, h);
+                fits = true;
+            }
             int stepX = e.tx - e.x, stepY = e.ty - e.y;
             var prev = edges.get(Point2.pack(e.x - stepX, e.y - stepY));
             var after = edges.get(next(e));
             boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
             boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
                     && after.ty - after.y == stepY;
-            for (int i = 0; i < (screen ? 1 : overview ? 5 : 3); i++) {
+            for (int i = 0; !fits && i < (screen ? 1 : overview ? 5 : 3); i++) {
                 float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
                 if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
                         || offset + length / 2 > (forward ? 1.5f : .5f) * tile))

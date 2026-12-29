@@ -8,6 +8,8 @@ package mod.ui;
 
 import arc.Core;
 import arc.Events;
+import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Fill;
 import arc.input.*;
 import arc.scene.event.Touchable;
 import arc.scene.ui.layout.*;
@@ -32,7 +34,8 @@ public class GameGUI implements InputProcessor {
             this::cancelBelt);
     private mod.planning.layout.ProductionGraph.Link tappedOutput;
 
-    // Merely hovering a plan must leave native unit controls available.
+    // Toolbar drags use pointer capture because the gameplay input lock also
+    // suspends camera follow.
     private final arc.func.Boolp editingLock = () -> renderer.gesture != null && !branches.open() && root != null
             && !Vars.state.isMenu() && !mod.TileDetection.pvp();
     private mindustry.input.InputHandler lockedInput;
@@ -154,7 +157,7 @@ public class GameGUI implements InputProcessor {
         if (focus != null && panel != null && focus.isDescendantOf(panel) && !Core.scene.hasMouse())
             Core.scene.setScrollFocus(null);
         if (drag.draggingBelt && !branches.open() && y != 0 && Core.input.ctrl() && available()
-                && (renderer.gesture.endpoint || renderer.gesture.branch) && !Core.scene.hasMouse()) {
+                && (renderer.gesture.endpoint || renderer.gesture.branch)) {
             var current = renderer.gesture.target();
             if (current != null && current.rotation >= 0)
                 rotation = current.rotation;
@@ -220,19 +223,42 @@ public class GameGUI implements InputProcessor {
         root = new Table();
         root.setFillParent(true);
         root.touchable = Touchable.childrenOnly;
-        panel = new Table(Styles.black3);
+        // Mirror the wave HUD's lower bevel without modifying the shared skin.
+        panel = new Table(new arc.scene.style.BaseDrawable() {
+            @Override
+            public void draw(float x, float y, float width, float height) {
+                float right = x + Math.round(width), top = y + height;
+                // The native diagonal continues through the four divider rows.
+                // Start at its last pixel and maintain the same 45-degree slope.
+                float edge = Math.round(Scl.scl(4f));
+                float cut = Math.round(Scl.scl(9f)), inset = cut + Math.round(Scl.scl(6f));
+                float inner = right - edge, join = top - (inset - edge);
+                float alpha = Draw.getColor().a;
+                float color = Draw.getColor().toFloatBits();
+                // Mindustry's wavepane interior is black with alpha 153/255.
+                Draw.color(0f, 0f, 0f, alpha * 0.6f);
+                Fill.crect(x, y + edge, inner - x, join - y - edge);
+                Fill.quad(x, join, x, top, right - inset, top, inner, join);
+                float grey = 69f / 255f;
+                Draw.color(grey, grey, grey, alpha);
+                Fill.quad(right - inset, top, right - cut, top, right, top - cut, inner, join);
+                Fill.crect(x, y, inner - x, edge);
+                if (panel.hasChildren())
+                    Fill.crect(x, y + sidebar.dividerY(edge), inner - x, edge);
+                Fill.quad(inner, y, inner, join, right, top - cut, right, y);
+                Draw.color(color);
+            }
+        });
         panel.setClip(true);
         panel.touchable = Touchable.childrenOnly;
-        placement.headerY = Mathf.clamp(Core.settings.getFloat("coach-hammer-y", .7f));
         tab = new Table();
         tab.button(Icon.hammer, PlannerButtons.icon, 28, () -> expanded = true).size(48)
                 .tooltip("Mining planner   Ctrl+P");
         tab.pack();
-        placement.bind(tab, true);
         toolbar = new Table(Styles.black3);
         toolbar.margin(4);
         toolbar.touchable = Touchable.enabled;
-        placement.bind(toolbar, false);
+        placement.bind(toolbar);
         root.addChild(toolbar);
         drillMenu = new Table();
         drillMenu.visible = false;
@@ -266,7 +292,7 @@ public class GameGUI implements InputProcessor {
         cancelBelt();
         if (root == null)
             return;
-        placement.draggingToolbar = false;
+        placement.endToolbarDrag();
         setMiningCursor(false);
         cursor.dispose();
         lockedInput.inputLocks.remove(editingLock, true);
@@ -302,6 +328,8 @@ public class GameGUI implements InputProcessor {
             return "Changes previous edits     Ctrl+Z to undo";
         if (drag.draggingBelt && e.target() != null && !e.unchanged() && e.path().isEmpty())
             return e.explanation();
+        if (e.bridge())
+            return "Drag a bridge end to resize or move the span";
         if (e.endpoint)
             return e.researchHint != null ? e.researchHint : "Drag to move destination";
         if (e.output())
@@ -387,8 +415,8 @@ public class GameGUI implements InputProcessor {
 
     @Override
     public boolean touchDown(int x, int y, int pointer, KeyCode button) {
-        // Record rejected presses too. They distinguish a missed gesture from a
-        // click deliberately passed through to the native controls.
+        // Diagnostics distinguish missed plan hits from presses passed to native
+        // controls.
         boolean handled = press(x, y, pointer, button);
         String result = handled ? "handled"
                 : !available() ? "ui-busy"
@@ -407,8 +435,7 @@ public class GameGUI implements InputProcessor {
             cancelBelt();
             return true;
         }
-        // Aiming owns the click before hit-testing the belt underneath. With no
-        // active tool, leave native placement and movement bindings untouched.
+        // Destination selection takes precedence over the underlying belt.
         if (aiming)
             return pressDestination(x, y, button);
         var layout = HeatmapGenerator.layout;
@@ -458,7 +485,14 @@ public class GameGUI implements InputProcessor {
         }
         if (button == KeyCode.mouseLeft && tile != null && Vars.control.input.block == null
                 && !HeatmapGenerator.awaitingPlan()) {
-            renderer.gesture = mod.mining.ConveyorEdit.begin(layout, tile.x, tile.y, Core.input.ctrl());
+            // Consume the prepared splice once. A gesture mutates its search state.
+            if (!Core.input.ctrl() && hoverLayout == layout && hoverTile == tile.pos() && hoverEdit != null
+                    && hoverEdit.current() && !mod.planning.QueueTiles.contains(tile.pos())) {
+                renderer.gesture = hoverEdit;
+                hoverEdit = null;
+                hoverLayout = null;
+            } else
+                renderer.gesture = mod.mining.ConveyorEdit.begin(layout, tile.x, tile.y, Core.input.ctrl());
             if (renderer.gesture != null) {
                 if (renderer.gesture.branch && mod.mining.ConveyorEdit.branchHint() != null) {
                     PlannerNotice.show(mod.mining.ConveyorEdit.branchHint(), 2f);
@@ -476,11 +510,11 @@ public class GameGUI implements InputProcessor {
         if (Vars.control.input.block != null)
             return false;
         for (var o : layout.graph().outputs)
-            if (tile != null && o.exit == renderer.outputAt(tile.x, tile.y)) {
+            if (tile != null && o.exit == renderer.owner(renderer.outputAt(tile.x, tile.y))) {
                 if (button == KeyCode.mouseRight)
                     disconnect(layout, o.exit);
                 else
-                    renderer.pin(o.exit);
+                    renderer.pin(renderer.outputAt(tile.x, tile.y));
                 clicked = button == KeyCode.mouseLeft;
                 return true;
             }
@@ -550,16 +584,17 @@ public class GameGUI implements InputProcessor {
             if (edit.endpoint || edit.branch || edit.output())
                 drag.preview(x, y, rotation);
             else if (drag.draggingBelt) {
-                // Mouse release can arrive between input and rendering. Commit the last
-                // visible segment preview so a late modifier change cannot swap the route.
+                // Release commits the last rendered preview, even if modifiers changed between
+                // frames.
                 var shown = renderer.displayed;
                 if (shown == null || shown == drag.pressedEdit || !shown.current() || edit == drag.pressedEdit
-                        || edit.unchanged() || Core.scene.hasMouse(x, y)) {
+                        || edit.unchanged()) {
                     cancelBelt();
                     return true;
                 }
                 renderer.gesture = edit = shown;
             }
+            drag.release();
             renderer.debug.record("up", x, y, drag.draggingBelt ? "drop" : "tap");
             if (!drag.draggingBelt) {
                 if (tappedOutput != null)
@@ -569,7 +604,8 @@ public class GameGUI implements InputProcessor {
                 if (!edit.unchanged())
                     PlannerNotice.show(edit.explanation(), 2f);
                 cancelBelt();
-            } else if ((edit.endpoint || edit.branch) && edit.target().building == null)
+            } else if ((edit.endpoint || edit.branch) && (edit.target().building == null || edit.target().rotation >= 0
+                    && Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY()) == null))
                 branches.chooseDirection();
             else if (edit.branch)
                 branches.chooseBranch();
@@ -602,8 +638,8 @@ public class GameGUI implements InputProcessor {
             return true;
         if (old.base != HeatmapGenerator.layout || HeatmapGenerator.awaitingPlan())
             return false;
-        // Recreate the edit at mouse-down, even if a corner chose the other leg.
-        // Starting at the current pointer would change which obstruction owns the drag.
+        // The press tile owns the gesture across world revisions and corner-axis
+        // changes.
         var start = drag.pressedEdit == null ? old.pressed : drag.pressedEdit.pressed;
         var next = mod.mining.ConveyorEdit.begin(old.base, start.x, start.y, old.branch);
         if (next == null)
@@ -625,6 +661,9 @@ public class GameGUI implements InputProcessor {
     }
 
     private void update() {
+        if (placement.holdingToolbar
+                && (!Core.input.keyDown(KeyCode.mouseLeft) || !Vars.ui.hudfrag.shown || Core.scene.hasDialog()))
+            placement.endToolbarDrag();
         renderer.debug.updateTooltip();
         if (renderer.gesture != null) {
             if (!refreshGesture() || !branches.filtering && !available() || !renderer.visible()
@@ -640,15 +679,13 @@ public class GameGUI implements InputProcessor {
                 drag.preview(drag.pointerX, drag.pointerY, rotation);
         }
         float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
-        int w = Math.min(336, (int) (sw / Scl.scl()) - 8);
+        int w = Math.min(placement.panelWidth(), (int) (sw / Scl.scl()) - 8);
         float panelCeiling = placement.leftHudCeiling(Scl.scl(w), sh);
-        float tabCeiling = placement.leftHudCeiling(tab.getWidth(), sh);
+        float tabPad = Math.round(Scl.scl(4f));
+        float tabCeiling = placement.leftHudCeiling(tab.getWidth() + tabPad, sh);
         boolean showPlan = renderer.planRequested();
         boolean showOverlay = renderer.visible();
-        int preferred = renderer.debug.active() ? 486 : 574;
-        if (renderer.debug.paired())
-            preferred += MiningPanel.caseRowHeight;
-        int h = Math.min(preferred, Math.min((int) (sh / Scl.scl()) - 12, (int) (panelCeiling / Scl.scl())));
+        int h = (int) (panelCeiling / Scl.scl());
         var layout = HeatmapGenerator.layout;
         if (anchor != null && (!anchor.equals(catalog.current()) || !showOverlay && catalog.draft == null)) {
             anchor = null;
@@ -669,8 +706,7 @@ public class GameGUI implements InputProcessor {
                 sidebar.refreshDetails(tools.refresh(layout));
             }
         }
-        // Keep the pressed widget alive until release so its click reaches the same
-        // listener.
+        // The pressed widget owns the release listener until the gesture ends.
         if (rebuild && (selectVein == null || !selectVein.isPressed()) && !Core.input.keyDown(KeyCode.mouseLeft)) {
             lastRates = rates;
             last = layout;
@@ -683,16 +719,16 @@ public class GameGUI implements InputProcessor {
                 toolbar.pack();
             }
         }
-        slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 11f);
-        float fraction = Interp.smooth.apply(slide);
-        float cy = placement.headerY * sh;
-        float bottom = Mathf.clamp(cy + Scl.scl(28) - panel.getHeight(), 0,
-                Math.max(0, panelCeiling - panel.getHeight()));
-        panel.visible = slide > 0 && h >= 112 + (renderer.debug.paired() ? MiningPanel.caseRowHeight : 0);
-        panel.setPosition((fraction - 1) * panel.getWidth(), bottom);
-        tab.visible = slide < 1 && tabCeiling >= tab.getHeight();
-        tab.setPosition(-fraction * tab.getWidth(),
-                Mathf.clamp(cy - tab.getHeight() / 2, 0, Math.max(0, tabCeiling - tab.getHeight())));
+        // A shared reversible timeline keeps a mid-animation toggle continuous.
+        slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 13f);
+        float fraction = Interp.smoother.apply(slide);
+        panel.visible = slide > 0 && h >= 170 + (renderer.debug.paired() ? MiningPanel.caseRowHeight : 0);
+        panel.setHeight(Math.round(panelCeiling));
+        panel.setPosition(Math.round((fraction - 1) * panel.getWidth()), 0);
+        float reveal = 1f - Interp.smoother.apply(Math.min(1f, slide * 2f));
+        tab.visible = reveal > 0 && tabCeiling >= tab.getHeight() + tabPad;
+        tab.setPosition(Math.round(reveal * (tab.getWidth() + tabPad) - tab.getWidth()),
+                Math.round(tabCeiling - tab.getHeight() - reveal * tabPad));
         toolbar.visible = anchor != null && !drag.draggingBelt && !aiming && !renderer.debug.active();
         placement.positionToolbar(toolbar, sw, sh);
         tools.update(layout, sw);

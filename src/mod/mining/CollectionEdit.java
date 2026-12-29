@@ -24,25 +24,32 @@ final class CollectionEdit {
         this.edit = edit;
     }
 
-    // A handoff is a boundary between collection and delivery. Moving it
-    // along an already connected run need not change any conveyor.
+    // Off-belt routing spans both build stages. Merge tiles anchor the physical
+    // route.
+    private HandoffRoute route;
+
+    boolean detour(int cursor) {
+        if (!edit.free(cursor))
+            return edit.reject("occupied-waypoint");
+        if (route == null)
+            route = new HandoffRoute(edit);
+        return route.preview(cursor);
+    }
+
+    // Relabeling moves the build-stage boundary without replacing belts.
     boolean relabel(Link pick) {
         return relabel(pick, false);
     }
 
-    // If physical rerouting failed, a merge inside the existing run
-    // can remain on delivery. Its incoming links and every belt stay put.
+    // With preserveFeeds, delivery belts can retain incoming collection branches.
     boolean relabel(Link pick, boolean preserveFeeds) {
         if (pick == null || edit.first != edit.origin || pick.kind != 0 || edit.base.devices.containsKey(key(pick))
                 || edit.base.graph().outputs.stream().anyMatch(port -> port.exit == pick))
             return false;
         var keep = new ArrayList<Link>();
-        // Walk beyond the routing window for a boundary-only move. A pickup
-        // or a side feed can stay exactly where it is on a delivery belt.
         var graph = edit.base.graph();
 
-        // Stage colours can alternate after earlier edits. Follow the actual
-        // flow to determine direction before changing any stage assignments.
+        // Directed links determine reachability across alternating build stages.
         if (downstream(pick, keep)) {
             if (!edit.edges.containsKey(next(pick)))
                 return false;
@@ -175,8 +182,7 @@ final class CollectionEdit {
                 return edit.reject("protected-anchor");
             run.add(new int[] { e.tx, e.ty, e.x, e.y, 0, 0 });
         }
-        // Each edge now points backwards. Reverse the list too so consecutive ends
-        // join.
+        // Reversed edges must also appear in upstream-to-downstream order.
         Collections.reverse(run);
         Link anchor = edit.edges.get(next(edit.last));
         if (anchor == null || anchor.kind != 0 || edit.base.devices.containsKey(key(anchor))

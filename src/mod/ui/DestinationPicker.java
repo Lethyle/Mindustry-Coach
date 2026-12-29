@@ -36,12 +36,13 @@ final class DestinationPicker {
                 v = b.tileY() + b.block.sizeOffset + (dy > 0 ? b.block.size : -1);
             }
         }
-        if (b == null && dir >= 0) {
-            var receiver = Vars.world.build(u + arc.math.geom.Geometry.d4x(dir), v + arc.math.geom.Geometry.d4y(dir));
-            if (receiver instanceof mindustry.world.blocks.storage.StorageBlock.StorageBuild
-                    || receiver != null && receiver.block instanceof mindustry.world.blocks.production.GenericCrafter)
-                b = receiver;
-        }
+        return b == null ? facing(u, v, dir) : new mod.planning.Delivery(b, u, v, dir);
+    }
+
+    // Direction buttons and pointer rotation must resolve the same receiver.
+    static mod.planning.Delivery facing(int u, int v, int dir) {
+        var b = dir < 0 ? null
+                : Vars.world.build(u + arc.math.geom.Geometry.d4x(dir), v + arc.math.geom.Geometry.d4y(dir));
         return new mod.planning.Delivery(b, u, v, dir);
     }
 }

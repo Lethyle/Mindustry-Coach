@@ -20,7 +20,7 @@ final class BeltSplice {
     Link retainedPort;
     int retainedIndex;
 
-    private BeltSplice(ConveyorEdit edit) {
+    BeltSplice(ConveyorEdit edit) {
         this.edit = edit;
     }
 
@@ -56,7 +56,8 @@ final class BeltSplice {
             return false;
         int dest = Point2.pack(origin.x + dx, origin.y + dy);
         int offset = dest - key(origin);
-        if (!change.fold(origin, dest) && !change.share(origin, offset) && !change.straighten(origin, offset)
+        if (!change.joinParallel(origin, offset) && !change.fold(origin, dest) && !change.share(origin, offset)
+                && !change.straighten(origin, offset)
                 && !(edit.fixed.contains(key(origin)) && change.corner(origin, dest)))
             return false;
         edit.patch = change;
@@ -249,6 +250,58 @@ final class BeltSplice {
         return true;
     }
 
+    // Push a U-shaped detour onto an existing pickup. Only remove the
+    // exclusive leg, stopping at the first shared downstream tile.
+    private boolean joinParallel(Link origin, int offset) {
+        Link lane = edit.edges.get(key(origin) + offset);
+        int step = next(origin) - key(origin);
+        if (edit.output() || !plain(lane))
+            return false;
+        Link head = origin;
+        while (plain(head) && !port(head) && !edit.fixed.contains(key(head))) {
+            Link prev = edit.incoming.get(key(head));
+            if (!plain(prev) || next(prev) - key(prev) != step)
+                break;
+            head = prev;
+            if (head == origin)
+                return false;
+        }
+        Link bend = edit.edges.get(key(head) + offset);
+        if (!plain(bend) || port(bend))
+            return false;
+        boolean returning = next(bend) == key(head);
+        if (next(lane) - key(lane) != step && (returning || head != origin || next(lane) - key(lane) != offset))
+            return false;
+        Link across = returning ? edit.edges.get(key(bend) + step) : bend;
+        if (!plain(across))
+            return false;
+        Set<Link> downstream = new HashSet<>();
+        for (Link l = across; l != null && downstream.add(l); l = edit.edges.get(next(l))) {
+            if ((returning && l == bend) || l == head)
+                return false;
+            if (l.kind != 0)
+                break;
+        }
+        Set<Link> leg = new LinkedHashSet<>();
+        Link l = head;
+        while (!downstream.contains(l)) {
+            if (!plain(l) || port(l) || edit.fixed.contains(key(l)) || !leg.add(l))
+                return false;
+            l = edit.edges.get(next(l));
+        }
+        if (!leg.contains(origin) || !downstream.contains(lane) || leg.size() < 2 || !returning && leg.size() != 2)
+            return false;
+        removed.addAll(leg);
+        if (returning) {
+            removed.add(bend);
+            connect(key(bend), key(across));
+        } else {
+            connect(key(head), key(bend));
+        }
+        collection = edit.base.graph().collection.contains(returning ? bend : head);
+        return true;
+    }
+
     // Collapse a rectangular detour onto its returning feeder. Reverse the
     // short inlet so its bridge and every side pickup still have an outlet.
     private boolean fold(Link origin, int dest) {
@@ -385,8 +438,7 @@ final class BeltSplice {
         if (original.size() < 2 || !plain(turn) || next(turn) - key(turn) != -offset)
             return false;
         Link corner = edit.edges.get(key(turn) + offset);
-        // Both lanes may already converge here. Preserve that merge and
-        // its pickup rather than deleting and recreating the shared corner.
+        // A shared corner retains both its merge and its producer pickup.
         boolean shared = plain(corner) && next(corner) == key(turn);
         if (!plain(corner) || port(corner) || !shared && edit.fixed.contains(key(turn)))
             return false;

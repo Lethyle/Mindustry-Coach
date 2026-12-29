@@ -119,8 +119,7 @@ public final class TransportNetwork {
                 if (next.putIfAbsent(from.pos(), to) == null)
                     queue.add(from);
         }
-        // An empty belt can still have a live upstream source. Propagate potential
-        // feeds.
+        // Upstream reachability includes idle belts.
         for (Building b : team.data().buildings)
             if (b.block instanceof Conveyor) {
                 for (Building from : b.proximity)

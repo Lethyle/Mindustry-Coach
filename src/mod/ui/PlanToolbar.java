@@ -300,9 +300,9 @@ final class PlanToolbar {
 
     // A build event changes the remaining price, but rebuilding the table would
     // restart any active tooltip. Keep the existing labels until a layout change.
-    String refresh(mod.mining.MiningLayout layout) {
+    PlanDetails refresh(mod.mining.MiningLayout layout) {
         costs.clear();
-        String summary = PlanDetails.details(layout, hud.anchor, costs);
+        var summary = new PlanDetails(layout, costs);
 
         if (costBox != null)
             showCosts(hud.renderer.drillsOnly || hud.renderer.collectionOnly
@@ -311,7 +311,7 @@ final class PlanToolbar {
         return summary;
     }
 
-    String reset(mod.mining.MiningLayout layout, boolean showPlan) {
+    PlanDetails reset(mod.mining.MiningLayout layout, boolean showPlan) {
         costs.clear();
         fewer = more = bridge = null;
         collectionButton = drillsButton = null;
@@ -319,7 +319,7 @@ final class PlanToolbar {
         hud.renderer.drillsOnly = hud.renderer.collectionOnly = false;
         hud.drillMenu.clearChildren();
         drillButton = null;
-        return showPlan && layout.plan != null ? PlanDetails.details(layout, hud.anchor, costs) : "";
+        return showPlan && layout.plan != null ? new PlanDetails(layout, costs) : null;
     }
 
     void update(mod.mining.MiningLayout layout, float sw) {

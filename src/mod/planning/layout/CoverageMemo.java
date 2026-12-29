@@ -20,7 +20,7 @@ final class CoverageMemo {
     private static final Map<List<?>, int[][]> indices = new LinkedHashMap<>(16, .75f, true);
 
     static int[][] footprints(LayoutGrid g) {
-        // Oversized searches still build the index but skip retaining it across solves.
+        // Oversized indexes live only for the duration of a solve.
         List<?> key = g.size <= 16384 && g.candidates.size() <= 2048
                 ? Arrays.asList(g.width, g.height, g.side, new ArrayList<>(g.candidates))
                 : null;

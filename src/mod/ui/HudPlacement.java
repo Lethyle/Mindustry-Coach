@@ -15,14 +15,28 @@ import arc.scene.event.InputListener;
 import arc.math.Mathf;
 
 final class HudPlacement {
-    float worldX, worldY, headerY = .7f;
-    boolean moved, draggingToolbar;
+    float worldX, worldY;
+    boolean moved, holdingToolbar;
+    private boolean draggingToolbar;
     private float dragCenterX, dragCenterY;
 
-    void bind(Table control, boolean hammer) {
+    // Arc retains touch focus for dragging but independently hit-tests hover.
+    // Intercept those hits above the HUD only after crossing the drag threshold.
+    private final Table dragShield = new Table();
+
+    void endToolbarDrag() {
+        holdingToolbar = draggingToolbar = false;
+        dragShield.remove();
+    }
+
+    int panelWidth() {
+        var status = Vars.ui.hudGroup.findVisible("statustable");
+        return status != null && status.getWidth() > 0 ? Math.round(status.getWidth() / Scl.scl()) : 329;
+    }
+
+    void bind(Table control) {
         control.addCaptureListener(new InputListener() {
             float startX, startY, originX, originY;
-            boolean dragging;
             arc.scene.Element pressed;
 
             @Override
@@ -33,7 +47,11 @@ final class HudPlacement {
                 startY = event.stageY;
                 originX = control.x + control.getWidth() / 2;
                 originY = control.y + control.getHeight() / 2;
-                dragging = false;
+                // Keep the grab point still even before the first drag event.
+                holdingToolbar = true;
+                dragCenterX = originX;
+                dragCenterY = originY;
+                draggingToolbar = false;
                 pressed = event.targetActor;
                 while (pressed != null && pressed != control && !(pressed instanceof arc.scene.ui.Button))
                     pressed = pressed.parent;
@@ -43,31 +61,33 @@ final class HudPlacement {
             @Override
             public void touchDragged(InputEvent event, float x, float y, int pointer) {
                 float dx = event.stageX - startX, dy = event.stageY - startY;
-                if (!dragging) {
+                if (!holdingToolbar)
+                    return;
+                if (!draggingToolbar) {
                     if (Mathf.len(dx, dy) < Scl.scl(5))
                         return;
-                    dragging = true;
+
+                    dragShield.touchable = arc.scene.event.Touchable.enabled;
+                    dragShield.setFillParent(true);
+                    dragShield.setSize(Core.scene.getWidth(), Core.scene.getHeight());
+                    Vars.ui.hudGroup.addChild(dragShield);
                     // Release only the child button, keeping this gesture's capture.
                     if (pressed != null && pressed != control)
                         Core.scene.cancelTouchFocus(pressed);
                 }
-                float sh = Core.scene.getHeight();
-                if (hammer) {
-                    headerY = Mathf.clamp((originY + dy) / sh);
-                } else {
-                    draggingToolbar = true;
-                    dragCenterX = originX + dx;
-                    dragCenterY = originY + dy;
-                }
+                draggingToolbar = true;
+                dragCenterX = originX + dx;
+                dragCenterY = originY + dy;
             }
 
             @Override
             public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
-                if (hammer && dragging)
-                    Core.settings.put("coach-hammer-y", headerY);
-                if (hammer || !draggingToolbar || pointer != 0 || button != KeyCode.mouseLeft)
+                if (pointer != 0 || button != KeyCode.mouseLeft)
                     return;
-                draggingToolbar = false;
+                holdingToolbar = false;
+                if (!draggingToolbar)
+                    return;
+                endToolbarDrag();
                 var point = Core.camera.unproject(dragCenterX, dragCenterY);
                 worldX = point.x;
                 worldY = point.y;
@@ -80,15 +100,22 @@ final class HudPlacement {
             "fps/ping" };
 
     float leftHudCeiling(float width, float height) {
-        float ceiling = height;
+        float ceiling = height, statusBottom = height;
         for (String name : leftHudWidgets) {
             arc.scene.Element widget = Vars.ui.hudGroup.findVisible(name);
             if (widget == null || widget.getWidth() <= 0 || widget.getHeight() <= 0)
                 continue;
             var corner = widget.localToStageCoordinates(arc.util.Tmp.v1.setZero());
-            if (corner.x < width && corner.x + widget.getWidth() > 0 && corner.y < height)
-                ceiling = Math.min(ceiling, corner.y - Scl.scl(8));
+            if (corner.x < width && corner.x + widget.getWidth() > 0 && corner.y < height) {
+                ceiling = Math.min(ceiling, corner.y);
+                if ("statustable".equals(name))
+                    statusBottom = corner.y;
+            }
         }
+        // Fractional UI scales can leave one empty pixel beneath the status
+        // table. Align to its actual edge unless a lower HUD row needs room.
+        if (statusBottom < height && statusBottom - ceiling <= 1f)
+            ceiling = statusBottom;
         return Math.max(0, ceiling);
     }
 
@@ -97,8 +124,8 @@ final class HudPlacement {
     void positionToolbar(Table toolbar, float sw, float sh) {
         if (toolbar.visible) {
             var pt = Core.camera.project(worldX, worldY);
-            float x = (draggingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
-            float y = draggingToolbar ? dragCenterY - toolbar.getHeight() / 2
+            float x = (holdingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
+            float y = holdingToolbar ? dragCenterY - toolbar.getHeight() / 2
                     : pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
             toolbar.setPosition(x, y);
             toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;

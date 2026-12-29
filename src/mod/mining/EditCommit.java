@@ -20,8 +20,8 @@ final class EditCommit {
         var m = edit.draft.copy();
         m.handEdited = true;
         m.strategy = edit.branch ? "Branch" : "Rerouted";
-        // Preserve queue order, flow metadata and manual ownership for a pure
-        // partition change. Rebuilding the splice can change merge priority.
+        // Boundary changes preserve queue order because insertion order determines
+        // merge priority.
         if (!edit.boundary.isEmpty()) {
             if (!relocate(edit, m, new LinkedHashSet<>(edit.boundary), edit.boundary))
                 return null;
@@ -29,8 +29,8 @@ final class EditCommit {
         }
         var removedLinks = new LinkedHashSet<>(edit.patch == null ? edit.replaced : edit.patch.removed);
         removedLinks.addAll(edit.redirected);
-        // Rebuild ownership only inside the splice. Newly redirected belts become
-        // manual, while surviving manual tiles keep their protection on the next edit.
+        // Manual ownership follows surviving tiles and redirected links inside the
+        // splice.
         var manual = new LinkedHashSet<>(edit.base.manual);
         for (var e : removedLinks)
             manual.remove(key(e));
@@ -76,6 +76,7 @@ final class EditCommit {
             var graph = edit.draft.graph();
             var port = graph.outputs.stream().filter(o -> o.exit == edit.patch.retainedPort).findFirst()
                     .orElseThrow(IllegalStateException::new);
+            moveAssignment(m, port.exit, run.get(edit.patch.retainedIndex));
             m.replaceGraph(graph.relocate(port, removedLinks, run, edit.patch.retainedIndex));
         } else if (edit.patch != null) {
             var graph = edit.draft.graph().splice(removedLinks, Collections.emptyList(), !edit.patch.collection, null);

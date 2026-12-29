@@ -56,6 +56,20 @@ final class PlacementRenderer {
         return planRequested;
     }
 
+    private mod.mining.MiningLayout orePreview;
+    private mindustry.world.Block inspectBlock;
+    private final java.util.Set<Integer> inspected = new java.util.HashSet<>();
+
+    void inspect(Object selection) {
+        orePreview = selection instanceof mod.mining.MiningLayout m ? m : null;
+        inspectBlock = selection instanceof mindustry.world.Block b ? b : null;
+        inspected.clear();
+        if (selection instanceof java.util.Collection<?> links)
+            for (var link : links)
+                if (link instanceof mod.planning.layout.ProductionGraph.Link e)
+                    inspected.add(arc.math.geom.Point2.pack(e.x, e.y));
+    }
+
     void focus(mod.planning.layout.ProductionGraph.Link link, boolean over) {
         if (over)
             rates.focus = link;
@@ -71,8 +85,12 @@ final class PlacementRenderer {
         rates.mapFocus = exit;
     }
 
+    mod.planning.layout.ProductionGraph.Link owner(mod.planning.layout.ProductionGraph.Link e) {
+        return rates.owner(e);
+    }
+
     boolean highlighted(mod.planning.layout.ProductionGraph.Link e) {
-        return rates.highlighted(e);
+        return rates.highlighted(e) || rates.highlighted(owner(e));
     }
 
     java.util.Set<Integer> pinnedExits() {
@@ -80,7 +98,7 @@ final class PlacementRenderer {
             return java.util.Collections.emptySet();
         var ids = new java.util.LinkedHashSet<Integer>();
         for (var e : rates.pinned)
-            ids.add(arc.math.geom.Point2.pack(e.x, e.y));
+            ids.add(arc.math.geom.Point2.pack(owner(e).x, owner(e).y));
         return java.util.Collections.unmodifiableSet(ids);
     }
 
@@ -94,7 +112,9 @@ final class PlacementRenderer {
 
     private final arc.struct.IntIntMap faces = new arc.struct.IntIntMap();
 
-    private void connect(int x, int y, int dir) {
+    private final arc.struct.IntIntMap previewFaces = new arc.struct.IntIntMap();
+
+    private void connect(arc.struct.IntIntMap faces, int x, int y, int dir) {
         int k = arc.math.geom.Point2.pack(x, y);
         faces.put(k, faces.get(k, 0) | (1 << dir));
     }
@@ -206,13 +226,14 @@ final class PlacementRenderer {
                     if (o.exit.kind >= 0)
                         exits.add(arc.math.geom.Point2.pack(o.exit.x, o.exit.y));
             }
+            drawnPath = null;
             faces.clear();
             for (var st : plan.steps)
                 if (st.output != null && !st.output.span) {
                     int dir = st.outputDirection();
                     if (dir >= 0) {
-                        connect(st.x, st.y, dir);
-                        connect(st.output.x, st.output.y, (dir + 2) % 4);
+                        connect(faces, st.x, st.y, dir);
+                        connect(faces, st.output.x, st.output.y, (dir + 2) % 4);
                     }
                 }
             var layout = HeatmapGenerator.layout;
@@ -222,8 +243,8 @@ final class PlacementRenderer {
                         int x = arc.math.geom.Point2.x(fork.getKey()), y = arc.math.geom.Point2.y(fork.getKey());
                         int u = arc.math.geom.Point2.x(side), v = arc.math.geom.Point2.y(side);
                         int dir = mindustry.world.Tile.relativeTo(x, y, u, v);
-                        connect(x, y, dir);
-                        connect(u, v, (dir + 2) % 4);
+                        connect(faces, x, y, dir);
+                        connect(faces, u, v, (dir + 2) % 4);
                     }
             junctions.clear();
             for (PlanStep step : plan.steps)
@@ -262,9 +283,20 @@ final class PlacementRenderer {
         if (drawnPath != preview) {
             drawnPath = preview;
             previewTiles.clear();
-            if (preview != null)
-                for (int[] link : preview)
-                    previewTiles.add(arc.math.geom.Point2.pack(link[0], link[1]));
+            if (preview != null && !preview.isEmpty()) {
+                // Both halves of a seam need the same live topology. Keep the
+                // original masks only for the faded, vacated tiles.
+                previewFaces.clear();
+                for (var step : plan.steps)
+                    if (step.output != null && !step.output.span && !gesture.replaced(step.x, step.y))
+                        previewEdge(step.x, step.y, step.output.x, step.output.y);
+                for (var entry : current.forks.entrySet())
+                    for (int side : entry.getValue())
+                        previewEdge(arc.math.geom.Point2.x(entry.getKey()), arc.math.geom.Point2.y(entry.getKey()),
+                                arc.math.geom.Point2.x(side), arc.math.geom.Point2.y(side));
+                previewEdges(gesture.offset());
+                previewEdges(preview);
+            }
         }
         float oldZ = Draw.z();
         try {
@@ -288,10 +320,14 @@ final class PlacementRenderer {
                 boolean conflict = state == State.CONFLICT;
                 PlanStep.Output output = step.output;
                 if (output == null || step.block.size > 1) {
-                    Color tint = conflict ? Color.scarlet : footprint;
+                    Color tint = conflict ? Color.scarlet : step.block == inspectBlock ? Color.gold : footprint;
                     float radius = s * step.block.size * .47f;
                     Draw.color(tint, .12f);
                     Fill.square(x, y, radius);
+                    if (step.block == inspectBlock) {
+                        Draw.alpha(.4f);
+                        Fill.square(x, y, radius);
+                    }
                     Draw.color(tint, .87f);
                     Lines.square(x, y, radius);
                 }
@@ -299,35 +335,39 @@ final class PlacementRenderer {
                     continue;
                 int key = arc.math.geom.Point2.pack(step.x, step.y);
                 boolean pickup = local.contains(key);
+                boolean selected = rates.selected(key) || inspected.contains(key) || step.block == inspectBlock;
                 float alpha = !diagnostic && (drillsOnly || collectionOnly && !pickup) ? .13f : .92f;
                 if (gesture != null && !gesture.path().isEmpty() && gesture.replaced(step.x, step.y)) {
                     // Ghost only vacated cells, never an old elbow under its replacement.
-                    if (gesture.sliding() && previewTiles.contains(key))
+                    if (previewTiles.contains(key))
                         continue;
                     alpha = .20f;
                 }
                 if (exits.contains(key)) {
                     boolean available = HeatmapGenerator.layout.reserved.contains(key);
-                    Draw.color(rates.selected(key) ? Color.gold : available ? Color.lightGray : footprint, alpha);
+                    Draw.color(selected ? Color.gold : available ? Color.lightGray : outlet, alpha);
                     Lines.square(x, y, s * (collectionOnly ? .55f : .37f), 45);
                 }
-                Draw.color(conflict ? Color.scarlet
-                        : output.span ? spanColor
-                                : highlightedRun.contains(key) ? editColor
-                                        : !diagnostic && rates.selected(key) ? Color.gold : pickup ? collector : path,
+                Draw.color(
+                        conflict ? Color.scarlet
+                                : selected ? Color.gold
+                                        : output.span ? spanColor
+                                                : highlightedRun.contains(key) ? editColor : pickup ? collector : path,
                         alpha);
                 if (style == 0 || output.span || step.block == mindustry.content.Blocks.junction)
                     arrow(step.x, step.y, output.x, output.y, s);
                 else {
                     int dir = step.outputDirection();
-                    int mask = faces.get(key, 0);
+                    int mask = preview == null || preview.isEmpty() || gesture.replaced(step.x, step.y)
+                            ? faces.get(key, 0)
+                            : previewFaces.get(key, 0);
                     if (dir >= 0)
                         OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha,
                                 style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0);
                     Lines.stroke(OverlaySettings.stroke(s * .065f));
                 }
                 if (step.block == mindustry.content.Blocks.junction) {
-                    Draw.color(conflict ? Color.scarlet : Color.orange, alpha);
+                    Draw.color(conflict ? Color.scarlet : selected ? Color.gold : Color.orange, alpha);
                     Lines.square(x, y, s * .50f);
                     Lines.stroke(OverlaySettings.stroke(s * .085f));
                     Lines.line(x - s * .32f, y, x + s * .32f, y);
@@ -336,7 +376,7 @@ final class PlacementRenderer {
                     continue;
                 }
                 if (!diagnostic && current.devices.containsKey(key)) {
-                    Draw.color(rates.selected(key) ? Color.gold : pickup ? collector : path, alpha);
+                    Draw.color(selected ? Color.gold : pickup ? collector : path, alpha);
                     Lines.stroke(OverlaySettings.stroke(s * (style == 3 ? .045f : .075f)));
                     if (style == 2) {
                         Draw.alpha(.06f * alpha);
@@ -355,9 +395,29 @@ final class PlacementRenderer {
                         Lines.square(x, y, .21f * s, step.block == mindustry.content.Blocks.overflowGate ? 0 : 45);
                 }
                 if (output.terminal && !conflict)
-                    Draw.color(outlet, alpha);
+                    Draw.color(footprint, alpha);
                 if (output.span || output.terminal || step.block == mindustry.content.Blocks.itemBridge)
                     Lines.square(x, y, s * .32f);
+            }
+            if (orePreview == current && !diagnostic && current.input != null && current.drill != null) {
+                var grid = current.input;
+                int offset = current.drill.sizeOffset;
+                Lines.stroke(OverlaySettings.stroke(.055f * s));
+                for (int p = 0; p < grid.target.length; p++) {
+                    if (!grid.target[p])
+                        continue;
+                    int x = grid.x(p), y = grid.y(p);
+                    boolean covered = false;
+                    for (var drill : current.drills) {
+                        int dx = x - drill[0] - offset, dy = y - drill[1] - offset;
+                        if (dx >= 0 && dy >= 0 && dx < current.drill.size && dy < current.drill.size) {
+                            covered = true;
+                            break;
+                        }
+                    }
+                    Draw.color(covered ? collector : Color.orange);
+                    Lines.square(x * s, y * s, .35f * s);
+                }
             }
             if (gesture == null && hoverEdit != null && !diagnostic && !drillsOnly) {
                 Draw.color(Color.gold);
@@ -403,28 +463,42 @@ final class PlacementRenderer {
         }
     }
 
+    private void previewEdges(java.util.List<int[]> run) {
+        for (var link : run) {
+            previewTiles.add(arc.math.geom.Point2.pack(link[0], link[1]));
+            previewEdge(link[0], link[1], link[2], link[3]);
+        }
+    }
+
+    private void previewEdge(int x, int y, int u, int v) {
+        if (Math.abs(x - u) + Math.abs(y - v) != 1)
+            return;
+        int dir = mindustry.world.Tile.relativeTo(x, y, u, v);
+        connect(previewFaces, x, y, dir);
+        connect(previewFaces, u, v, (dir + 2) % 4);
+    }
+
     private void previewRun(java.util.List<int[]> run, int style, float s) {
         var tint = gesture.changesManual() ? Color.orange : editColor;
-        int inlet = -1;
         for (var a : run) {
             int dir = mindustry.world.Tile.relativeTo(a[0], a[1], a[2], a[3]);
-            if (gesture.retained(a)) {
-                inlet = (dir + 2) % 4;
+            if (gesture.retained(a))
                 continue;
-            }
-            if (a[5] == 2) {
+            if (a[5] == 1 || a[5] == 3) {
+                Lines.square(a[0] * s, a[1] * s, .34f * s);
+                if (a[5] == 1)
+                    arrow(a[0], a[1], a[2], a[3], s);
+            } else if (a[5] == 2) {
                 float x = a[0] * s, y = a[1] * s;
                 Lines.square(x, y, .43f * s);
                 Lines.line(x - .32f * s, y, x + .32f * s, y);
                 Lines.line(x, y - .32f * s, x, y + .32f * s);
-                inlet = (dir + 2) % 4;
             } else if (style == 0 || dir < 0)
                 arrow(a[0], a[1], a[2], a[3], s);
             else {
-                int mask = (1 << dir) | (inlet < 0 ? 0 : 1 << inlet);
+                int mask = previewFaces.get(arc.math.geom.Point2.pack(a[0], a[1]), 1 << dir);
                 OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, tint, .95f, true);
                 Draw.color(tint);
-                inlet = (dir + 2) % 4;
             }
         }
     }

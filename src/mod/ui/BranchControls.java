@@ -59,7 +59,7 @@ final class BranchControls {
         branchMenu.setSize(Scl.scl(144), Scl.scl(144));
         var symbols = new String[] { ">", "^", "<", "v" };
         for (int i = 0; i <= 4; i++) {
-            var option = i == 4 ? drop : new mod.planning.Delivery(null, drop.x, drop.y, i);
+            var option = i == 4 ? drop : DestinationPicker.facing(drop.x, drop.y, i);
             arc.scene.ui.Button button = i == 4 ? new arc.scene.ui.Button(PlannerButtons.icon) {
                 @Override
                 public void draw() {
@@ -88,7 +88,8 @@ final class BranchControls {
                     confirmDirection();
             });
         }
-        // Probing direction buttons changed the live preview. Restore the release tile.
+        // Direction probes share the gesture preview. The release tile remains the
+        // commit target.
         edit.preview(drop);
         root.get().addChild(branchMenu);
         positionBranch();

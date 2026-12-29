@@ -54,8 +54,7 @@ final class SegmentEdit {
                 result = e;
             }
         }
-        // If the far connector continues away from the mouse, it can
-        // lengthen directly instead of retaining intermediate little steps.
+        // A connector facing away from the cursor can extend directly.
         int anchor = upstream ? (vertical ? edit.first.x : edit.first.y) : (vertical ? edit.last.tx : edit.last.ty);
         int other = vertical ? outer.x : outer.y;
         return (anchor - other) * sign < 0 && (other - start) * sign < 0 ? outer : result;
@@ -80,8 +79,8 @@ final class SegmentEdit {
                         MiningDemand.available(Blocks.junction));
                 if (joined != null)
                     return joined;
-                // Keep the entire swept staircase when one end hits terrain.
-                // The old single-leg fallback produced a long hairpin here.
+                // Clipping the entire staircase together prevents a blocked end from folding
+                // into a hairpin.
                 int baseLine = vertical ? a.x : a.y;
                 int left = vertical ? head.x : head.y, right = vertical ? tail.tx : tail.ty;
                 baseLine = at < baseLine ? Math.max(baseLine, Math.max(left, right))

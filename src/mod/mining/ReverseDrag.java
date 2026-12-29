@@ -1,5 +1,5 @@
 /*
- * Restore a just-moved belt or output when the player drags it straight back.
+ * Restore the previous draft for an inverse belt, bridge or output gesture.
  *
  * Referenced by ConveyorEdit and MiningLayout.
  * Uses the prior draft and world revision to avoid reversing unrelated edits.
@@ -13,15 +13,16 @@ import static mod.mining.ConveyorEdit.*;
 final class ReverseDrag {
     private final MiningLayout before;
     private final long revision;
-    private final int from, to;
+    private final int from, to, kind;
     private final boolean output, vertical;
 
     private ReverseDrag(ConveyorEdit edit, int target) {
-        // Detach from earlier gestures. The underlying plan and graph are
-        // shared just as for an ordinary copy-on-edit operation.
+        // A single detached snapshot bounds undo state without retaining a chain of
+        // gestures.
         before = edit.base.copy();
         before.cost = edit.base.cost;
         revision = mod.HeatmapGenerator.changeVersion();
+        kind = edit.origin.kind;
         from = key(edit.grab());
         to = target;
         output = edit.output();
@@ -30,13 +31,17 @@ final class ReverseDrag {
 
     private static boolean eligible(ConveyorEdit edit) {
         return edit.slide && !edit.restricted && !edit.branch && !edit.endpoint && edit.target().building == null
-                && edit.origin.kind == 0 && edit.base == edit.draft;
+                && (edit.origin.kind == 0 || edit.bridge()) && edit.base == edit.draft;
     }
 
     static void remember(ConveyorEdit edit, MiningLayout result) {
         if (result == null || !eligible(edit))
             return;
         var dest = edit.target();
+        if (edit.bridge()) {
+            result.reverseDrag = new ReverseDrag(edit, pack(dest.x, dest.y));
+            return;
+        }
         int x = edit.output() || edit.origin.x == edit.origin.tx ? dest.x : edit.grab().x;
         int y = edit.output() || edit.origin.y == edit.origin.ty ? dest.y : edit.grab().y;
         int target = pack(x, y);
@@ -52,7 +57,8 @@ final class ReverseDrag {
 
     MiningLayout preview(ConveyorEdit edit, int cursor) {
         if (!eligible(edit) || from != cursor || to != key(edit.grab()) || output != edit.output()
-                || !output && vertical != (edit.origin.x == edit.origin.tx)
+                || kind != edit.origin.kind
+                || !output && !edit.bridge() && vertical != (edit.origin.x == edit.origin.tx)
                 || revision != mod.HeatmapGenerator.changeVersion())
             return null;
 

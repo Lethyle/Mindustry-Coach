@@ -36,7 +36,16 @@ final class EditGesture {
         downY = y;
     }
 
+    // The shield owns scene hit tests while world targeting continues in screen
+    // coordinates.
+    private final arc.scene.ui.layout.Table shield = new arc.scene.ui.layout.Table();
+
+    void release() {
+        shield.remove();
+    }
+
     void reset() {
+        release();
         pressedEdit = null;
         axis = 0;
         wheelDirection = draggingBelt = false;
@@ -47,20 +56,25 @@ final class EditGesture {
         pointerY = y;
         if (!draggingBelt && Mathf.len(x - downX, y - downY) < Scl.scl(5))
             return;
+        if (!draggingBelt) {
+            shield.touchable = arc.scene.event.Touchable.enabled;
+            shield.setFillParent(true);
+            shield.setSize(Core.scene.getWidth(), Core.scene.getHeight());
+            Core.scene.add(shield);
+            Core.scene.setScrollFocus(null);
+        }
         draggingBelt = true;
         var edit = renderer.gesture;
-        var dest = Core.scene.hasMouse(x, y) ? null : destination.at(x, y, edit.endpoint || edit.branch);
+        var dest = destination.at(x, y, edit.endpoint || edit.branch);
         if (!edit.endpoint && !edit.branch && !edit.output() && pressedEdit != null) {
             var start = pressedEdit.origin;
             var corner = pressedEdit.corner();
             int dx = Math.abs(x - downX), dy = Math.abs(y - downY);
-            // Only returning to the pressed corner unlocks the axis. Modifier changes
-            // rebuild from that same press, even if the pointer has stopped moving.
+            // The press tile anchors both corner-axis selection and modifier changes.
             if (dest != null && dest.x == start.x && dest.y == start.y)
                 axis = 0;
             else if (axis == 0 && Math.max(dx, dy) >= Scl.scl(5) && (dx != dy || dx > Scl.scl(12)))
                 axis = dx >= dy ? 1 : 2;
-            // Read modifiers on every preview so a stationary drag can switch modes.
             boolean waypoint = Core.input.alt(), strict = !waypoint && Core.input.shift();
             if (!waypoint && corner != null && axis == 0) {
                 renderer.gesture = pressedEdit;
@@ -89,7 +103,7 @@ final class EditGesture {
             int preferred = wheelDirection ? rotation
                     : Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 2 : 0) : (dy < 0 ? 3 : 1);
             for (int i = 0; i < 4; i++)
-                if (edit.preview(new mod.planning.Delivery(null, dest.x, dest.y, (preferred + i) % 4)))
+                if (edit.preview(DestinationPicker.facing(dest.x, dest.y, (preferred + i) % 4)))
                     return;
         }
         edit.preview(dest);

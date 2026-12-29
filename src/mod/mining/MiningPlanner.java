@@ -101,8 +101,7 @@ public final class MiningPlanner {
         }
     }
 
-    // Capture request-wide rules and producer positions in one trip to the game
-    // thread.
+    // Request rules and producer positions share one game-thread snapshot.
     private static final class Inputs {
         final MiningDemand demand = new MiningDemand();
         final boolean beltAvailable;
@@ -148,13 +147,12 @@ public final class MiningPlanner {
             return new MiningLayout("No friendly core");
         DestinationField destinations = new DestinationField(w, cores, blocked);
         List<OreVein> veins = OreVeinDetector.detect(w, h, ore);
-        // This is a private copy of tile.drop(). Once detection is complete
-        // only routing reads it. Overlay ore never belongs to the sand deposit.
+        // After vein detection, the private ore array serves only as a routing mask.
         for (OreVein vein : veins)
             if (!vein.protectsRoutingSpace())
                 for (int tile : vein.tiles)
                     ore[tile] = 0;
-        // Keep even currently locked deposits available to the route index.
+        // Locked deposits also reserve space in the route index.
         List<OreVein> deposits = new ArrayList<>(veins);
         deposits.removeIf(OreVein::extensive);
         Inputs inputs = live ? PlanRecovery.onGameThread(() -> new Inputs(w, query)) : null;
@@ -275,7 +273,7 @@ public final class MiningPlanner {
         boolean sameVein = false;
         if (prior != null && prior.vein != null && prior.plan != null && !prior.plan.steps.isEmpty()
                 && !PlanRecovery.onGameThread(() -> PlanRecovery.complete(prior.plan))) {
-            // Keep the affected deposit first even if another core is now closer.
+            // Repair prioritizes the affected deposit over core proximity.
             int seed = prior.vein.tiles.get(0);
             for (int i = 0; i < veins.size(); i++) {
                 OreVein v = veins.get(i);
@@ -290,7 +288,7 @@ public final class MiningPlanner {
         Map<OreVein, List<Drill>> started = live && !sameVein
                 ? PlanRecovery.started(inputs.producers, veins, v -> v.tiles, Drill.class, drill)
                 : Collections.emptyMap();
-        // An existing supply is not an invitation to repair every remote outpost.
+        // Only targeted requests include the lowest-priority repair candidates.
         int lastPhase = !live ? 0 : (sameVein || explicit) ? 2 : 1;
         for (int phase = 0; phase <= lastPhase; phase++) {
             for (Map.Entry<OreVein, List<Drill>> entry : started.entrySet()) {

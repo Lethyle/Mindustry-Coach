@@ -35,7 +35,8 @@ public final class HeatmapGenerator {
         selected = layout.drill;
         revision.incrementAndGet();
         publish(layout.transportPreview());
-        // Keep this exact transport first and fill the remaining slots on fixed drills.
+        // The selected transport occupies the first slot. Alternatives share its drill
+        // footprint.
         arc.Events.fire(new PlanningEvents.PlanRequested(false));
     }
 

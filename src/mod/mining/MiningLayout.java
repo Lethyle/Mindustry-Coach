@@ -151,6 +151,10 @@ public final class MiningLayout {
         return parked;
     }
 
+    public mindustry.gen.Building receiver(int x, int y) {
+        return FlowCapture.receiver(this, x, y);
+    }
+
     boolean assigned(int x, int y) {
         if (destination != null && accepts(destination, x, y))
             return true;
