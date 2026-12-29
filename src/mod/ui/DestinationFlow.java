@@ -13,7 +13,6 @@ import mindustry.gen.Building;
 import mindustry.world.blocks.production.GenericCrafter;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
 import mindustry.world.blocks.storage.StorageBlock;
-import mindustry.world.consumers.ConsumeItems;
 import mod.mining.MiningLayout;
 import mod.mining.MiningDemand;
 import mod.planning.layout.ProductionGraph.Link;
@@ -82,21 +81,6 @@ final class DestinationFlow {
         return target == null ? "[orange]No destination[]" : target.block.localizedName;
     }
 
-    private float sampleAt = Float.NaN, observedDrain;
-    private int lastStock;
-
-    // Sample net withdrawals only on standalone storage before the new belts
-    // are built. Existing traffic cannot be attributed to individual consumers.
-    private float drain(int stock) {
-        float now = (float) Vars.state.tick;
-        if (Float.isNaN(sampleAt) || now < sampleAt || now - sampleAt >= 300) {
-            observedDrain = now > sampleAt ? Math.max(0, (lastStock - stock) * 60f / (now - sampleAt)) : 0;
-            lastStock = stock;
-            sampleAt = now;
-        }
-        return observedDrain;
-    }
-
     String context() {
         if (target == null)
             return "";
@@ -104,6 +88,28 @@ final class DestinationFlow {
         for (var e : meters)
             supply += rate(e);
         var item = MiningDemand.item(layout.graph().resource);
+        var forecast = layout.forecast.shown;
+        var state = forecast == null ? null : forecast.at(target);
+        if (state != null && state.turret) {
+            StringBuilder text = new StringBuilder("[lightgray]Ammo[] ").append(state.initial).append(" / ")
+                    .append(state.capacity).append(state.firing ? "   [accent]Firing[]" : "   [lightgray]Idle[]");
+            if (state.first > 0)
+                text.append("\nFirst delivery ~").append((state.first + 59) / 60).append("s");
+            if (!state.firing && state.full != 0) {
+                text.append(state.full < 0 ? "\n[stat]Ammo full[]"
+                        : "\n[stat]Ammo full in ~" + (state.full + 59) / 60 + "s[]");
+                if (state.fillingRate() > 0)
+                    text.append("\nWhile filling ").append(PlanDetails.rate(state.fillingRate()));
+                text.append("\n[lightgray]Supply stops when full.[]");
+            }
+            text.append("\nPeak use ").append(item.localizedName).append(" ").append(PlanDetails.rate(state.peak));
+            if (state.firing && state.peak > supply + .02f) {
+                text.append("\n[orange]Short by ").append(PlanDetails.rate(state.peak - supply)).append("[]");
+                if (state.starved > 0 && state.initial > 0)
+                    text.append("\n[orange]Ammo runs out in ~").append((state.starved + 59) / 60).append("s[]");
+            }
+            return text.toString();
+        }
         if (target.block instanceof StorageBlock) {
             var core = target.team.core();
             CoreBuild shared = target instanceof CoreBuild c ? c
@@ -111,46 +117,49 @@ final class DestinationFlow {
             int cap = shared == null ? target.block.itemCapacity : shared.storageCapacity;
             int stock = target.items.get(item);
             int room = Math.max(0, cap - stock);
-            boolean measured = shared == null && meters.stream().noneMatch(e -> Vars.world.build(e.x, e.y) != null);
-            float net = measured ? supply - drain(stock) : supply;
-            if (net <= 0 || room > 120 * net)
-                return "";
-            boolean burns = shared != null && Vars.state.rules.coreIncinerates;
-            String storage = shared == null ? "Storage" : "Core storage";
-            String when = room == 0 ? " is full"
-                    : " fills in ~" + (int) Math.ceil(room / net)
-                            + (measured && observedDrain > 0 ? "s at current use" : "s without use");
-            return "[orange]" + storage + " for " + item.localizedName + when
-                    + (burns ? ". Excess is destroyed." : ". Delivery stops when full.") + "[]";
+            if (shared == null) {
+                if (state == null)
+                    return "[lightgray]Storage forecast unavailable[]";
+                String text = item.localizedName + " " + stock + " / " + cap;
+                if (state.first > 0)
+                    text += "\nFirst delivery ~" + (state.first + 59) / 60 + "s";
+                int full = state.inventoryFull();
+                if (full != 0) {
+                    text += full < 0 ? "\n[orange]Storage full[]"
+                            : "\n[orange]Storage fills in ~" + (full + 59) / 60 + "s[]";
+                    text += supply > 0 ? "\nWithdrawals free space." : "\n[orange]Delivery stops when full.[]";
+                }
+                return text;
+            }
+            int seconds = state != null
+                    ? (state.inventoryFull() < 0 ? 0
+                            : state.inventoryFull() == 0 ? -1 : (state.inventoryFull() + 59) / 60)
+                    : supply > 0 ? (int) Math.ceil(room / supply) : -1;
+            String change = "";
+            if (state != null) {
+                float gain = supply - forecast.acceptingRate(meters);
+                if (gain > .025f)
+                    change = "[stat]+" + PlanDetails.rate(gain) + "[] vs. open branches";
+            }
+            if (seconds < 0 || seconds > 120)
+                return change;
+            String when = seconds == 0 ? " is full" : " fills in ~" + seconds + "s at projected use";
+            return (change.isEmpty() ? "" : change + "\n") + "[orange]Core storage for " + item.localizedName + when
+                    + (Vars.state.rules.coreIncinerates ? ". Excess is destroyed." : ". Delivery stops when full.")
+                    + "[]";
         }
-        if (target.block instanceof mindustry.world.blocks.defense.turrets.ItemTurret)
-            return "Ammo supply while accepting. Use depends on firing.";
-        if (!(target.block instanceof GenericCrafter recipe))
-            return "Demand unknown";
-        float demand = 0;
-        String missing = null;
-        for (var c : recipe.nonOptionalConsumers)
-            if (c instanceof ConsumeItems inputs)
-                for (var stack : inputs.items)
-                    if (stack.item == item)
-                        demand += stack.amount * 60f * target.timeScale() / recipe.craftTime;
-                    else if (target.items.get(stack.item) < stack.amount)
-                        missing = stack.item.localizedName;
-        if (demand <= 0)
-            return "Demand unknown";
-        if (!target.enabled)
-            return "[orange]Disabled - consumption 0/s[]";
-        if (recipe.hasPower && target.power != null && target.power.status <= 0)
-            return "[orange]No power - consumption 0/s[]";
-        if (missing != null)
-            return "[orange]Needs " + missing + "[]";
-        if (!target.shouldConsume())
-            return "[orange]Output blocked - use 0/s[]";
-        if (recipe.hasPower && target.power != null)
-            demand *= arc.math.Mathf.clamp(target.power.status);
-        float use = Math.min(supply, demand);
-        return "Expected use " + PlanDetails.rate(use)
-                + (supply > demand + .005f ? "\n[orange]Demand limited " + PlanDetails.rate(supply - use) + "[]"
-                        : supply + .005f < demand ? " of " + PlanDetails.rate(demand) : "");
+        if (!(target.block instanceof GenericCrafter
+                || target.block instanceof mindustry.world.blocks.power.ConsumeGenerator) || state == null)
+            return "[lightgray]Showing supply while accepting[]";
+        String text = "Simulated use " + PlanDetails.rate(state.use());
+        if (state.first > 0)
+            text += "\nFirst delivery ~" + (state.first + 59) / 60 + "s";
+        if (target.block.consumesPower && state.powerFraction() > 0 && state.powerFraction() < .995f)
+            text += "\n[orange]Power supplied " + Math.round(100 * state.powerFraction()) + "%[]";
+        if (state.use() == 0 && !state.constraint().isEmpty())
+            text += "\n[orange]" + state.constraint() + "[]";
+        if (state.inventoryFull() > 0 && supply == 0)
+            text += "\n[orange]Input fills in ~" + (state.inventoryFull() + 59) / 60 + "s[]";
+        return text;
     }
 }

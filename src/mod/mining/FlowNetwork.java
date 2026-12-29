@@ -40,6 +40,7 @@ final class FlowNetwork {
     final Tiles tiles = new Tiles();
     final Building[] nodes;
     int tick, received;
+    FlowForecast forecast;
     // Buffered transfers and interval checks use the same float clock in Mindustry.
     private final double epoch;
     private float now;
@@ -55,6 +56,8 @@ final class FlowNetwork {
         float delay;
         int[] near;
         boolean demand;
+        Industry.Process process;
+        FlowForecast.Receiver receiver;
 
         Spec(Block b, int x, int y, int rot) {
             block = b;
@@ -161,7 +164,7 @@ final class FlowNetwork {
         int order, rotation, cdump, team, count;
         boolean rotate, instantTransfer;
         float timeScale = 1, efficiency = 1;
-        boolean enabled = true;
+        boolean enabled = true, requesting = true;
         Block block;
         Tile tile;
         Stock items = new Stock();
@@ -293,11 +296,19 @@ final class FlowNetwork {
     }
 
     class Sink extends Building {
+        final FlowForecast.Receiver receiver;
+
+        Sink(FlowForecast.Receiver receiver) {
+            this.receiver = receiver;
+        }
+
         boolean acceptItem(Building b, Item i) {
-            return true;
+            return receiver == null || receiver.accepts();
         }
 
         void handleItem(Building b, Item i) {
+            if (receiver != null)
+                receiver.receive(tick);
             received++;
         }
     }
@@ -419,7 +430,7 @@ final class FlowNetwork {
 
         public void updateTile() {
             // Mindustry checks consumption before dumping can free inventory.
-            boolean canMine = enabled && items.total() < itemCapacity;
+            boolean canMine = requesting = enabled && items.total() < itemCapacity;
             if (timer(timerDump, dumpTime / timeScale)) {
                 dump(dominantItem != null && items.has(dominantItem) ? dominantItem : null);
             }
@@ -755,7 +766,18 @@ final class FlowNetwork {
         int j = 0;
         for (Spec s : specs) {
             Building b;
-            if (s.block instanceof Conveyor) {
+            if (s.process != null) {
+                var p = s.process;
+                b = p.node = new Building() {
+                    boolean acceptItem(Building from, Item item) {
+                        return p.accepts(item);
+                    }
+
+                    void handleItem(Building from, Item item) {
+                        p.receive(item, tick);
+                    }
+                };
+            } else if (s.block instanceof Conveyor) {
                 Conveyor c = (Conveyor) s.block;
                 Belt z = new Belt();
                 z.speed = c.speed;
@@ -785,7 +807,7 @@ final class FlowNetwork {
                 z.capacity = c.capacity;
                 z.buffer = new DirectionalItemBuffer(z.capacity);
                 b = z;
-            } else if (s.block == Blocks.router) {
+            } else if (s.block == Blocks.router || s.block == Blocks.distributor) {
                 Distributor router = new Distributor();
                 router.speed = ((Router) s.block).speed;
                 b = router;
@@ -801,7 +823,7 @@ final class FlowNetwork {
                 z.invert = c.invert;
                 b = z;
             } else if (s.block instanceof mindustry.world.blocks.storage.CoreBlock)
-                b = new Sink();
+                b = new Sink(s.receiver);
             else
                 throw new AssertionError(s.block);
             b.order = j;
@@ -826,7 +848,7 @@ final class FlowNetwork {
                 ((ItemBridgeBuild) b).bind();
             if (b instanceof Belt) {
                 Belt z = (Belt) b;
-                z.next = specs[i].demand ? new Sink() : z.nearby(b.rotation);
+                z.next = specs[i].demand ? new Sink(specs[i].receiver) : z.nearby(b.rotation);
                 if (z.next instanceof Belt) {
                     Belt n = (Belt) z.next;
                     z.nextc = n;
@@ -876,13 +898,15 @@ final class FlowNetwork {
             // sleeps.
             active = new Building[nodes.length];
             for (Building b : nodes)
-                if (b.block.update)
+                if (b.block.update && b.enabled && !(b instanceof Sink))
                     active[size++] = b;
         }
         while (ticks-- > 0) {
             if ((tick & 63) == 0 && Thread.currentThread().isInterrupted())
                 throw new java.util.concurrent.CancellationException();
             tick++;
+            if (forecast != null)
+                forecast.advance(tick);
             now = (float) (epoch + tick);
             for (int i = 0; i < size; i++) {
                 Building b = active[i];

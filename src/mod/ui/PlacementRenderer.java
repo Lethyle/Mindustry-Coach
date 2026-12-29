@@ -209,6 +209,8 @@ final class PlacementRenderer {
             current.evaluateFlow();
             job = current.evaluation;
         }
+        if (!diagnostic && current.plan != null && current.input != null)
+            current.forecast.refresh(current);
         var flow = current.evaluation == null ? null : current.evaluation.displayed;
         if (shown != plan || checkedVersion != version || lastFlow != flow) {
             lastFlow = flow;

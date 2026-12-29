@@ -87,6 +87,9 @@ final class FlowMeasurement {
     static float[] sample(FlowNetwork network, float speed) {
         var nodes = network.nodes;
         network.advance(Math.max(7200, (int) Math.ceil(nodes.length / speed)));
+        // A temporary steady split can persist until a slow ammunition branch fills.
+        while (network.forecast != null && network.tick < 36000 && network.forecast.filling())
+            network.advance(3600);
         float delivered = 0;
         int priorReceived = 0;
         int[] previous = new int[nodes.length];

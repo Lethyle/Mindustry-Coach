@@ -189,6 +189,7 @@ public final class MiningLayout {
 
     void replaceGraph(mod.planning.layout.ProductionGraph graph) {
         cached = graph;
+        forecast.reset();
         edit = null;
         evaluation = null;
         measuredDelivery = Float.NaN;
@@ -200,6 +201,8 @@ public final class MiningLayout {
     public int stalled, blockedPorts;
 
     private List<mindustry.gen.Building> receivers;
+
+    public final FlowForecast.Monitor forecast = new FlowForecast.Monitor();
 
     public void evaluateFlow() {
         if (handEdited && !terminals.isEmpty()) {
@@ -290,6 +293,7 @@ public final class MiningLayout {
     MiningLayout copy() {
         MiningLayout route = new MiningLayout();
         route.original = original;
+        route.forecast.mode = forecast.mode;
         route.complete = complete;
         route.devices = devices;
         route.forks = forks;

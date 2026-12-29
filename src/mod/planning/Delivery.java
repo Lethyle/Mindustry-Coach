@@ -66,7 +66,9 @@ public final class Delivery {
     }
 
     public static boolean accepts(Block block, Item item) {
-        return block instanceof StorageBlock || block instanceof GenericCrafter && block.consumesItem(item)
+        return block instanceof StorageBlock
+                || (block instanceof GenericCrafter || block == mindustry.content.Blocks.combustionGenerator
+                        || block == mindustry.content.Blocks.steamGenerator) && block.consumesItem(item)
                 || block instanceof mindustry.world.blocks.defense.turrets.ItemTurret turret
                         && turret.ammoTypes.containsKey(item);
     }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Forecast factory consumption and storage backpressure through connected transport, unloaders, basic liquid supplies and power grids. Branches can also supply combustion and steam generators.
+
+- Cycle Live, Idle and Peak firing on plans supplying ammo turrets. See first delivery, ammo refill time, sustained belt flow and changes in core delivery.
+
 - Ctrl+click a planned belt to choose a branch block. Drag an existing splitter along its conveyor and back without leaving extra connecting belts.
 - Changing a splitter or sorter filter refreshes the flow simulation.
 - Connect a branch to a compatible ammo turret. Building a receiver in front of an open branch updates its flow.

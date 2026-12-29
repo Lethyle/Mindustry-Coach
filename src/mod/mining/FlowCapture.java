@@ -29,6 +29,10 @@ final class FlowCapture {
     // Snapshot on the game thread. Assume accepting cores, normal power,
     // no boosters and no traffic from outside this operation.
     static FlowNetwork capture(MiningLayout layout) {
+        return capture(layout, null);
+    }
+
+    static FlowNetwork capture(MiningLayout layout, FlowForecast forecast) {
         if (mindustry.core.Version.build != 160 || mindustry.core.Version.revision != 9
                 || layout.graph().outputs.stream().anyMatch(o -> o.exit.kind < 0))
             return null;
@@ -67,13 +71,18 @@ final class FlowCapture {
             if (out != null && out.terminal) {
                 hasTerminal = true;
                 var core = receiver(layout, out.x, out.y);
-                if (core != null && core.block instanceof mindustry.world.blocks.storage.CoreBlock)
-                    sinks.putIfAbsent(core.pos(), new Spec(core.block, core.tileX(), core.tileY(), 0));
-                else if (b == belt) {
+                if (core != null && core.block instanceof mindustry.world.blocks.storage.CoreBlock) {
+                    var sink = sinks.computeIfAbsent(core.pos(),
+                            k -> new Spec(core.block, core.tileX(), core.tileY(), 0));
+                    if (forecast != null)
+                        sink.receiver = forecast.capture(core, item);
+                } else if (b == belt) {
                     // The destination is outside this network. Only this belt may feed it.
                     // An empty waypoint is a dead end. Let the physical belt fill
                     // so backpressure also reaches any shared upstream splitter.
                     s.demand = core != null;
+                    if (forecast != null && core != null)
+                        s.receiver = forecast.capture(core, item);
                 } else
                     return null;
             } else if (out != null && out.span)
@@ -84,7 +93,9 @@ final class FlowCapture {
             return null;
         specs.addAll(sinks.values());
         var network = new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));
-        network.signature = FlowMeasurement.signature(network, ((Conveyor) belt).speed);
+        network.forecast = forecast;
+        if (forecast == null)
+            network.signature = FlowMeasurement.signature(network, ((Conveyor) belt).speed);
         return network;
     }
 }

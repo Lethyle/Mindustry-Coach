@@ -49,7 +49,15 @@ final class MiningPanel {
 
     private void production(Table t, PlanDetails info) {
         var layout = info.layout;
-        section(t, "Production");
+        if (layout.forecast.hasTurrets()) {
+            t.table(row -> {
+                row.add("[accent]Production").left();
+                row.image().color(Pal.accent).height(1).padLeft(10).padRight(8).growX();
+                row.button(layout.forecast.mode.name(), PlannerButtons.text, layout.forecast::cycle)
+                        .size(88, 36).tooltip("Cycle Live, Idle and Peak firing.\nBars show sustained delivery.");
+            }).growX().padTop(10).padBottom(4).row();
+        } else
+            section(t, "Production");
         var amount = PlanDetails.rate(info.output);
         t.add(new mindustry.ui.Bar(() -> (layout.simulated() ? "Simulated " : "Est. ") + amount, () -> flowColor,
                 () -> Mathf.clamp(info.output / Math.max(.001f, info.potential)))).height(25).growX().row();
@@ -69,6 +77,8 @@ final class MiningPanel {
             t.add("[orange]" + missing + (missing == 1 ? " drill has no outlet" : " drills have no outlet")).left()
                     .row();
         section(t, "Destinations");
+        if (layout.forecast.shown != null && layout.forecast.shown.partial())
+            t.add("[orange]Some connected blocks are outside the simulation.[]").wrap().growX().row();
         if (layout.evaluation != null && !layout.evaluation.finished)
             t.add("[lightgray]Calculating flow...").left().row();
     }
