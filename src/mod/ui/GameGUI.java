@@ -49,10 +49,12 @@ public class GameGUI implements InputProcessor {
 
     private void acceptBelt(mindustry.world.Block device) {
         var edit = renderer.gesture;
+        boolean selectingDevice = branches.selectingDevice;
         cancelBelt();
         if (edit == null)
             return;
-        boolean accepted = HeatmapGenerator.applyEdit(edit.base, edit.finish(device));
+        boolean accepted = HeatmapGenerator.applyEdit(edit.base,
+                selectingDevice ? edit.finishDevice(device) : edit.finish(device));
         renderer.debug.record(device == null ? "route" : device.name, Core.input.mouseX(), Core.input.mouseY(),
                 accepted ? "applied" : "changed-or-blocked");
         if (!accepted)
@@ -334,8 +336,10 @@ public class GameGUI implements InputProcessor {
             return e.researchHint != null ? e.researchHint : "Drag to move destination";
         if (e.output())
             return "Drag diamond to move output     Click to select";
+        if (e.movingDevice())
+            return "Drag along conveyor to move branch block     Ctrl+click to change block";
         if (e.branch)
-            return "Drag to branch";
+            return "Click to choose a branch block     Drag to route a branch";
         if (drag.draggingBelt && e.target() != null) {
             if (!e.slide)
                 return "Routing through cursor     Release Alt to slide";
@@ -346,7 +350,7 @@ public class GameGUI implements InputProcessor {
         String hint = mod.mining.ConveyorEdit.branchHint();
         return (e.corner() == null ? "Drag to move segment" : "Drag horizontally or vertically")
                 + "     Shift to preserve corners\nAlt to route through cursor     "
-                + (hint == null ? "Ctrl to branch" : hint);
+                + (hint == null ? "Ctrl+click to choose branch block     Ctrl+drag to branch" : hint);
     }
 
     void pick() {
@@ -441,7 +445,7 @@ public class GameGUI implements InputProcessor {
         var layout = HeatmapGenerator.layout;
         if (!picking && renderer.planRequested() && !renderer.debug.active() && renderer.visible() && layout.editable()
                 && (button == KeyCode.mouseLeft || button == KeyCode.mouseRight)
-                && (!movementInput(button) || Core.input.alt()))
+                && (!movementInput(button) || Core.input.alt() || button == KeyCode.mouseLeft && Core.input.ctrl()))
             return pressBelt(layout, x, y, button);
         return pressVein(x, y, button);
     }
@@ -581,14 +585,15 @@ public class GameGUI implements InputProcessor {
                 return true;
             }
             var edit = renderer.gesture;
-            if (edit.endpoint || edit.branch || edit.output())
+            if (edit.endpoint || edit.branch || edit.output()) {
                 drag.preview(x, y, rotation);
-            else if (drag.draggingBelt) {
+                edit = renderer.gesture;
+            } else if (drag.draggingBelt) {
                 // Release commits the last rendered preview, even if modifiers changed between
                 // frames.
                 var shown = renderer.displayed;
-                if (shown == null || shown == drag.pressedEdit || !shown.current() || edit == drag.pressedEdit
-                        || edit.unchanged()) {
+                if (shown == null || !shown.current() || edit.unchanged()
+                        || !edit.movingDevice() && (shown == drag.pressedEdit || edit == drag.pressedEdit)) {
                     cancelBelt();
                     return true;
                 }
@@ -597,6 +602,15 @@ public class GameGUI implements InputProcessor {
             drag.release();
             renderer.debug.record("up", x, y, drag.draggingBelt ? "drop" : "tap");
             if (!drag.draggingBelt) {
+                if (edit.branch) {
+                    if (edit.pickDevice())
+                        branches.chooseDevice();
+                    else {
+                        PlannerNotice.show("No branch block fits this belt", 2f);
+                        cancelBelt();
+                    }
+                    return true;
+                }
                 if (tappedOutput != null)
                     renderer.pin(tappedOutput);
                 cancelBelt();
@@ -636,7 +650,7 @@ public class GameGUI implements InputProcessor {
         var old = renderer.gesture;
         if (old.current())
             return true;
-        if (old.base != HeatmapGenerator.layout || HeatmapGenerator.awaitingPlan())
+        if (old.base != HeatmapGenerator.layout || HeatmapGenerator.awaitingPlan() || branches.selectingDevice)
             return false;
         // The press tile owns the gesture across world revisions and corner-axis
         // changes.
@@ -674,7 +688,8 @@ public class GameGUI implements InputProcessor {
             } else if (branches.open())
                 branches.positionBranch();
             else if (drag.draggingBelt && !renderer.gesture.endpoint && !renderer.gesture.output()
-                    && !renderer.gesture.branch && (renderer.gesture.slide == Core.input.alt()
+                    && !renderer.gesture.branch && !renderer.gesture.movingDevice()
+                    && (renderer.gesture.slide == Core.input.alt()
                             || renderer.gesture.restricted != (!Core.input.alt() && Core.input.shift())))
                 drag.preview(drag.pointerX, drag.pointerY, rotation);
         }

@@ -289,10 +289,13 @@ final class PlacementRenderer {
                 for (var step : plan.steps)
                     if (step.output != null && !step.output.span && !gesture.replaced(step.x, step.y))
                         previewEdge(step.x, step.y, step.output.x, step.output.y);
-                for (var entry : current.forks.entrySet())
-                    for (int side : entry.getValue())
-                        previewEdge(arc.math.geom.Point2.x(entry.getKey()), arc.math.geom.Point2.y(entry.getKey()),
+                for (var entry : current.forks.entrySet()) {
+                    int x = arc.math.geom.Point2.x(entry.getKey()), y = arc.math.geom.Point2.y(entry.getKey());
+                    boolean moved = gesture.movingDevice() && x == gesture.origin.x && y == gesture.origin.y;
+                    for (int side : moved ? gesture.previewOutlets() : entry.getValue())
+                        previewEdge(moved ? gesture.target().x : x, moved ? gesture.target().y : y,
                                 arc.math.geom.Point2.x(side), arc.math.geom.Point2.y(side));
+                }
                 previewEdges(gesture.offset());
                 previewEdges(preview);
             }
@@ -437,6 +440,12 @@ final class PlacementRenderer {
                     previewRun(gesture.offset(), style, s);
                 previewRun(gesture.path(), style, s);
                 var dest = gesture.target();
+                if (gesture.movingDevice() && !gesture.path().isEmpty()) {
+                    var block = current.devices.get(arc.math.geom.Point2.pack(gesture.origin.x, gesture.origin.y));
+                    Draw.color(Color.white, .9f);
+                    Draw.rect(block.uiIcon, dest.x * s, dest.y * s, .73f * s, .73f * s);
+                    Draw.color(editColor);
+                }
                 if (!gesture.sliding() || gesture.path().isEmpty()) {
                     Lines.square(dest.x * s, dest.y * s, .46f * s);
                     Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);

@@ -33,6 +33,9 @@ public final class MiningLayout {
     ReverseDrag reverseDrag;
     public String timing = "", diagnostics = "";
     public float baseline = Float.NaN;
+    // Link identity limits retraction to unchanged connectors created by splitter
+    // moves.
+    Set<mod.planning.layout.ProductionGraph.Link> connectors = Collections.emptySet();
     public Set<Integer> manual = Collections.emptySet();
     public String status = "";
 
@@ -317,6 +320,7 @@ public final class MiningLayout {
         route.baseline = baseline;
         route.diagnostics = diagnostics;
         route.manual = manual;
+        route.connectors = connectors;
         route.plan = plan;
         route.cached = cached;
         route.edit = edit;

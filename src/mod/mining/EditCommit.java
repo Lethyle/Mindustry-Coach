@@ -165,7 +165,7 @@ final class EditCommit {
         return null;
     }
 
-    private static MiningLayout rebuild(MiningLayout m) {
+    static MiningLayout rebuild(MiningLayout m) {
         m.plan = m.describe.apply(m);
         if (m.deliveryOnly)
             m.plan = m.plan.deliveryOnly(m.graph());

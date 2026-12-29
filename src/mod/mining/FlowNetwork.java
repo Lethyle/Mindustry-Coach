@@ -5,7 +5,7 @@
  * Uses FlowCapture, FlowMeasurement, ProductionGraph, MiningLayout.
  */
 /*
- * SPDX-License-Identifier: GPL-3.0
+ * SPDX-License-Identifier: GPL-3.0-only
  * Adapted from Anuken/Mindustry v160.9 (Conveyor, Drill, BuildingComp, Edges,
  * BufferedItemBridge, ItemBridge, ItemBuffer, DirectionalItemBuffer, Junction and
  * OverflowGate and Router). https://github.com/Anuken/Mindustry/tree/v160.9/core/src/mindustry

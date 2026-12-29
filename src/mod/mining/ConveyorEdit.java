@@ -58,6 +58,8 @@ public final class ConveyorEdit {
     }
 
     public String explanation() {
+        if (movingDevice())
+            return "Choose a clear belt on the same conveyor line";
         if (bridge())
             return "No clear bridge connection here";
         return EditFeedback.explanation(result(), restricted, branch);
@@ -78,6 +80,8 @@ public final class ConveyorEdit {
     public List<Link> highlight() {
         Link start = grab();
         int center = key(start);
+        if (movingDevice())
+            return Collections.singletonList(start);
         if (start.kind != 0 || base.devices.containsKey(center) || base.forks.containsKey(center))
             return segment();
         // Routing fixes merges as reconnection points. At the grip itself every
@@ -110,7 +114,24 @@ public final class ConveyorEdit {
     }
 
     public boolean sliding() {
-        return !bridge() && slide && !branch && !endpoint && handoff == null;
+        return !bridge() && !movingDevice() && slide && !branch && !endpoint && handoff == null;
+    }
+
+    public boolean movingDevice() {
+        return !branch && base.devices.containsKey(key(origin));
+    }
+
+    public boolean pickDevice() {
+        int pos = key(pressed);
+        if (!branch || pressed != origin || !current() || base.parkedLinks().contains(pos)
+                || !BranchEdit.clearSides(this, pressed, base.forks.getOrDefault(pos, Collections.emptyList())))
+            return false;
+        devices = BranchEdit.choices(this, pressed);
+        return !devices.isEmpty();
+    }
+
+    public MiningLayout finishDevice(Block block) {
+        return current() && devices.contains(block) ? BranchEdit.configure(this, pressed, block) : null;
     }
 
     public boolean output() {
@@ -123,12 +144,12 @@ public final class ConveyorEdit {
             return null;
         for (var step : layout.plan.steps)
             if (step.x == x && step.y == y && (step.block == layout.input.belt
-                    || !branch && step.block == Blocks.itemBridge || branch && layout.devices.containsKey(pack(x, y)))
+                    || !branch && step.block == Blocks.itemBridge || layout.devices.containsKey(pack(x, y)))
                     && step.output != null) {
                 for (var group : Arrays.asList(layout.graph().delivery, layout.graph().collection))
                     for (Link e : group)
                         if (e.x == x && e.y == y && (e.kind == 0 || !branch && (e.kind == 1 || e.kind == 3)
-                                || branch && layout.devices.containsKey(key(e))))
+                                || layout.devices.containsKey(key(e))))
                             return new ConveyorEdit(layout, e, branch, step.output.terminal, null,
                                     Collections.emptyList()).isolateBranch();
             }
@@ -155,7 +176,7 @@ public final class ConveyorEdit {
         this.offset = offset;
         origin = first = last = e;
         branch = split;
-        endpoint = !split && terminal;
+        endpoint = !split && terminal && !movingDevice();
         var graph = layout.graph();
         local = !branch && graph.collection.contains(origin);
         for (var group : Arrays.asList(graph.collection, graph.delivery))
@@ -175,7 +196,7 @@ public final class ConveyorEdit {
                         occupied.add(near(p, d));
             }
         for (var out : graph.outputs) {
-            if (out.exit == origin && !bridge() && !split && !endpoint && layout.connected(origin)
+            if (out.exit == origin && !bridge() && !split && !endpoint && !movingDevice() && layout.connected(origin)
                     && graph.delivery.contains(edges.get(next(origin))) && !layout.deliveryOnly)
                 handoff = out;
             if (!split && !endpoint && !layout.deliveryOnly && out.exit != origin && out.exit.kind == 0
@@ -214,7 +235,7 @@ public final class ConveyorEdit {
                 for (int i = 0; i < old.block.size; i++)
                     for (int j = 0; j < old.block.size; j++)
                         occupied.add(pack(old.x + old.block.sizeOffset + i, old.y + old.block.sizeOffset + j));
-        if (split)
+        if (split || movingDevice())
             return;
         splice();
     }
@@ -340,6 +361,9 @@ public final class ConveyorEdit {
     }
 
     public boolean replaced(int x, int y) {
+        if (movingDevice())
+            return replaced.contains(edges.get(pack(x, y))) || (x == origin.x && y == origin.y)
+                    || (target != null && x == target.x && y == target.y);
         if (!offset.isEmpty())
             return (pressed.x == x && pressed.y == y) || (offset.get(0)[0] == x && offset.get(0)[1] == y);
         int pos = pack(x, y);
@@ -352,6 +376,10 @@ public final class ConveyorEdit {
 
     boolean free(int pos) {
         return free(pos, handoff != null || !branch && !endpoint && !slide);
+    }
+
+    boolean producerAt(int pos) {
+        return producers.contains(pos);
     }
 
     boolean free(int pos, boolean pickup) {
@@ -548,6 +576,12 @@ public final class ConveyorEdit {
     private MiningLayout restored;
     Set<Link> reverseRemoved = Collections.emptySet();
     List<Link> boundary = Collections.emptyList();
+    List<Integer> movedOutlets = Collections.emptyList();
+
+    public List<Integer> previewOutlets() {
+        return movedOutlets;
+    }
+
     final Set<Link> redirected = new LinkedHashSet<>();
 
     EditRoutingWindow routingWindow(Delivery dest, int x, int y, int ex, int ey) {
@@ -613,6 +647,9 @@ public final class ConveyorEdit {
                 || dest.rotation < 0 && dest.building == null)
             return reject("invalid-target");
         int cursor = pack(dest.x, dest.y);
+        if (movingDevice())
+            return cursor == key(origin) ? reject("unchanged")
+                    : BranchEdit.previewMove(this, cursor) || reject("blocked-device-move");
         if (base.reverseDrag != null) {
             restored = base.reverseDrag.preview(this, cursor);
             if (restored != null)
@@ -871,6 +908,8 @@ public final class ConveyorEdit {
             return null;
         if (restored != null)
             return restored;
+        if (movingDevice())
+            return BranchEdit.commitMove(this);
         var result = EditCommit.apply(this, device);
         ReverseDrag.remember(this, result);
         return result;

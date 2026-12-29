@@ -59,12 +59,17 @@ final class EditRoutingWindow extends LayoutGrid {
     }
 
     List<Integer> route(int from, int to, boolean building) {
+        return route(from, to, building, true);
+    }
+
+    List<Integer> route(int from, int to, boolean building, boolean crossings) {
         int start = index(from), goal = index(to);
         int left = building ? edit.target().left : x(goal), bottom = building ? edit.target().bottom : y(goal);
         int side = building ? edit.target().size : 1;
         int end = RouteCoordination.path(this, start, 0, prev, false, p -> {
             int tile = world(p);
-            return !forbidden.contains(tile) && passable(tile);
+            return !forbidden.contains(tile)
+                    && (crossings ? passable(tile) : openRun.contains(tile) || edit.free(tile));
         }, p -> building ? edit.target().inside(x(p), y(p)) : p == goal,
                 p -> Math.max(0, Math.max(left - x(p), x(p) - left - side + 1))
                         + Math.max(0, Math.max(bottom - y(p), y(p) - bottom - side + 1)),

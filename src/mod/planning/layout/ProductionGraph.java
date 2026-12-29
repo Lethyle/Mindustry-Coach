@@ -273,6 +273,17 @@ public final class ProductionGraph {
         return new ProductionGraph(resource, producers, freeze(pickups), freeze(ports), freeze(routes));
     }
 
+    public ProductionGraph withLinkKind(Link link, int kind) {
+        var local = new ArrayList<>(collection);
+        var routes = new ArrayList<>(delivery);
+        var ports = new ArrayList<>(outputs);
+        var replacement = new Link(link.x, link.y, link.tx, link.ty, kind, link.flow, link.capacity);
+        var part = local.contains(link) ? local : routes;
+        part.set(part.indexOf(link), replacement);
+        ports.replaceAll(o -> o.exit == link ? new Output(replacement, o.upstream) : o);
+        return new ProductionGraph(resource, producers, freeze(local), freeze(ports), freeze(routes));
+    }
+
     private Set<Long> pickupTiles(List<Link> links) {
         Set<Long> tiles = new HashSet<>();
         for (Link e : links)

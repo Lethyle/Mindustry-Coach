@@ -93,10 +93,15 @@ public final class OverlaySettings {
             boolean mark) {
         float r = .42f * s;
         if (style == 2) {
+            // Keep the original inset on exposed edges. Connected faces meet at the tile
+            // boundary.
+            float half = .5f * s, inset = .49f * s;
+            float left = x - ((mask & 4) != 0 ? half : inset), right = x + ((mask & 1) != 0 ? half : inset);
+            float bottom = y - ((mask & 8) != 0 ? half : inset), top = y + ((mask & 2) != 0 ? half : inset);
             Draw.color(Color.black, alpha * .07f);
-            Fill.square(x, y, .49f * s);
+            Fill.quad(left, bottom, left, top, right, top, right, bottom);
             Draw.color(color, alpha * .04f);
-            Fill.square(x, y, .49f * s);
+            Fill.quad(left, bottom, left, top, right, top, right, bottom);
         }
         Draw.color(color, alpha);
         Lines.stroke(stroke(s * (style == 3 ? .05f : .058f)));

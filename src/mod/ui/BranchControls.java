@@ -20,7 +20,7 @@ final class BranchControls {
     private final java.util.function.Consumer<mindustry.world.Block> accept;
     private final Runnable cancel;
     private Table branchMenu;
-    boolean orienting;
+    boolean orienting, selectingDevice;
 
     BranchControls(PlacementRenderer renderer, java.util.function.Supplier<Table> root,
             java.util.function.Consumer<mindustry.world.Block> accept, Runnable cancel) {
@@ -39,6 +39,7 @@ final class BranchControls {
             branchMenu.remove();
         branchMenu = null;
         orienting = false;
+        selectingDevice = false;
     }
 
     private void confirmDirection() {
@@ -128,6 +129,15 @@ final class BranchControls {
             accept.accept(existing);
             return;
         }
+        showDevices();
+    }
+
+    void chooseDevice() {
+        selectingDevice = true;
+        showDevices();
+    }
+
+    private void showDevices() {
         branchMenu = new Table(Styles.black6);
         branchMenu.margin(4);
         for (var block : renderer.gesture.devices()) {
@@ -161,7 +171,7 @@ final class BranchControls {
         var e = renderer.gesture.origin;
         var pt = Core.camera.project(e.x * Vars.tilesize, e.y * Vars.tilesize);
         float above = pt.y + Scl.scl(24), below = pt.y - Scl.scl(24) - branchMenu.getHeight();
-        boolean upward = renderer.gesture.path().get(0)[3] > e.y;
+        boolean upward = !selectingDevice && renderer.gesture.path().get(0)[3] > e.y;
         float y = upward && below >= 0 || above + branchMenu.getHeight() > Core.scene.getHeight() ? below : above;
         branchMenu.setPosition(Mathf.clamp(pt.x - branchMenu.getWidth() / 2, 0,
                 Math.max(0, Core.scene.getWidth() - branchMenu.getWidth())), Math.max(0, y));
