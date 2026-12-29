@@ -104,17 +104,23 @@ public final class OverlaySettings {
             Fill.quad(left, bottom, left, top, right, top, right, bottom);
         }
         Draw.color(color, alpha);
-        Lines.stroke(stroke(s * (style == 3 ? .05f : .058f)));
+        float width = stroke(s * (style == 3 ? .05f : .058f));
+        float inner = r - width * .5f, outer = Math.min(s * .5f, r + width * .5f);
+        // Each corner owns the join between two edges. Translucent previews
+        // need single coverage even where a straight run turns or branches.
         for (int i = 0; i < 4; i++) {
             int dx = arc.math.geom.Geometry.d4x(i), dy = arc.math.geom.Geometry.d4y(i);
-            float a = x + dx * r, b = y + dy * r;
-            if ((mask & (1 << i)) == 0)
-                Lines.line(a - dy * r, b + dx * r, a + dy * r, b - dx * r);
-            else
-                for (int f = -1; f <= 1; f += 2)
-                    Lines.line(a - f * dy * r, b + f * dx * r, a - f * dy * r + dx * s * .08f,
-                            b + f * dx * r + dy * s * .08f);
+            boolean open = (mask & (1 << i)) != 0;
+            boolean nextOpen = (mask & (1 << ((i + 1) & 3))) != 0;
+            float end = open ? s * .5f : outer;
+            float next = nextOpen ? s * .5f : outer;
+            float start = open ? inner : -inner;
+            Fill.quad(x + dx * inner - dy * start, y + dy * inner + dx * start,
+                    x + dx * inner - dy * next, y + dy * inner + dx * next,
+                    x + dx * end - dy * next, y + dy * end + dx * next,
+                    x + dx * end - dy * start, y + dy * end + dx * start);
         }
+        Lines.stroke(width);
         if (mark) {
             float dx = arc.math.geom.Geometry.d4x(dir) * s * .16f, dy = arc.math.geom.Geometry.d4y(dir) * s * .16f;
             for (int f = -1; f <= 1; f += 2)
