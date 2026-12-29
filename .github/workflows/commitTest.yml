@@ -27,6 +27,9 @@ jobs:
           ./gradlew jar -PmindustryJar="$RUNNER_TEMP/Mindustry.jar"
           version=$(unzip -p build/libs/MindustryCoachDesktop.jar mod.hjson | awk -F'"' '/^version:/ {print $2}')
           test -n "$version"
+          for file in LICENSE NOTICE mod.hjson; do
+            unzip -p build/libs/MindustryCoachDesktop.jar "$file" | cmp - "$file"
+          done
           grep -Fx "## $version" CHANGELOG.md
       - uses: actions/upload-artifact@v4
         with:
