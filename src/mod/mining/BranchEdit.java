@@ -18,18 +18,10 @@ import static arc.math.geom.Point2.pack;
 import static mod.mining.ConveyorEdit.*;
 
 final class BranchEdit {
-    private static boolean plainAfterMove(ConveyorEdit edit, Link link) {
-        return link.kind == 0 || edit.movingDevice() && link == edit.origin;
-    }
-
     static List<Block> choices(ConveyorEdit edit, Link link) {
-        int pos = key(link);
-        var feed = edit.incoming.get(pos);
         var choices = new ArrayList<Block>();
         for (var block : BranchDevices.splitters())
-            if (MiningDemand.available(block) && Build.validPlace(block, Vars.player.team(), link.x, link.y, 0)
-                    && (block == Blocks.router
-                            || feed != null && plainAfterMove(edit, feed) && !edit.rim.contains(pos)))
+            if (MiningDemand.available(block) && Build.validPlace(block, Vars.player.team(), link.x, link.y, 0))
                 choices.add(block);
         return Collections.unmodifiableList(choices);
     }
@@ -43,7 +35,7 @@ final class BranchEdit {
                 continue;
             var other = edit.edges.get(adjacent);
             if (edit.producerAt(adjacent) || Vars.world.build(adjacent) != null || QueueTiles.contains(adjacent)
-                    || other != null && (!plainAfterMove(edit, other) || next(other) != pos))
+                    || other != null && next(other) != pos && !edit.base.devices.containsKey(adjacent))
                 return false;
         }
         return true;
@@ -97,7 +89,7 @@ final class BranchEdit {
             while (true) {
                 Link e = edit.edges.get(pos);
                 if (e == null || !edit.base.connectors.contains(e) || e.kind != 0
-                        || pos != side && edit.fixed.contains(pos) || edit.incoming.containsKey(pos) && pos == side
+                        || pos != side && edit.fixed.contains(pos) || edit.fixed.contains(pos) && pos == side
                         || edit.base.terminals.containsKey(pos) || edit.base.devices.containsKey(pos)
                         || Vars.world.build(pos) != null || QueueTiles.contains(pos) || !edit.replaced.add(e))
                     break;

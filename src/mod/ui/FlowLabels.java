@@ -159,6 +159,25 @@ final class FlowLabels {
             }
             labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));
         }
+        // Short outlets already have a mandatory terminal reading. Suppress only
+        // identical values on the same uninterrupted leg.
+        var readings = new HashMap<Integer, String>();
+        for (var label : labels)
+            if (ends.contains(label.edge))
+                readings.put(key(label.edge), label.text);
+        labels.removeIf(label -> {
+            if (ends.contains(label.edge) || label.edge.kind != 0)
+                return false;
+            var at = label.edge;
+            for (int i = 1; i < 5; i++) {
+                at = edges.get(next(at));
+                if (at == null || at.kind != 0 || incoming.getOrDefault(key(at), 0) > 1)
+                    break;
+                if (label.text.equals(readings.get(key(at))))
+                    return true;
+            }
+            return false;
+        });
         // A terminal selects its own leg up to the nearest splitter. The
         // collection diamond still owns the whole tree for group operations.
         var feeds = new HashMap<Integer, List<Link>>();
@@ -200,12 +219,30 @@ final class FlowLabels {
             cache = new FontCache(Fonts.outline, false);
         used.clear();
         float px = screen ? 1f : Core.camera.width / Core.graphics.getWidth(), tile = Vars.tilesize;
+        float span = screen ? tile * Core.graphics.getWidth() / Core.camera.width : tile;
+        for (var edge : edges.values()) {
+            if (!ends.contains(edge) && edge.kind == 0 && owners.get(key(edge)) != edge)
+                continue;
+            var center = screen ? Core.camera.project(edge.x * tile, edge.y * tile)
+                    : new arc.math.geom.Vec2(edge.x * tile, edge.y * tile);
+            used.add(new Rect().setCentered(center.x, center.y, span * .85f, span * .85f));
+        }
         for (var a : labels) {
             if (collectionOnly && !a.local)
                 continue;
             var e = a.edge;
             float x = e.x * tile, y = e.y * tile;
-            boolean vertical = !screen && e.x == e.tx;
+            Link inlet = null;
+            if (ends.contains(e))
+                for (int d = 0; d < 4; d++) {
+                    var p = edges
+                            .get(Point2.pack(e.x + arc.math.geom.Geometry.d4x(d), e.y + arc.math.geom.Geometry.d4y(d)));
+                    if (p != null && next(p) == key(e)) {
+                        inlet = p;
+                        break;
+                    }
+                }
+            boolean vertical = !screen && (inlet == null ? e.x == e.tx : inlet.x == e.x);
             if (screen) {
                 // Project only the anchor. All subsequent sizing and collisions use pixels.
                 var anchor = Core.camera.project(x, y);
@@ -237,6 +274,10 @@ final class FlowLabels {
                 float top = bottom + (screen ? Core.graphics.getHeight() : Core.camera.height);
                 if (x < left || x > right || y < bottom || y > top)
                     continue;
+                if (inlet != null) {
+                    x += Integer.signum(inlet.x - e.x) * (span + w) / 2;
+                    y += Integer.signum(inlet.y - e.y) * (span + h) / 2;
+                }
                 float cx = arc.math.Mathf.clamp(x, left + w / 2, right - w / 2);
                 float cy = arc.math.Mathf.clamp(y, bottom + h / 2, top - h / 2);
                 for (int i = 0; i <= 4 * used.size() + 4; i++) {
@@ -293,7 +334,7 @@ final class FlowLabels {
                 continue;
             x = box.x + w / 2;
             y = box.y + h / 2;
-            box.grow(a.priority == 4 ? Math.max(50 * px, 3 * tile) : 6 * px);
+            box.grow(a.priority == 4 ? Math.max(50 * px, 5 * span) : 6 * px);
             used.add(box);
             if (!screen && (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
                     || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile))

@@ -19,7 +19,8 @@ final class FlowCapture {
     static mindustry.gen.Building receiver(MiningLayout layout, int x, int y) {
         var b = target(layout, x, y);
         return b != null && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource))
-                ? b : null;
+                ? b
+                : null;
     }
 
     // The endpoint remains editable even when its belt backs up permanently.
@@ -58,7 +59,7 @@ final class FlowCapture {
         mod.planning.NativeQueue.constructionOrder(steps);
         var specs = new ArrayList<Spec>();
         var sinks = new LinkedHashMap<Integer, Spec>();
-        boolean hasTerminal = false;
+
         var item = MiningDemand.item(layout.graph().resource);
         for (var step : steps) {
             Block b = step.block;
@@ -75,7 +76,7 @@ final class FlowCapture {
                 return null;
             var out = step.output;
             if (out != null && out.terminal) {
-                hasTerminal = true;
+
                 var core = receiver(layout, out.x, out.y);
                 if (core != null && core.block instanceof mindustry.world.blocks.storage.CoreBlock) {
                     var sink = sinks.computeIfAbsent(core.pos(),
@@ -95,8 +96,7 @@ final class FlowCapture {
                 s.link = pos(out.x, out.y);
             specs.add(s);
         }
-        if (!hasTerminal && layout.connectedCount() != 0)
-            return null;
+        // A closed network still fills and backs up even when it has no external sink.
         specs.addAll(sinks.values());
         var network = new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));
         network.forecast = forecast;

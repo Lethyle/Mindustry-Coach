@@ -54,6 +54,10 @@ final class PlanDebug {
                                         : edit.output() ? "output" : edit.slide ? "slide" : "reroute")
                                 + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x + ","
                                 + edit.origin.y + " " + edit.result() + " length=" + edit.path().size()
+                                + " merge=" + edit.joining()
+                                + ("up".equals(event) ? " segment=" + edit.highlight().stream()
+                                        .map(e -> e.x + "," + e.y).collect(java.util.stream.Collectors.joining(";"))
+                                        : "")
                                 + (edit.target() == null ? ""
                                         : " target=" + edit.target().x + "," + edit.target().y + " rotation="
                                                 + edit.target().rotation)

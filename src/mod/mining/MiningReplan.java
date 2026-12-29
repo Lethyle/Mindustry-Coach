@@ -82,8 +82,11 @@ final class MiningReplan {
         if (all && !current.deliveryOnly && base.exports() == count && Objects.equals(base.destination, q.delivery))
             options.add(current.transport && !base.transport ? base.transportPreview()
                     : q.target == null ? base : base.copy());
-        var placements = new CandidateRanking.Placements();
-        options.forEach(placements::accept);
+        if (all && q.target == null)
+            for (var other : current.options)
+                if (other != current && Objects.equals(other.destination, q.delivery)
+                        && other.editable() && other.exports() == count)
+                    options.add(other.copy());
         byte[] fixture = locked || q.modular ? null : new LayoutFixture(site, vein.tiles.size()).encodeLocal();
         List<ProductionGraph> retained = new ArrayList<>();
         retained.add(base.graph());
@@ -114,6 +117,7 @@ final class MiningReplan {
                 LayoutResult result = RouteCoordination.resolve(site, discover, build, ignored -> build.get());
                 if (result == null)
                     continue;
+                int before = result.links.size();
                 if (all && !q.modular)
                     CollectorNetworkSearch.compact(site, result);
                 var layout = MiningPlanner.publishRoute(site, site, vein, drill, map, blocked, true, result);
@@ -124,14 +128,11 @@ final class MiningReplan {
                 layout.lanes = current.lanes;
                 layout.direction = all ? -1 : face;
                 layout.strategy = "Collection";
+                layout.beforeCompaction = all && !q.modular ? before : -1;
                 if (layout.exports() != count)
                     continue;
-                if (options.stream().noneMatch(o -> Arrays.deepEquals(o.links.toArray(), layout.links.toArray()))) {
-                    var candidate = current.deliveryOnly ? layout.deliveryPreview()
-                            : current.transport ? layout.transportPreview() : layout;
-                    if (placements.accept(candidate))
-                        options.add(candidate);
-                }
+                options.add(current.deliveryOnly ? layout.deliveryPreview()
+                        : current.transport ? layout.transportPreview() : layout);
             }
         }
         return finish(options, current, q, all);
@@ -159,8 +160,12 @@ final class MiningReplan {
 
     private static MiningLayout finish(List<MiningLayout> options, MiningLayout current, PlanCatalog.Query q,
             boolean all) throws Exception {
-        int count = q.exports;
+        var generated = new ArrayList<>(options);
         validate(options);
+        var rejected = new IdentityHashMap<MiningLayout, String>();
+        for (var option : generated)
+            if (!options.contains(option))
+                rejected.put(option, "placement conflict");
         if (options.isEmpty())
             return new MiningLayout("No legal route for those exits");
         options.sort(Comparator.comparingLong((MiningLayout m) -> Math.round(m.overload * 100000d))
@@ -170,42 +175,20 @@ final class MiningReplan {
                         .round(m.graph().outputs.stream().mapToDouble(o -> o.exit.flow * o.exit.flow).sum() * 100000d))
                 .thenComparingInt(m -> m.links.size()));
         CandidateRanking.rank(options);
+        for (var option : generated)
+            if (!options.contains(option) && !rejected.containsKey(option))
+                rejected.put(option, "duplicate of " + (generated.indexOf(option.duplicateOf) + 1));
         // Only spend extra blocks on a reproducible gain over the same parked layout.
         var plain = new HashMap<BitSet, Float>();
         for (var m : options)
             if (m.devices.isEmpty())
-                plain.put(disconnected(m), m.measuredDelivery);
+                plain.merge(disconnected(m), m.measuredDelivery, Math::max);
         options.removeIf(m -> !current.deliveryOnly && !m.devices.isEmpty() && !m.devices.equals(current.devices)
                 && !(Math.min(m.measuredDelivery, m.activeTarget()) > plain.getOrDefault(disconnected(m), Float.NaN)
                         + .05f));
         if (options.isEmpty())
             return new MiningLayout("No legal route for those exits");
-        List<MiningLayout> distinct = new ArrayList<>();
-        for (var option : options)
-            if (distinct.stream()
-                    .noneMatch(o -> o.reserved.equals(option.reserved) && MiningVariants.similar(o, option)))
-                distinct.add(option);
-        options.retainAll(distinct);
-        if (all && q.target == null) {
-            for (var other : current.options)
-                if (options.size() < MiningVariants.LIMIT && other != current
-                        && Objects.equals(other.destination, q.delivery) && other.editable() && other.exports() == count
-                        && options.stream().noneMatch(o -> MiningVariants.similar(o, other)))
-                    options.add(other);
-        }
-        CandidateRanking.uniquePlans(options);
-        // Keep useful alternatives. Reject expensive detours to the same target
-        // when they provide no measurable delivery or coverage benefit.
-        if (all && options.size() > 1) {
-            var best = options.get(0);
-            options.removeIf(m -> m != best && m.links.size() > best.links.size() * 3 / 2 && m.cost > best.cost
-                    && m.coverage <= best.coverage && m.blockedPorts >= best.blockedPorts
-                    && m.sacrificed >= best.sacrificed && m.stalled >= best.stalled && m.exports() == best.exports()
-                    && m.measuredDelivery <= best.measuredDelivery + 2f / 120f && m.reserved.equals(best.reserved)
-                    && Objects.equals(m.destination, best.destination));
-        }
-        if (options.size() > MiningVariants.LIMIT)
-            options.subList(MiningVariants.LIMIT, options.size()).clear();
+        CandidateRanking.select(options, generated, all, rejected);
         for (var option : options)
             option.options = Collections.unmodifiableList(options);
         return options.get(0);

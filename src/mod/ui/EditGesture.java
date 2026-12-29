@@ -66,6 +66,20 @@ final class EditGesture {
         draggingBelt = true;
         var edit = renderer.gesture;
         var dest = destination.at(x, y, edit.endpoint || edit.branch);
+        if (pressedEdit != null && pressedEdit.movingDevice() && dest != null) {
+            boolean off = !pressedEdit.onBelt(dest.x, dest.y);
+            if (off != edit.branch) {
+                var start = pressedEdit.origin;
+                edit = mod.mining.ConveyorEdit.begin(pressedEdit.base, start.x, start.y, off);
+                if (edit == null) {
+                    cancel.run();
+                    return;
+                }
+                renderer.gesture = edit;
+            }
+            if (off)
+                dest = destination.at(x, y, true);
+        }
         if ((edit.movingDevice() || edit.extending) && edit == renderer.displayed) {
             if (java.util.Objects.equals(dest, edit.target()) && (!edit.extending || !wheelDirection))
                 return;

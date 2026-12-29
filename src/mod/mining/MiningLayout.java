@@ -31,6 +31,9 @@ public final class MiningLayout {
     // Intentionally omitted from copy(): only an immediate inverse may restore a
     // drag.
     ReverseDrag reverseDrag;
+    MiningLayout duplicateOf;
+    public String candidateReport = "";
+    int beforeCompaction = -1;
     public String timing = "", diagnostics = "";
     public float baseline = Float.NaN;
     // Link identity limits retraction to unchanged connectors created by splitter
@@ -327,6 +330,8 @@ public final class MiningLayout {
         route.snapshot = snapshot;
         route.baseline = baseline;
         route.diagnostics = diagnostics;
+        route.candidateReport = candidateReport;
+        route.beforeCompaction = beforeCompaction;
         route.manual = manual;
         route.connectors = connectors;
         route.plan = plan;

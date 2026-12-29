@@ -42,6 +42,8 @@ public class GameGUI implements InputProcessor {
     private mindustry.input.InputHandler lockedInput;
 
     private void cancelBelt() {
+        if (drag.draggingBelt)
+            hoverLayout = null;
         branches.close();
         renderer.gesture = renderer.displayed = null;
         drag.reset();
@@ -258,8 +260,8 @@ public class GameGUI implements InputProcessor {
         tab.button(Icon.hammer, PlannerButtons.icon, 28, () -> expanded = true).size(48)
                 .tooltip("Mining planner   Ctrl+P");
         tab.pack();
-        toolbar = new Table(Styles.black3);
-        toolbar.margin(4);
+        toolbar = new Table(PlannerButtons.frame);
+        toolbar.margin(7);
         toolbar.touchable = Touchable.enabled;
         placement.bind(toolbar);
         root.addChild(toolbar);
@@ -495,8 +497,6 @@ public class GameGUI implements InputProcessor {
             if (!Core.input.ctrl() && hoverLayout == layout && hoverTile == tile.pos() && hoverEdit != null
                     && hoverEdit.current() && !mod.planning.QueueTiles.contains(tile.pos())) {
                 renderer.gesture = hoverEdit;
-                hoverEdit = null;
-                hoverLayout = null;
             } else
                 renderer.gesture = mod.mining.ConveyorEdit.begin(layout, tile.x, tile.y, Core.input.ctrl());
             if (renderer.gesture != null) {
@@ -620,8 +620,9 @@ public class GameGUI implements InputProcessor {
                 if (!edit.unchanged())
                     PlannerNotice.show(edit.explanation(), 2f);
                 cancelBelt();
-            } else if ((edit.endpoint || edit.branch) && (edit.target().building == null || edit.target().rotation >= 0
-                    && Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY()) == null))
+            } else if (!edit.joining() && (edit.endpoint || edit.branch)
+                    && (edit.target().building == null || edit.target().rotation >= 0
+                            && Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY()) == null))
                 branches.chooseDirection();
             else if (edit.branch)
                 branches.chooseBranch();
@@ -752,13 +753,13 @@ public class GameGUI implements InputProcessor {
         HeatmapGenerator.inspecting = showPlan && showOverlay && !picking ? catalog.current() : null;
         HeatmapGenerator.hovering = null;
         renderer.mapFocus(null);
-        renderer.hoverEdit = null;
+        renderer.hoverEdit = renderer.gesture == null ? null : hoverEdit;
         if (!picking && !aiming && renderer.visible() && renderer.gesture == null && !Core.scene.hasMouse()) {
             var tile = Vars.world.tileWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY());
             if (tile != null)
                 renderer.mapFocus(renderer.outputAt(tile.x, tile.y));
             if (tile != null && showPlan && layout.editable() && !renderer.debug.active()
-                    && Vars.control.input.block == null && !Core.input.ctrl()) {
+                    && Vars.control.input.block == null) {
                 if (hoverLayout != layout || hoverTile != tile.pos()
                         || hoverVersion != HeatmapGenerator.changeVersion()) {
                     hoverLayout = layout;

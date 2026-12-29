@@ -132,6 +132,8 @@ public final class PlanningCase {
                 text(z, "interactions.tsv", state.interactions);
                 text(z, "rules-at-export.csv", state.rules);
                 text(z, "diagnostics.txt", plan.diagnostics);
+                if (!plan.candidateReport.isEmpty())
+                    text(z, "candidates.csv", plan.candidateReport);
                 if (original == null && (plan.input == null || plan.plan == null)) {
                     if (input != null)
                         entry(z, "grid.bin", input);

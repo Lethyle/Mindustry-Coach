@@ -294,7 +294,10 @@ final class PlacementRenderer {
             Draw.z(old);
         }
         var highlight = diagnostic || drillsOnly ? null
-                : gesture == null ? hoverEdit : gesture.target() == null || gesture.unchanged() ? gesture : null;
+                : gesture == null ? hoverEdit
+                        : gesture.target() == null && gesture.branch && hoverEdit != null
+                                && hoverEdit.origin == gesture.origin ? hoverEdit
+                                        : gesture.target() == null || gesture.unchanged() ? gesture : null;
         if (highlight != highlightedEdit) {
             highlightedEdit = highlight;
             highlightedRun.clear();
@@ -392,6 +395,8 @@ final class PlacementRenderer {
                     int mask = preview == null || preview.isEmpty() || gesture.replaced(step.x, step.y)
                             ? faces.get(key, 0)
                             : previewFaces.get(key, 0);
+                    if (output.terminal && !device && !output.span)
+                        dir = step.rotation;
                     if (output.terminal)
                         mask &= ~(1 << dir);
                     if (style == 0 || step.block == mindustry.content.Blocks.junction) {
@@ -399,7 +404,8 @@ final class PlacementRenderer {
                             for (int side : current.forks.get(key))
                                 arrow(step.x, step.y, arc.math.geom.Point2.x(side), arc.math.geom.Point2.y(side), s);
                         if (!output.span)
-                            arrow(step.x, step.y, output.x, output.y, s);
+                            arrow(step.x, step.y, step.x + arc.math.geom.Geometry.d4x(dir),
+                                    step.y + arc.math.geom.Geometry.d4y(dir), s);
                     } else if (dir >= 0) {
                         OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha, !device
                                 && !bridge && (style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0));

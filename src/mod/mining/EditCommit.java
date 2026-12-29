@@ -62,11 +62,15 @@ final class EditCommit {
             run.add(new Link(a[0], a[1], a[2], a[3], a[5], edit.branch ? 0 : edit.origin.flow, edit.origin.capacity));
             m.links.add(a);
         }
-        if (edit.branch || edit.endpoint) {
+        if (edit.branch || edit.endpoint || edit.joining()) {
             var targets = new LinkedHashMap<>(edit.base.terminals);
             if (edit.endpoint)
                 targets.remove(key(edit.origin));
-            targets.put(key(run.get(run.size() - 1)), edit.target);
+            if (edit.joining())
+                for (var link : removedLinks)
+                    targets.remove(key(link));
+            if (!edit.joining())
+                targets.put(key(run.get(run.size() - 1)), edit.target);
             m.terminals = Collections.unmodifiableMap(targets);
         }
         if (edit.extending) {
@@ -144,9 +148,86 @@ final class EditCommit {
         m.assignments = Collections.unmodifiableMap(assignments);
     }
 
+    // Only the subgraph reachable exclusively through the removed side outlets
+    // belongs to them.
+    static Set<Link> exclusive(MiningLayout base, int root, Collection<Integer> sides) {
+        var edges = new HashMap<Integer, Link>();
+        for (var e : base.graph().delivery)
+            edges.put(key(e), e);
+        var queue = new ArrayDeque<Integer>(sides);
+        var branch = new LinkedHashSet<Link>();
+        while (!queue.isEmpty()) {
+            int p = queue.remove();
+            Link e = edges.get(p);
+            if (p == root || e == null || !branch.add(e))
+                continue;
+            queue.add(next(e));
+            queue.addAll(base.forks.getOrDefault(p, Collections.emptyList()));
+        }
+        for (var group : Arrays.asList(base.graph().collection, base.graph().delivery))
+            for (Link e : group)
+                if (!branch.contains(e)) {
+                    if (key(e) != root || base.devices.containsKey(root) || !sides.contains(next(e)))
+                        queue.add(next(e));
+                    for (int side : base.forks.getOrDefault(key(e), Collections.emptyList()))
+                        if (key(e) != root || !sides.contains(side))
+                            queue.add(side);
+                }
+        while (!queue.isEmpty()) {
+            int p = queue.remove();
+            var e = edges.get(p);
+            if (e != null && branch.remove(e)) {
+                queue.add(next(e));
+                queue.addAll(base.forks.getOrDefault(p, Collections.emptyList()));
+            }
+        }
+        return branch;
+    }
+
+    private static MiningLayout removeDevice(MiningLayout base, int pos) {
+        var edit = ConveyorEdit.begin(base, arc.math.geom.Point2.x(pos), arc.math.geom.Point2.y(pos), false);
+        if (edit == null || !edit.movingDevice())
+            return null;
+        var removed = exclusive(base, pos, base.forks.getOrDefault(pos, Collections.emptyList()));
+        var m = base.copy();
+        var devices = new LinkedHashMap<>(base.devices);
+        var filters = new LinkedHashMap<>(base.filters);
+        var forks = new LinkedHashMap<>(base.forks);
+        var terminals = new LinkedHashMap<>(base.terminals);
+        var manual = new LinkedHashSet<>(base.manual);
+        var connectors = new LinkedHashSet<>(base.connectors);
+        connectors.removeAll(removed);
+        for (var link : removed) {
+            int p = key(link);
+            if (link.kind != 2 && Vars.world.build(p) != null || QueueTiles.contains(p))
+                return null;
+            terminals.remove(p);
+            manual.remove(p);
+            devices.remove(p);
+            forks.remove(p);
+            filters.remove(p);
+        }
+        devices.remove(pos);
+        forks.remove(pos);
+        filters.remove(pos);
+        m.links.removeIf(a -> removed.contains(edit.edges.get(pack(a[0], a[1]))));
+        m.devices = Collections.unmodifiableMap(devices);
+        m.forks = Collections.unmodifiableMap(forks);
+        m.filters = Collections.unmodifiableMap(filters);
+        m.terminals = Collections.unmodifiableMap(terminals);
+        m.manual = Collections.unmodifiableSet(manual);
+        m.connectors = Collections.unmodifiableSet(connectors);
+        m.replaceGraph(base.graph().withLinkKind(edit.origin, 0)
+                .splice(removed, Collections.emptyList(), false, null).withPickups(Collections.emptyList(), m.input));
+        m.handEdited = true;
+        return rebuild(m);
+    }
+
     /** Delete only an explicitly added leaf. Keep the parent and sibling routes. */
     public static MiningLayout removeBranch(MiningLayout base, int x, int y) {
         int terminal = pack(x, y);
+        if (base.devices.containsKey(terminal) && base.describe != null)
+            return removeDevice(base, terminal);
         if (!base.terminals.containsKey(terminal) || base.describe == null)
             return null;
         var edges = new HashMap<Integer, Link>();

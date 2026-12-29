@@ -12,13 +12,65 @@ import mod.planning.PlanRecovery;
 import mod.planning.layout.FlowEstimate;
 
 final class CandidateRanking {
+    static void select(List<MiningLayout> choices, boolean automatic) {
+        select(choices, new ArrayList<>(choices), automatic, new IdentityHashMap<>());
+    }
+
+    private static boolean dominates(MiningLayout a, MiningLayout b) {
+        return a != b && a.measuredDelivery >= b.measuredDelivery && a.exports() == b.exports()
+                && a.reserved.equals(b.reserved) && Objects.equals(a.destination, b.destination)
+                && a.coverage >= b.coverage && a.sacrificed <= b.sacrificed && a.blockedPorts <= b.blockedPorts
+                && a.stalled <= b.stalled && a.bridgeCount <= b.bridgeCount && a.cost <= b.cost
+                && a.links.size() <= b.links.size() && (a.cost < b.cost || a.links.size() < b.links.size());
+    }
+
+    // Diversity is evaluated only among measured, competitive layouts.
+    static void select(List<MiningLayout> choices, List<MiningLayout> generated, boolean automatic,
+            Map<MiningLayout, String> reasons) {
+        var kept = new ArrayList<MiningLayout>();
+        for (var candidate : choices) {
+            var better = automatic ? choices.stream().filter(a -> dominates(a, candidate)).findFirst().orElse(null)
+                    : null;
+            if (better != null) {
+                reasons.put(candidate, "dominated by " + (generated.indexOf(better) + 1));
+                continue;
+            }
+            var similar = kept.stream().filter(a -> a.reserved.equals(candidate.reserved)
+                    && MiningVariants.similar(a, candidate) && a.cost <= candidate.cost
+                    && a.measuredDelivery >= candidate.measuredDelivery - .025f).findFirst().orElse(null);
+            if (similar != null)
+                reasons.put(candidate, "similar to " + (generated.indexOf(similar) + 1));
+            else if (kept.size() >= MiningVariants.LIMIT)
+                reasons.put(candidate, "display limit");
+            else {
+                kept.add(candidate);
+                reasons.put(candidate, "shown " + kept.size());
+            }
+        }
+        var report = new StringBuilder(
+                "id,strategy,beforeCompaction,links,coverage,cost,delivery,stalled,blockedPorts,decision\n");
+        int id = 0;
+        for (var m : generated)
+            report.append(++id).append(',').append(m.strategy.replace(',', ' ')).append(',')
+                    .append(m.beforeCompaction).append(',').append(m.links.size()).append(',').append(m.coverage)
+                    .append(',').append(m.cost).append(',').append(m.measuredDelivery).append(',').append(m.stalled)
+                    .append(',').append(m.blockedPorts).append(',')
+                    .append(reasons.getOrDefault(m, "no device delivery gain"))
+                    .append('\n');
+        String csv = report.toString();
+        for (var m : kept)
+            m.candidateReport = csv;
+        choices.clear();
+        choices.addAll(kept);
+    }
+
     static void uniquePlans(List<MiningLayout> choices) {
         var seen = new Placements();
         choices.removeIf(m -> !seen.accept(m));
     }
 
     static final class Placements {
-        private final Set<Map<Integer, List<Object>>> seen = new HashSet<>();
+        private final Map<Map<Integer, List<Object>>, MiningLayout> seen = new HashMap<>();
 
         boolean accept(MiningLayout m) {
             if (m.plan == null || m.plan.steps.isEmpty())
@@ -29,7 +81,8 @@ final class CandidateRanking {
                 if (blocks.put(pos, Arrays.asList(step.block, step.rotation, step.config, m.filters.get(pos))) != null)
                     return true;
             }
-            if (seen.add(blocks))
+            m.duplicateOf = seen.putIfAbsent(blocks, m);
+            if (m.duplicateOf == null)
                 return true;
             mod.planning.layout.SearchAudit.count("duplicatePlan");
             return false;

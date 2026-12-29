@@ -88,6 +88,8 @@ public final class MiningPlanner {
                     CandidateRanking.rank(choices);
                 else
                     CandidateRanking.uniquePlans(choices);
+                if (query.explore && result.candidateReport.isEmpty())
+                    CandidateRanking.select(choices, true);
                 for (var option : choices)
                     option.options = Collections.unmodifiableList(choices);
                 return choices.get(0);
@@ -408,8 +410,11 @@ public final class MiningPlanner {
         var search = new LayoutSearch(grid);
         var route = mod.planning.layout.RouteCoordination.resolve(grid, site.discover,
                 () -> search.solve(vein.tiles.size()), search::coordinateRoute);
+        int before = route.links.size();
         CollectorNetworkSearch.compact(grid, route);
-        return publishRoute(site, grid, vein, type, snapshot, blocked, live, route);
+        var plan = publishRoute(site, grid, vein, type, snapshot, blocked, live, route);
+        plan.beforeCompaction = before;
+        return plan;
     }
 
     static MiningLayout publishRoute(MiningSite site, LayoutGrid grid, OreVein vein, Drill type, WorldSnapshot snapshot,

@@ -34,7 +34,7 @@ final class MiningVariants {
         choices.add(main);
         try {
             byte[] baseline = new LayoutFixture(site, main.total).encodeLocal();
-            for (int i = 0; i < 5 && choices.size() < LIMIT; i++) {
+            for (int i = 0; i < 5; i++) {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
                 LayoutGrid g = variant(site, baseline);
@@ -65,8 +65,7 @@ final class MiningVariants {
                 if (alt.plan == null || alt.drills.isEmpty() || alt.links.isEmpty()
                         || (g.bridgeRange == 0 && alt.bridgeCount > 0))
                     continue;
-                if (choices.stream().anyMatch(old -> similar(old, alt)))
-                    continue;
+
                 alt.strategy = name;
                 choices.add(alt);
             }
@@ -125,7 +124,7 @@ final class MiningVariants {
             choices.add(seed);
         try {
             byte[] baseline = new LayoutFixture(site, chosen.total).encodeLocal();
-            for (int i = -1; i < 10 && choices.size() < LIMIT; i++) {
+            for (int i = -1; i < 10; i++) {
                 if (site.cancelled.getAsBoolean())
                     throw new java.util.concurrent.CancellationException();
                 LayoutGrid g = variant(site, baseline);
@@ -147,7 +146,7 @@ final class MiningVariants {
                 }
                 MiningLayout alt = solve.apply(g);
                 if (alt.plan == null || alt.links.isEmpty() || alt.coverage != chosen.coverage || alt.overload > .00001f
-                        || !sameDrills(chosen, alt) || choices.stream().anyMatch(old -> similar(old, alt)))
+                        || !sameDrills(chosen, alt))
                     continue;
                 choices.add(alt.transportPreview());
             }

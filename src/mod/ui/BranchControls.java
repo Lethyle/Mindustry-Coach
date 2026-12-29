@@ -177,22 +177,25 @@ final class BranchControls {
     }
 
     private void showDevices() {
-        branchMenu = new Table(Styles.black6);
-        branchMenu.margin(4);
+        branchMenu = new Table(PlannerButtons.frame);
+        branchMenu.margin(7);
         for (var block : renderer.gesture.devices()) {
-            String tip = block.localizedName;
-            if (block instanceof mindustry.world.blocks.distribution.Sorter)
-                tip += "   Choose filter";
-            else if (block == mindustry.content.Blocks.overflowGate)
-                tip += "   Forward first";
-            else if (block == mindustry.content.Blocks.underflowGate)
-                tip += "   Sides first";
-            branchMenu.button(new TextureRegionDrawable(block.uiIcon), PlannerButtons.icon, 25, () -> {
+            var button = branchMenu.button(new TextureRegionDrawable(block.uiIcon), PlannerButtons.icon, 25, () -> {
                 if (block instanceof mindustry.world.blocks.distribution.Sorter)
                     chooseFilter(block);
                 else
                     accept.accept(block);
-            }).size(42).tooltip(tip);
+            }).size(42).get();
+            var tooltip = new arc.scene.ui.Tooltip(t -> t.background(Styles.black6).margin(4).add(block.localizedName));
+            tooltip.getContainer().update(() -> {
+                var box = tooltip.getContainer();
+                var point = button.localToStageCoordinates(new arc.math.geom.Vec2(button.getWidth() / 2, 0));
+                box.setPosition(
+                        arc.math.Mathf.clamp(point.x - box.getWidth() / 2, 0, Core.scene.getWidth() - box.getWidth()),
+                        point.y >= box.getHeight() + 4 ? point.y - box.getHeight() - 4
+                                : point.y + button.getHeight() + 4);
+            });
+            button.addListener(tooltip);
         }
         branchMenu.button(Icon.cancel, PlannerButtons.icon, 16, cancel).size(42).tooltip("Cancel branch");
         branchMenu.pack();

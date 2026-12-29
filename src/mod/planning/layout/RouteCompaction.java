@@ -37,11 +37,65 @@ final class RouteCompaction {
         if (r.links.isEmpty() || !g.retained.isEmpty()
                 || r.links.stream().anyMatch(a -> g.installedPath[(a[1] - g.bottom) * g.width + a[0] - g.left]))
             return;
+        trimExcursions(g, r);
         compactRuns(g, r);
         if (r.bridgeCount > 0)
             shortenLandings(g, r);
         if (r.streams > 1)
             new RouteCompaction(g).pairLanes(r);
+    }
+
+    // A collector that comes back alongside itself can skip the intervening run.
+    // Preserve every merge and pickup, then validate the entire replacement graph.
+    private static void trimExcursions(LayoutGrid g, LayoutResult r) {
+        var quality = new RouteQuality(g);
+        var rim = RouteCoordination.producerRim(g, r);
+        var links = new HashMap<Integer, int[]>();
+        var inputs = new HashMap<Integer, Integer>();
+        for (var edge : r.links) {
+            links.put(quality.pos(edge[0], edge[1]), edge);
+            inputs.merge(quality.pos(edge[2], edge[3]), 1, Integer::sum);
+        }
+        for (var start : new ArrayList<>(r.links)) {
+            int p = quality.pos(start[0], start[1]);
+            if (links.get(p) != start || start[4] != 0 || start[5] != 0 || g.requiredTarget[p] != 0
+                    || g.axis[p] != 0 || g.protectedTiles[p] || g.target[p])
+                continue;
+            int first = quality.pos(start[2], start[3]);
+            boolean nearby = false;
+            for (int delta : new int[] { 1, -1, g.width, -g.width })
+                if (p + delta != first && links.containsKey(p + delta))
+                    nearby = true;
+            if (!nearby)
+                continue;
+            var skip = new LinkedHashSet<int[]>();
+            for (int u = first; u != p && links.containsKey(u);) {
+                var edge = links.get(u);
+                if (edge[5] != 0 || g.axis[u] != 0 || g.requiredTarget[u] != 0 || g.protectedTiles[u] || g.target[u])
+                    break;
+                if (!skip.isEmpty() && Math.abs(start[0] - edge[0]) + Math.abs(start[1] - edge[1]) == 1) {
+                    var trial = new LayoutResult();
+                    trial.placements.addAll(r.placements);
+                    for (var old : r.links)
+                        if (!skip.contains(old))
+                            trial.links
+                                    .add(old == start ? new int[] { start[0], start[1], edge[0], edge[1], 0, 0 } : old);
+                    if (quality.assess(trial, new ProductionGraph.Builder(g))
+                            && trial.overload <= r.overload + .00001f) {
+                        start[2] = edge[0];
+                        start[3] = edge[1];
+                        r.links.removeIf(skip::contains);
+                        for (var old : skip)
+                            links.remove(quality.pos(old[0], old[1]));
+                        quality.assess(r, new ProductionGraph.Builder(g));
+                        break;
+                    }
+                }
+                if (edge[4] != 0 || inputs.getOrDefault(u, 0) != 1 || rim.get(u) || !skip.add(edge))
+                    break;
+                u = quality.pos(edge[2], edge[3]);
+            }
+        }
     }
 
     // Keep both ends of each plain delivery fixed. Prefer longer shared
