@@ -123,6 +123,8 @@ final class DestinationFlow {
             return "[orange]" + storage + " for " + item.localizedName + when
                     + (burns ? ". Excess is destroyed." : ". Delivery stops when full.") + "[]";
         }
+        if (target.block instanceof mindustry.world.blocks.defense.turrets.ItemTurret)
+            return "Ammo supply while accepting. Use depends on firing.";
         if (!(target.block instanceof GenericCrafter recipe))
             return "Demand unknown";
         float demand = 0;

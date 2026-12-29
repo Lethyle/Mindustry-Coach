@@ -196,7 +196,21 @@ public final class MiningLayout {
     public float measuredDelivery = Float.NaN;
     public int stalled, blockedPorts;
 
+    private List<mindustry.gen.Building> receivers;
+
     public void evaluateFlow() {
+        if (handEdited && !terminals.isEmpty()) {
+            var live = new ArrayList<mindustry.gen.Building>();
+            for (int[] link : links)
+                if (link[4] != 0)
+                    live.add(receiver(link[2], link[3]));
+            if (!live.equals(receivers)) {
+                if (evaluation != null)
+                    evaluation.cancel();
+                evaluation = null;
+                receivers = live;
+            }
+        }
         if (evaluation != null && evaluation.cancelled())
             evaluation = null;
         if (!editable() || evaluation != null)

@@ -237,7 +237,7 @@ public final class TransportNetwork {
     }
 
     public static boolean emits(Building b, int x, int y, Item desired) {
-        if (b == null || b instanceof CoreBuild)
+        if (b == null || b instanceof CoreBuild || b.block instanceof mindustry.world.blocks.defense.turrets.ItemTurret)
             return false;
         if (b instanceof DrillBuild d)
             return desired == null || d.dominantItem != desired;

@@ -69,25 +69,36 @@ public final class ConveyorEdit {
     public Link corner() {
         var before = incoming.get(key(origin));
         if (branch || endpoint || output() || fixed.contains(key(origin)) || before == null
-                || !replaced.contains(before) || before.kind != 0 || (before.x == before.tx) == (origin.x == origin.tx))
+                || fixed.contains(key(before)) || before.kind != 0
+                || (before.x == before.tx) == (origin.x == origin.tx))
             return null;
         return before;
     }
 
     public List<Link> highlight() {
-        var before = corner();
-        var both = new ArrayList<>(segment());
-        // Links own their start tiles, so the final turn belongs to the next link.
-        if (!both.isEmpty()) {
-            Link end = edges.get(next(both.get(both.size() - 1)));
-            if (end != null && end.kind == 0 && !fixed.contains(key(end)))
-                both.add(end);
+        Link start = grab();
+        int center = key(start);
+        if (start.kind != 0 || base.devices.containsKey(center) || base.forks.containsKey(center))
+            return segment();
+        // Routing fixes merges as reconnection points. At the grip itself every
+        // physical inlet belongs to the highlight, including side feeds.
+        var run = new LinkedHashSet<Link>();
+        run.add(start);
+        for (int d = 0; d < 4; d++) {
+            int previous = center;
+            int pos = near(center, d);
+            boolean downstream = next(start) == pos;
+            while (!fixed.contains(pos)) {
+                Link e = edges.get(pos);
+                if (e == null || e.kind != 0 || !downstream && next(e) != previous || !run.add(e))
+                    break;
+                previous = pos;
+                pos = near(pos, d);
+                if (downstream && next(e) != pos)
+                    break;
+            }
         }
-        while (before != null && replaced.contains(before) && (before.x == before.tx) != (origin.x == origin.tx)) {
-            both.add(before);
-            before = incoming.get(key(before));
-        }
-        return both;
+        return new ArrayList<>(run);
     }
 
     public boolean unchanged() {

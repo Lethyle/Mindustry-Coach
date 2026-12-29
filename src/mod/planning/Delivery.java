@@ -65,11 +65,16 @@ public final class Delivery {
         return u >= left && v >= bottom && u < left + size && v < bottom + size;
     }
 
+    public static boolean accepts(Block block, Item item) {
+        return block instanceof StorageBlock || block instanceof GenericCrafter && block.consumesItem(item)
+                || block instanceof mindustry.world.blocks.defense.turrets.ItemTurret turret
+                        && turret.ammoTypes.containsKey(item);
+    }
+
     public boolean valid(Item item, Block belt) {
         if (building != null) {
             if (Vars.world.build(left, bottom) != building || building.team != Vars.player.team()
-                    || !(building.block instanceof StorageBlock
-                            || building.block instanceof GenericCrafter && building.block.consumesItem(item)))
+                    || !accepts(building.block, item))
                 return false;
             if (rotation < 0)
                 return true;

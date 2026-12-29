@@ -120,6 +120,14 @@ final class BranchControls {
     }
 
     void chooseBranch() {
+        var edit = renderer.gesture;
+        int tile = arc.math.geom.Point2.pack(edit.origin.x, edit.origin.y);
+        var existing = edit.base.devices.get(tile);
+        if (existing != null) {
+            edit.filter = edit.base.filters.get(tile);
+            accept.accept(existing);
+            return;
+        }
         branchMenu = new Table(Styles.black6);
         branchMenu.margin(4);
         for (var block : renderer.gesture.devices()) {

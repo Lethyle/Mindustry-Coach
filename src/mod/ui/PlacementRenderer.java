@@ -203,7 +203,7 @@ final class PlacementRenderer {
             return;
         long version = HeatmapGenerator.changeVersion();
         var current = HeatmapGenerator.layout;
-        if (!diagnostic && shown != plan) {
+        if (!diagnostic && (shown != plan || checkedVersion != version && current.handEdited)) {
             if (job != null && job != current.evaluation)
                 job.cancel();
             current.evaluateFlow();
@@ -274,8 +274,7 @@ final class PlacementRenderer {
             highlightedEdit = highlight;
             highlightedRun.clear();
             if (highlight != null && !highlight.endpoint && !highlight.output())
-                for (var link : highlight == hoverEdit || highlight.target() == null ? highlight.highlight()
-                        : highlight.segment())
+                for (var link : highlight.highlight())
                     highlightedRun.add(arc.math.geom.Point2.pack(link.x, link.y));
         }
         int style = OverlaySettings.style();

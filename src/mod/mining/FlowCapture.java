@@ -22,7 +22,8 @@ final class FlowCapture {
             return null;
         if (b.block instanceof mindustry.world.blocks.storage.StorageBlock)
             return b;
-        return layout.assigned(x, y) && b.block.consumesItem(MiningDemand.item(layout.graph().resource)) ? b : null;
+        return layout.assigned(x, y)
+                && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource)) ? b : null;
     }
 
     // Snapshot on the game thread. Assume accepting cores, normal power,

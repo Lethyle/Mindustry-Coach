@@ -44,7 +44,7 @@ final class BeltSplice {
             return false;
         BeltSplice change = new BeltSplice(edit);
         Link origin = edit.origin;
-        if (!edit.base.deliveryOnly && (change.shortcut(edit.edges.get(cursor), false)
+        if (!edit.base.deliveryOnly && (change.trimBend(cursor) || change.shortcut(edit.edges.get(cursor), false)
                 || change.collapseReturn(change.returnTarget(cursor)))) {
             edit.patch = change;
             edit.path = Collections.unmodifiableList(change.path);
@@ -62,6 +62,53 @@ final class BeltSplice {
             return false;
         edit.patch = change;
         edit.path = Collections.unmodifiableList(change.path);
+        return true;
+    }
+
+    // The drag specifies a line. Only the excursion containing the grip, between
+    // the nearest two intersections with that line, can be replaced.
+    private boolean trimBend(int cursor) {
+        Link grab = edit.grab();
+        if (edit.output() || key(grab) == cursor)
+            return false;
+        boolean vertical = grab.x != Point2.x(cursor);
+        if (vertical && grab.y != Point2.y(cursor)
+                || vertical != (edit.origin.x == edit.origin.tx) && (cursor != next(grab) || edit.corner() == null))
+            return false;
+        var detour = new LinkedHashSet<Link>();
+        Link from = grab, to = edit.edges.get(next(grab));
+        while (from != null && (vertical ? from.x != Point2.x(cursor) : from.y != Point2.y(cursor))) {
+            if (!plain(from) || port(from) || edit.fixed.contains(key(from)) || !detour.add(from))
+                return false;
+            from = edit.incoming.get(key(from));
+        }
+        while (to != null && (vertical ? to.x != Point2.x(cursor) : to.y != Point2.y(cursor))) {
+            if (!plain(to) || port(to) || edit.fixed.contains(key(to)) || !detour.add(to))
+                return false;
+            to = edit.edges.get(next(to));
+        }
+        if (!plain(from) || to == null || to.kind != 0 || from == to)
+            return false;
+        int dx = Integer.compare(to.x, from.x), dy = Integer.compare(to.y, from.y);
+        int step = Point2.pack(from.x + dx, from.y + dy) - key(from);
+        if (next(to) == key(to) - step)
+            return false;
+        boolean touches = cursor == key(to);
+        for (int pos = key(from); pos != key(to); pos += step) {
+            if (pos != key(from)
+                    && (edit.edges.containsKey(pos) || mod.planning.QueueTiles.contains(pos) || !edit.free(pos, true)))
+                return false;
+            touches |= pos == cursor;
+        }
+        if (!touches)
+            return false;
+        if (port(from))
+            retainedPort = from;
+        collection = edit.base.graph().collection.contains(from);
+        removed.add(from);
+        removed.addAll(detour);
+        for (int pos = key(from); pos != key(to); pos += step)
+            connect(pos, pos + step);
         return true;
     }
 

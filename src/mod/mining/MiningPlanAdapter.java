@@ -54,7 +54,14 @@ final class MiningPlanAdapter {
             for (int i = 0; i < s.block.size; i++, start += width)
                 planned.set(start, start + s.block.size);
         }
-        var unchanged = site.context.watch(planned);
+        // The belt owns the discharge coordinate. Construction can change its receiver
+        // without changing the route or the splitter configuration.
+        BitSet outlets = new BitSet();
+        if (layout.handEdited)
+            for (int[] link : layout.links)
+                if (link[4] != 0 && layout.terminals.containsKey(arc.math.geom.Point2.pack(link[0], link[1])))
+                    outlets.set(link[2] + width * link[3]);
+        var unchanged = site.context.watch(planned, layout.handEdited, outlets);
         // A detour should expire when the obstacle that forced it disappears,
         // even if the obstacle was outside the deposit.
         int[] obstacles = site.obstacles.stream().mapToInt(Integer::intValue).toArray();
@@ -78,9 +85,18 @@ final class MiningPlanAdapter {
             }
             if (site.delivery != null && !site.delivery.valid(MiningDemand.item(layout.vein.oreType), site.belt))
                 return false;
-            for (var d : layout.terminals.values())
-                if (!d.valid(MiningDemand.item(layout.vein.oreType), site.belt))
-                    return false;
+            if (!layout.handEdited) {
+                for (var d : layout.terminals.values())
+                    if (!d.valid(MiningDemand.item(layout.vein.oreType), site.belt))
+                        return false;
+            } else {
+                for (int p = outlets.nextSetBit(0); p >= 0; p = outlets.nextSetBit(p + 1)) {
+                    var receiver = Vars.world.build(p % width, p / width);
+                    if (receiver != null && (receiver.team != Vars.player.team() || !mod.planning.Delivery
+                            .accepts(PlanStep.blockOf(receiver), MiningDemand.item(layout.vein.oreType))))
+                        return false;
+                }
+            }
             for (var pair : layout.assignments.entrySet())
                 if (!layout.reserved.contains(pair.getKey())
                         && !pair.getValue().valid(MiningDemand.item(layout.vein.oreType), site.belt))

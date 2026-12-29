@@ -52,7 +52,38 @@ public final class RouteContext {
         return ((long) link << 32) | ((long) b.block.id << 8) | (b.rotation & 3) | (b.enabled ? 4L : 0L);
     }
 
-    public java.util.function.BooleanSupplier watch(BitSet planned) {
+    private boolean receives(Building b, BitSet outlets) {
+        var block = mod.planning.PlanStep.blockOf(b);
+        if (block == null || outlets.isEmpty())
+            return false;
+        int start = key(b) + block.sizeOffset * (width + 1);
+        for (int i = 0; i < block.size; i++, start += width) {
+            int p = outlets.nextSetBit(start);
+            if (p >= 0 && p < start + block.size)
+                return true;
+        }
+        return false;
+    }
+
+    private boolean touches(Building b, BitSet planned) {
+        if (b instanceof ItemBridgeBuild bridge && bridge.link != -1) {
+            var target = mindustry.Vars.world.tile(bridge.link);
+            if (target != null && planned.get(target.x + width * target.y))
+                return true;
+        }
+        var block = mod.planning.PlanStep.blockOf(b);
+        if (block == null)
+            return true;
+        int left = b.tileX() + block.sizeOffset, bottom = b.tileY() + block.sizeOffset;
+        for (int y = Math.max(0, bottom - 1); y <= bottom + block.size; y++) {
+            int start = planned.nextSetBit(y * width + Math.max(0, left - 1));
+            if (start >= 0 && start <= y * width + Math.min(width - 1, left + block.size))
+                return true;
+        }
+        return false;
+    }
+
+    public java.util.function.BooleanSupplier watch(BitSet planned, boolean edited, BitSet outlets) {
         // A planned crossing may replace an existing belt. Removing or
         // rotating that original belt invalidates the crossing assumption.
         return () -> {
@@ -63,7 +94,8 @@ public final class RouteContext {
                 int pos = key(b);
                 Long expected = states.get(pos);
                 if (expected == null) {
-                    if (!planned.get(pos))
+                    // Manual routes depend on adjacent feeds and remote bridge inputs.
+                    if (!planned.get(pos) && (!edited || touches(b, planned) && !receives(b, outlets)))
                         return false;
                     continue;
                 }
