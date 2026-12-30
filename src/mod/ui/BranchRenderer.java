@@ -15,14 +15,14 @@ import mindustry.world.Block;
  * Legacy connection points and bridge spans use the same local axes as the
  * east-facing sprites.
  */
-final class BranchRenderer {
+public final class BranchRenderer {
     private static final float filterRadius = .22f;
 
     /**
      * Legacy belt strokes terminate at the glyph contour, in local tile
      * coordinates.
      */
-    static float port(Block block, int side) {
+    public static float port(Block block, int side) {
         boolean lateral = (side & 1) != 0;
         if (block == Blocks.router)
             return .30f;
@@ -35,23 +35,24 @@ final class BranchRenderer {
         return lateral ? filterRadius : .36f;
     }
 
-    void device(Block block, Item filter, float x, float y, float s, int dir, int style) {
+    public void device(Block block, Item filter, float x, float y, float s, int dir, int style) {
         var sprite = block == Blocks.router ? PlannerSprite.router
-                : block == Blocks.overflowGate ? (style == 0 ? PlannerSprite.legacyGate : PlannerSprite.overflow)
+                : block == Blocks.overflowGate
+                        ? (style == OverlaySettings.LEGACY ? PlannerSprite.legacyGate : PlannerSprite.overflow)
                         : block == Blocks.underflowGate ? PlannerSprite.underflow
                                 : block == Blocks.invertedSorter ? PlannerSprite.inverted : PlannerSprite.sorter;
         boolean sorted = block == Blocks.sorter || block == Blocks.invertedSorter;
         sprite.draw(x, y, s, dir, style, sorted && filter != null ? filter.color : null);
     }
 
-    void bridge(float x, float y, float s, int dir, int style, int length) {
+    public void bridge(float x, float y, float s, int dir, int style, int length) {
         PlannerSprite.bridge.draw(x, y, s, dir, style);
         if (length <= 0)
             return;
         float dx = arc.math.geom.Geometry.d4x(dir) * s, dy = arc.math.geom.Geometry.d4y(dir) * s;
         float old = Lines.getStroke();
-        Lines.stroke(OverlaySettings.stroke(s * (style == 3 ? .045f : .065f)));
-        OverlaySettings.line(x + .28f * dx, y + .28f * dy, x + (length - .28f) * dx, y + (length - .28f) * dy, s);
+        Lines.stroke(OverlayDrawing.stroke(s * (style == OverlaySettings.MINIMAL ? .045f : .065f)));
+        OverlayDrawing.line(x + .28f * dx, y + .28f * dy, x + (length - .28f) * dx, y + (length - .28f) * dy, s);
         Lines.stroke(old);
         PlannerSprite.span.draw(x + .53f * length * dx, y + .53f * length * dy, s, dir, style);
     }

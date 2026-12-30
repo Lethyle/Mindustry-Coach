@@ -4,7 +4,9 @@
  * Referenced by CovePreview.
  * Uses the Copper Cove tile export and read-only block definitions.
  */
-package mod.ui;
+package mod.ui.preview;
+
+import mod.ui.*;
 
 import arc.struct.Seq;
 import arc.math.geom.Point2;
@@ -35,6 +37,14 @@ final class CoveSimulation {
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    float px(Cell c) {
+        return (c.x - originX) * 32;
+    }
+
+    float py(Cell c) {
+        return (c.y - originY) * 32;
     }
 
     boolean contains(int x, int y) {

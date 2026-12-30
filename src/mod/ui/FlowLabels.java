@@ -11,9 +11,7 @@ import arc.graphics.g2d.*;
 import arc.math.geom.Point2;
 import arc.math.geom.Rect;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import mindustry.Vars;
-import arc.freetype.FreeTypeFontGenerator;
 import mod.mining.MiningLayout;
 import mod.planning.*;
 import mod.planning.layout.ProductionGraph.Link;
@@ -22,9 +20,8 @@ import mod.planning.layout.ProductionGraph.Link;
  * Rebuild anchors on plan changes. Camera movement only affects screen
  * collisions.
  */
-final class FlowLabels {
+public final class FlowLabels {
     private final List<Label> labels = new ArrayList<>();
-    private final List<Rect> used = new ArrayList<>();
     private final Map<Integer, Link> owners = new HashMap<>();
     private final Map<Integer, Link> inlets = new HashMap<>();
     private final Map<Link, String> placed = new HashMap<>();
@@ -32,104 +29,33 @@ final class FlowLabels {
     private final Map<Integer, Link> edges = new HashMap<>();
     private final Map<Integer, Link> legs = new HashMap<>();
     private FontCache cache;
-    private static Font digits;
 
-    // A separate numeric atlas keeps label sampling independent of the HUD font and
-    // UI scale.
-    private static CompletableFuture<DigitAtlas> pendingDigits;
-
-    private static final class DigitAtlas {
-        final PixmapPacker packer;
-        final Font.FontData data;
-
-        DigitAtlas(PixmapPacker packer, Font.FontData data) {
-            this.packer = packer;
-            this.data = data;
-        }
-
-        Font upload() {
-            var regions = new arc.struct.Seq<TextureRegion>();
-            var filter = arc.graphics.Texture.TextureFilter.linear;
-            try {
-                packer.updateTextureRegions(regions, filter, filter, false);
-                Font font = new Font(data, regions, false);
-                font.setOwnsTexture(true);
-                return font;
-            } finally {
-                packer.dispose();
-            }
-        }
+    public static boolean digitsReady() {
+        return FlowFont.digitsReady();
     }
 
-    static boolean digitsReady() {
-        return pendingDigits == null || pendingDigits.isDone();
+    public static void preloadDigits() {
+        FlowFont.preloadDigits();
     }
 
-    static void preloadDigits() {
-        if (digits == null && pendingDigits == null) {
-            pendingDigits = CompletableFuture.supplyAsync(FlowLabels::rasterize, Vars.mainExecutor);
-            arc.Events.on(mindustry.game.EventType.DisposeEvent.class, event -> {
-                if (pendingDigits != null)
-                    pendingDigits.thenAccept(atlas -> atlas.packer.dispose());
-            });
-        }
-    }
-
-    private static DigitAtlas rasterize() {
-        var generator = new FreeTypeFontGenerator(Core.files.internal("fonts/font.woff"));
-        var packer = new PixmapPacker(256, 256, 1, false, new PixmapPacker.SkylineStrategy());
-        try {
-            var params = parameters();
-            params.packer = packer;
-            return new DigitAtlas(packer, generator.generateData(params));
-        } catch (RuntimeException | Error failure) {
-            packer.dispose();
-            throw failure;
-        } finally {
-            generator.dispose();
-        }
-    }
-
-    private static FreeTypeFontGenerator.FreeTypeFontParameter parameters() {
-        var params = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        params.characters = "0123456789.~ -";
-        params.size = 38;
-        params.borderWidth = 2.8f;
-        params.borderColor = arc.graphics.Color.black;
-        params.minFilter = params.magFilter = arc.graphics.Texture.TextureFilter.linear;
-        return params;
-    }
-
-    void prepareDigits() {
-        if (cache != null)
-            return;
-        if (digits != null) {
-            cache = new FontCache(digits, false);
-            return;
-        }
-        var pending = pendingDigits;
-        pendingDigits = null;
-        if (pending == null || pending.isCompletedExceptionally()) {
-            var generator = new FreeTypeFontGenerator(Core.files.internal("fonts/font.woff"));
-            try {
-                digits = generator.generateFont(parameters());
-            } finally {
-                generator.dispose();
-            }
-        } else
-            digits = pending.join().upload();
-        cache = new FontCache(digits, false);
-        arc.Events.on(mindustry.game.EventType.DisposeEvent.class, event -> digits.dispose());
+    public void prepareDigits() {
+        if (cache == null)
+            cache = FlowFont.create();
     }
 
     private MiningLayout owner;
     private final Set<Link> ends = new HashSet<>();
+    private final FlowLabelLayout layout = new FlowLabelLayout(edges, owners, inlets, merges, ends);
     Link focus, mapFocus;
     final Set<Link> pinned = new LinkedHashSet<>();
 
     boolean highlighted(Link e) {
         return e != null && (focus == e || mapFocus == e || pinned.contains(e));
     }
+
+    // Also defines collision priority, from most to least important.
+    private static final int DESTINATION = -2, STALLED = -1, OUTLET = 0, OUTPUT = 1, JUNCTION = 2, APPROACH = 3,
+            REPEATED = 4;
 
     private static final class Label {
         final Link edge;
@@ -162,11 +88,11 @@ final class FlowLabels {
         return false;
     }
 
-    private static int key(Link e) {
+    static int key(Link e) {
         return Point2.pack(e.x, e.y);
     }
 
-    private static int next(Link e) {
+    static int next(Link e) {
         return Point2.pack(e.tx, e.ty);
     }
 
@@ -180,7 +106,36 @@ final class FlowLabels {
         return (value / 100) + "." + (value % 100 < 10 ? "0" : "") + value % 100;
     }
 
-    static final class Network {
+    public static final class Network {
+        public static Network measured() {
+            Network n = new Network();
+            n.rates = new IdentityHashMap<>();
+            n.forks = new HashMap<>();
+            n.simulated = n.hasConsumers = true;
+            return n;
+        }
+
+        public void addMeasured(Link edge, boolean delivered, boolean pickup, boolean terminal, boolean device) {
+            int k = key(edge);
+            links.add(edge);
+            open.add(k);
+            rates.put(edge, edge.flow);
+            if (delivered)
+                delivery.add(edge);
+            if (pickup)
+                exits.add(edge);
+            if (terminal)
+                terminals.add(k);
+            if (device)
+                devices.add(k);
+            if (edge.kind == 0 && Math.abs(edge.x - edge.tx) + Math.abs(edge.y - edge.ty) > 1)
+                crossings.add(k);
+        }
+
+        public void fork(int from, int to) {
+            forks.computeIfAbsent(from, unused -> new ArrayList<>()).add(to);
+        }
+
         final List<Link> links = new ArrayList<>(), exits = new ArrayList<>();
         final Set<Link> delivery = new HashSet<>();
         final Set<Integer> terminals = new HashSet<>(), open = new HashSet<>(), crossings = new HashSet<>();
@@ -235,7 +190,7 @@ final class FlowLabels {
         }
     }
 
-    void prepare(Network n) {
+    public void prepare(Network n) {
         previewMode = -1;
         var incoming = new HashMap<Integer, Integer>();
         for (Link link : n.links)
@@ -280,12 +235,15 @@ final class FlowLabels {
                 continue;
             if (terminal)
                 ends.add(e);
-            int priority = n.devices.contains(next(e)) || outlets.contains(k) ? 0
-                    : owners.get(k) == e ? 0
-                            : !edges.containsKey(next(e)) ? 1
-                                    : e.kind == 2 || e.kind == 3 || n.crossings.contains(k)
-                                            || incoming.getOrDefault(k, 0) > 1 ? 2
-                                                    : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
+            int priority;
+            if (n.devices.contains(next(e)) || outlets.contains(k) || owners.get(k) == e)
+                priority = OUTLET;
+            else if (!edges.containsKey(next(e)))
+                priority = OUTPUT;
+            else if (e.kind == 2 || e.kind == 3 || n.crossings.contains(k) || incoming.getOrDefault(k, 0) > 1)
+                priority = JUNCTION;
+            else
+                priority = incoming.getOrDefault(next(e), 0) > 1 ? APPROACH : REPEATED;
 
             float amount = rates == null ? e.flow : rates.getOrDefault(e, e.flow);
             if (!terminal && amount <= 0 && e.flow <= 0 && (rates == null || !rates.containsKey(e)))
@@ -297,10 +255,10 @@ final class FlowLabels {
                         && rates.getOrDefault(next, next.flow) < .005f && owners.get(k) != e
                         && incoming.getOrDefault(k, 0) < 2)
                     continue;
-                priority = owners.get(k) != null ? -1 : 2;
+                priority = owners.get(k) != null ? STALLED : JUNCTION;
             }
             if (terminal) {
-                priority = 1;
+                priority = OUTPUT;
                 if ((rates == null || !rates.containsKey(e)) && !n.connected.test(e))
                     amount = 0;
             }
@@ -340,7 +298,7 @@ final class FlowLabels {
                     pending.addAll(feeds.getOrDefault(key(edge), Collections.emptyList()));
             }
         }
-        labels.sort(Comparator.comparingInt((Label a) -> ends.contains(a.edge) ? -2 : a.priority)
+        labels.sort(Comparator.comparingInt((Label a) -> ends.contains(a.edge) ? DESTINATION : a.priority)
                 .thenComparingInt(a -> key(a.edge)));
     }
 
@@ -365,9 +323,9 @@ final class FlowLabels {
     private float previewTile, previewX, previewY, previewWidth, previewHeight;
     private int previewMode = -1;
 
-    void drawPreview(float x, float y, float tile, Rect viewport) {
+    public void drawPreview(float x, float y, float tile, Rect viewport) {
         int mode = OverlaySettings.mode();
-        if (mode == 0) {
+        if (mode == OverlaySettings.HIDDEN) {
             placed.clear();
             previewMode = -1;
             return;
@@ -379,14 +337,16 @@ final class FlowLabels {
             for (int i = 0; i < previewPages.length; i++) {
                 var page = previewPages[i];
                 if (page.size > 0)
-                    Draw.vert(digits.getRegions().get(i).texture, page.items, 0, page.size);
+                    Draw.vert(FlowFont.digits.getRegions().get(i).texture, page.items, 0, page.size);
             }
             return;
         }
+        if (!digitsReady())
+            return;
         if (cache == null)
             prepareDigits();
         if (previewPages == null) {
-            previewPages = new arc.struct.FloatSeq[digits.getRegions().size];
+            previewPages = new arc.struct.FloatSeq[FlowFont.digits.getRegions().size];
             Arrays.setAll(previewPages, i -> new arc.struct.FloatSeq());
         }
         for (var page : previewPages)
@@ -408,22 +368,16 @@ final class FlowLabels {
         float halfW = preview ? viewport.width / 2 : Core.camera.width / 2,
                 halfH = preview ? viewport.height / 2 : Core.camera.height / 2;
         int mode = OverlaySettings.mode();
-        if (mode == 0 || labels.isEmpty())
+        if (mode == OverlaySettings.HIDDEN || labels.isEmpty())
+            return;
+        if (!digitsReady())
             return;
         if (cache == null)
             prepareDigits();
-        used.clear();
         float px = screen || preview ? 1f : Core.camera.width / Core.graphics.getWidth(),
                 tile = preview ? Vars.tilesize * zoomRatio : Vars.tilesize;
         float span = screen ? tile * Core.graphics.getWidth() / Core.camera.width : tile;
-        for (var edge : edges.values()) {
-            if (!ends.contains(edge) && edge.kind == 0 && owners.get(key(edge)) != edge)
-                continue;
-            var center = screen ? Core.camera.project(edge.x * tile, edge.y * tile)
-                    : new arc.math.geom.Vec2(edge.x * tile, edge.y * tile);
-            used.add(new Rect().setCentered(center.x, center.y, span * .85f, span * .85f));
-        }
-        int markers = used.size();
+        layout.begin(screen, tile, span, cx, cy, halfW, halfH);
         placed.clear();
         for (var a : labels) {
             if (collectionOnly && !a.local)
@@ -451,116 +405,32 @@ final class FlowLabels {
                 if (!(x >= 0 && x <= Core.graphics.getWidth() && y >= 0 && y <= Core.graphics.getHeight()))
                     continue;
             }
-            if (mode == 1 && owners.get(key(e)) != e && a.priority != 1 && !ends.contains(e)
-                    || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
+            if (mode == OverlaySettings.OUTPUTS && owners.get(key(e)) != e && a.priority != OUTPUT && !ends.contains(e)
+                    || mode == OverlaySettings.JUNCTIONS && a.priority == REPEATED
+                    || mode == OverlaySettings.IMPORTANT && a.priority == REPEATED && !a.local)
                 continue;
-            if (a.priority >= 2 && repeated(a))
+            if (a.priority >= JUNCTION && repeated(a))
                 continue;
+            cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
+                    : a.priority == STALLED ? arc.graphics.Color.orange
+                            : (a.text.equals("0.00") || a.text.equals("~0.00")) ? arc.graphics.Color.lightGray
+                                    : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
             var glyph = cache.setText(a.text, 0, 0);
             float scale = 14f * px / Math.max(1, glyph.height);
             float length = glyph.width * scale + 4 * px, height = glyph.height * scale + 4 * px;
             boolean overview = height > span || length > 3 * span;
-            if (!screen && overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
+            if (!screen && overview && a.priority > OUTPUT && !selected(key(e))
+                    && (a.priority > JUNCTION || tile < 9 * px))
                 continue;
             float w = vertical ? height : length, h = vertical ? length : height;
             var box = a.bounds;
-            boolean fits = false;
-            if (ends.contains(e)) {
-                int dx = inlet == null ? 0 : Integer.signum(inlet.x - e.x);
-                int dy = inlet == null ? 0 : Integer.signum(inlet.y - e.y);
-                int count = 0;
-                for (int i = 1; inlet != null && i <= 4; i++) {
-                    var link = edges.get(Point2.pack(e.x + dx * i, e.y + dy * i));
-                    if (link == null || link.kind != 0 || ends.contains(link) || owners.get(key(link)) == link
-                            || link.tx != link.x - dx || link.ty != link.y - dy)
-                        break;
-                    count++;
-                }
-                float along = dx == 0 ? h : w;
-                float preferred = count == 0 ? 0 : Math.min((count + 1) * span, .88f * span + along) / 2;
-                float limit = Math.max(preferred, count * span);
-                if (screen && inlet != null) {
-                    var upstream = Core.camera.project(inlet.x * tile, inlet.y * tile);
-                    float vx = upstream.x - x, vy = upstream.y - y;
-                    float distance = (float) Math.hypot(vx, vy);
-                    float fraction = distance == 0 ? 0 : Math.min((count + 1) * .5f, .44f + length / (2 * distance));
-                    box.setCentered(x + vx * fraction, y + vy * fraction, w, h);
-                } else {
-                    box.setCentered(x + dx * preferred, y + dy * preferred, w, h);
-                    // Only earlier destination readings can displace a destination.
-                    for (int i = 0; i <= 8 && used.size() > markers; i++) {
-                        float distance = i == 0 ? preferred
-                                : (i % 2 == 1 ? limit * (9 - i) / 8 : preferred * (8 - i) / 8);
-                        box.setCentered(x + dx * distance, y + dy * distance, w, h);
-                        boolean clear = true;
-                        for (int k = markers; k < used.size(); k++)
-                            if (used.get(k).overlaps(box)) {
-                                clear = false;
-                                break;
-                            }
-                        if (clear)
-                            break;
-                        box.setCentered(x + dx * preferred, y + dy * preferred, w, h);
-                    }
-                }
-                fits = true;
-            }
-            int stepX = Integer.signum(e.tx - e.x), stepY = Integer.signum(e.ty - e.y);
-            int back = 0, forward = 0;
-            if (!fits && !screen) {
-                // Search along one continuous run, stopping at turns, merges and devices.
-                Link cursor = e;
-                while (back < 3 && cursor.kind == 0 && !merges.contains(key(cursor))
-                        && owners.get(key(cursor)) != cursor) {
-                    Link prev = inlets.get(key(cursor));
-                    if (prev == null || prev.kind != 0 || prev.x != cursor.x - stepX || prev.y != cursor.y - stepY)
-                        break;
-                    back++;
-                    cursor = prev;
-                }
-                cursor = e;
-                while (forward < 3 && cursor.kind != 1 && cursor.tx == cursor.x + stepX
-                        && cursor.ty == cursor.y + stepY) {
-                    Link after = edges.get(next(cursor));
-                    if (after == null || after.kind != 0 || merges.contains(key(after))
-                            || owners.get(key(after)) == after || ends.contains(after))
-                        break;
-                    forward++;
-                    cursor = after;
-                }
-            }
-            for (int i = 0; !fits && i < (screen ? 1 : 13); i++) {
-                float offset = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * .5f * tile;
-                if (i > 0 && (offset < -back * tile || offset > forward * tile))
-                    continue;
-                if (!overview
-                        && (offset - length / 2 < (-back - .5f) * tile || offset + length / 2 > (forward + .5f) * tile))
-                    continue;
-                if (overview) {
-                    box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
-                    if (screen
-                            ? box.x < 0 || box.y < 0 || box.x + w > Core.graphics.getWidth()
-                                    || box.y + h > Core.graphics.getHeight()
-                            : Math.abs(box.x + w / 2 - cx) + w / 2 > halfW
-                                    || Math.abs(box.y + h / 2 - cy) + h / 2 > halfH)
-                        continue;
-                } else
-                    box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
-                fits = true;
-                for (var other : used)
-                    if (other.overlaps(box)) {
-                        fits = false;
-                        break;
-                    }
-                if (fits)
-                    break;
-            }
+            boolean fits = layout.place(e, inlet, box, x, y, w, h, length, overview);
             if (!fits)
                 continue;
             x = box.x + w / 2;
             y = box.y + h / 2;
-            box.grow(a.priority == 4 ? Math.max(50 * px, 5 * span) : 6 * px);
-            used.add(box);
+            box.grow(a.priority == REPEATED ? Math.max(50 * px, 5 * span) : 6 * px);
+            layout.reserve(box);
             placed.put(e, a.text);
             if (!screen && (Math.abs(x - cx) > halfW + tile || Math.abs(y - cy) > halfH + tile))
                 continue;
@@ -573,12 +443,7 @@ final class FlowLabels {
                 x = center.x;
                 y = center.y;
             }
-            cache.setColor(selected(key(e)) ? arc.graphics.Color.gold
-                    : a.priority < 0 ? arc.graphics.Color.orange
-                            : (a.text.equals("0.00") || a.text.equals("~0.00")) ? arc.graphics.Color.lightGray
-                                    : a.local ? arc.graphics.Color.white : arc.graphics.Color.cyan);
-            glyph = cache.setText(a.text, 0, 0);
-            for (int page = 0; page < digits.getRegions().size; page++) {
+            for (int page = 0; page < FlowFont.digits.getRegions().size; page++) {
                 float[] vertices = cache.getVertices(page);
                 for (int j = 0; j < cache.getVertexCount(page); j += 6) {
                     float dx = (vertices[j] - glyph.width / 2) * scale,

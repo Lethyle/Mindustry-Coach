@@ -4,7 +4,9 @@
  * Referenced by CovePreview.
  * Uses CoveSimulation, FlowLabels, BranchRenderer, OverlaySettings and PlannerSprite.
  */
-package mod.ui;
+package mod.ui.preview;
+
+import mod.ui.*;
 
 import arc.graphics.Color;
 import arc.graphics.g2d.*;
@@ -12,7 +14,7 @@ import java.util.*;
 import arc.math.geom.Point2;
 import mod.planning.layout.ProductionGraph.Link;
 import mindustry.world.blocks.production.Drill;
-import mod.ui.CoveSimulation.Cell;
+import mod.ui.preview.CoveSimulation.Cell;
 import static mindustry.content.Blocks.*;
 import static arc.math.geom.Geometry.*;
 
@@ -30,11 +32,7 @@ final class CovePlan {
 
     CovePlan() {
         sample.measure();
-        var n = new FlowLabels.Network();
-        n.rates = new IdentityHashMap<>();
-        n.forks = new HashMap<>();
-        n.simulated = true;
-        n.hasConsumers = true;
+        var n = FlowLabels.Network.measured();
         for (Cell c : sample.machinery) {
             if (!c.belt() || c.block == junction || c.outputs.isEmpty())
                 continue;
@@ -44,23 +42,10 @@ final class CovePlan {
             int ty = to.terminal() ? c.y + d4y(c.dir) : to.y;
             int kind = c.device() ? Link.SPLITTER : c.block == itemBridge ? (c.link == null ? 3 : 1) : 0;
             Link e = new Link(c.x, c.y, tx, ty, kind, c.rate, 0);
-            n.links.add(e);
-            n.open.add(k);
-            n.rates.put(e, c.rate);
-            if (c.delivery)
-                n.delivery.add(e);
-            if (c.collection)
-                n.exits.add(e);
-            if (c.destination())
-                n.terminals.add(k);
-            if (c.device()) {
-                n.devices.add(k);
+            n.addMeasured(e, c.delivery, c.collection, c.destination(), c.device());
+            if (c.device())
                 for (int i = 1; i < c.outputs.size; i++)
-                    n.forks.computeIfAbsent(k, unused -> new ArrayList<>()).add(key(c.outputs.get(i)));
-            }
-            // Keep both crossing lanes independent.
-            if (kind == 0 && (Math.abs(c.x - tx) + Math.abs(c.y - ty) > 1))
-                n.crossings.add(k);
+                    n.fork(k, key(c.outputs.get(i)));
         }
         labels.prepare(n);
     }
@@ -74,7 +59,7 @@ final class CovePlan {
             return .29f;
         if (c.terminal())
             return .5f;
-        return c.device() ? BranchRenderer.port(c.block, (side - c.dir) & 3) * OverlaySettings.symbolScale : 0;
+        return c.device() ? BranchRenderer.port(c.block, (side - c.dir) & 3) * OverlayDrawing.symbolScale : 0;
     }
 
     void draw(CoveSimulation scene, float left, float bottom, float s, int style, float alpha) {
@@ -85,32 +70,33 @@ final class CovePlan {
                 Fill.square(x + s / 2, y + s / 2, s * .94f);
                 Draw.color(drills, .87f * alpha);
                 Lines.stroke(s * .065f);
-                OverlaySettings.square(x + s / 2, y + s / 2, s * .94f, s);
+                OverlayDrawing.square(x + s / 2, y + s / 2, s * .94f, s);
             }
             if (!c.belt())
                 continue;
             Color color = c.delivery ? path : collector;
             float opacity = .92f * alpha;
             Lines.stroke(s * .065f);
-            if (style == 0) {
+            if (style == OverlaySettings.LEGACY) {
                 Draw.color(color, opacity);
                 for (int i = 0; i < 4; i++)
                     if ((c.exits & (1 << i)) != 0) {
                         Cell target = scene.grid[c.x + d4x(i)][c.y + d4y(i)];
-                        PlacementRenderer.legacyArrow(c.x, c.y, c.x + d4x(i), c.y + d4y(i), s, left - scene.originX * s,
+                        OverlayDrawing.legacyArrow(c.x, c.y, c.x + d4x(i), c.y + d4y(i), s, left - scene.originX * s,
                                 bottom - scene.originY * s, port(c, i), port(target, (i + 2) & 3));
                     }
             }
             Draw.color(color, alpha);
             boolean bridge = c.block == itemBridge;
             if (c.block == junction) {
-                OverlaySettings.junction(style, x, y, s, c.mask, color, Color.orange, opacity);
+                OverlayDrawing.junction(style, x, y, s, c.mask, color, Color.orange, opacity);
                 continue;
             }
-            if (style != 0) {
+            if (style != OverlaySettings.LEGACY) {
                 int mask = c.destination() ? c.mask & ~(1 << c.dir) : c.mask;
-                OverlaySettings.channel(style, x, y, s, mask, c.dir, color, opacity, !bridge && !c.device()
-                        && !c.destination() && (style != 3 || mask != 5 && mask != 10 || (c.x + c.y) % 5 == 0));
+                OverlayDrawing.channel(style, x, y, s, mask, c.dir, color, opacity, !bridge && !c.device()
+                        && !c.destination()
+                        && (style != OverlaySettings.MINIMAL || mask != 5 && mask != 10 || (c.x + c.y) % 5 == 0));
             }
             if (c.device())
                 branches.device(c.block, null, x, y, s, c.dir, style);
@@ -120,7 +106,7 @@ final class CovePlan {
             }
             if (c.destination()) {
                 Draw.color(Color.gold, alpha);
-                if (style != 0)
+                if (style != OverlaySettings.LEGACY)
                     PlannerSprite.arrow.draw(x, y, s, c.dir, style);
                 PlannerSprite.destination.draw(x, y, s, 0);
             }

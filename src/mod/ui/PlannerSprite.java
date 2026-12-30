@@ -15,7 +15,7 @@ import arc.graphics.g2d.TextureRegion;
  * White atlas masks inherit the current plan tint and opacity. One canvas spans
  * one tile unless scaled.
  */
-enum PlannerSprite {
+public enum PlannerSprite {
     junction("junction", true), router("router", true), overflow("overflow-gate", true),
     legacyGate("legacy-overflow-gate"), underflow("underflow-gate", true), sorter("sorter", true),
     inverted("inverted-sorter", true), filter("filter"), bridge("bridge", true), span("span", true),
@@ -45,22 +45,22 @@ enum PlannerSprite {
         return r;
     }
 
-    void draw(float x, float y, float size, int dir) {
+    public void draw(float x, float y, float size, int dir) {
         draw(x, y, size, dir, 0);
     }
 
-    void draw(float x, float y, float size, int dir, int style) {
+    public void draw(float x, float y, float size, int dir, int style) {
         draw(x, y, size, dir, style, null);
     }
 
-    void draw(float x, float y, float size, int dir, int style, Color item) {
+    public void draw(float x, float y, float size, int dir, int style, Color item) {
         if (this != destination && this != output && this != collection && this != largeCollection)
-            size *= OverlaySettings.symbolScale;
+            size *= OverlayDrawing.symbolScale;
         float alpha = Draw.getColor().a;
         int tint = Draw.getColor().rgba8888();
         if (outline != null && OverlaySettings.contrast()) {
-            Draw.color(OverlaySettings.ink, alpha * .54f);
-            TextureRegion mask = style == 3 ? minimalOutline : outline;
+            Draw.color(OverlayDrawing.ink, alpha * .54f);
+            TextureRegion mask = style == OverlaySettings.MINIMAL ? minimalOutline : outline;
             float extent = size * mask.width / standard.width;
             Draw.rect(mask, x, y, extent, extent, dir * 90f);
             Draw.color(tint);
@@ -70,6 +70,6 @@ enum PlannerSprite {
             Draw.rect(filter.standard, x, y, size, size);
             Draw.color(tint);
         }
-        Draw.rect(style == 3 ? minimal : standard, x, y, size, size, dir * 90f);
+        Draw.rect(style == OverlaySettings.MINIMAL ? minimal : standard, x, y, size, size, dir * 90f);
     }
 }
