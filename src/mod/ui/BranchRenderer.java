@@ -36,17 +36,12 @@ final class BranchRenderer {
     }
 
     void device(Block block, Item filter, float x, float y, float s, int dir, int style) {
-        if (filter != null && (block == Blocks.sorter || block == Blocks.invertedSorter)) {
-            var color = Draw.getColor().cpy();
-            Draw.color(filter.color, color.a);
-            PlannerSprite.filter.draw(x, y, s, 0);
-            Draw.color(color);
-        }
         var sprite = block == Blocks.router ? PlannerSprite.router
                 : block == Blocks.overflowGate ? (style == 0 ? PlannerSprite.legacyGate : PlannerSprite.overflow)
                         : block == Blocks.underflowGate ? PlannerSprite.underflow
                                 : block == Blocks.invertedSorter ? PlannerSprite.inverted : PlannerSprite.sorter;
-        sprite.draw(x, y, s, dir, style);
+        boolean sorted = block == Blocks.sorter || block == Blocks.invertedSorter;
+        sprite.draw(x, y, s, dir, style, sorted && filter != null ? filter.color : null);
     }
 
     void bridge(float x, float y, float s, int dir, int style, int length) {
@@ -56,7 +51,7 @@ final class BranchRenderer {
         float dx = arc.math.geom.Geometry.d4x(dir) * s, dy = arc.math.geom.Geometry.d4y(dir) * s;
         float old = Lines.getStroke();
         Lines.stroke(OverlaySettings.stroke(s * (style == 3 ? .045f : .065f)));
-        Lines.line(x + .28f * dx, y + .28f * dy, x + (length - .28f) * dx, y + (length - .28f) * dy, false);
+        OverlaySettings.line(x + .28f * dx, y + .28f * dy, x + (length - .28f) * dx, y + (length - .28f) * dy, s);
         Lines.stroke(old);
         PlannerSprite.span.draw(x + .53f * length * dx, y + .53f * length * dy, s, dir, style);
     }

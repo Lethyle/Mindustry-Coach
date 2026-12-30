@@ -199,7 +199,7 @@ final class PlacementRenderer {
             Fill.square(x, y, hover.size * s / 2);
             Draw.alpha(1f);
             Lines.stroke(OverlaySettings.stroke(.075f * s));
-            Lines.square(x, y, hover.size * s / 2);
+            OverlaySettings.square(x, y, hover.size * s / 2, s);
             if (hover.rotation >= 0) {
                 Draw.color(legal ? path : Color.scarlet);
                 arrow(hover.x, hover.y, hover.tx(), hover.ty(), s);
@@ -371,7 +371,7 @@ final class PlacementRenderer {
                             Fill.square(x, y, radius);
                         }
                         Draw.color(tint, .87f);
-                        Lines.square(x, y, radius);
+                        OverlaySettings.square(x, y, radius, s);
                     }
                     if (output == null)
                         continue;
@@ -611,7 +611,7 @@ final class PlacementRenderer {
         var block = layout.devices.get(device);
         int dir = inputs.get(key, 0);
         int relative = (side - dir) & 3;
-        return block == null ? fallback : BranchRenderer.port(block, relative);
+        return block == null ? fallback : BranchRenderer.port(block, relative) * OverlaySettings.symbolScale;
     }
 
     private void arrow(int x, int y, int tx, int ty, float s) {
@@ -628,7 +628,7 @@ final class PlacementRenderer {
         if (length <= 0)
             return;
         float sx = (x + ux * start) * s, sy = (y + uy * start) * s;
-        Lines.line(sx, sy, (tx - ux * end) * s, (ty - uy * end) * s, false);
+        OverlaySettings.line(sx, sy, (tx - ux * end) * s, (ty - uy * end) * s, s);
         if (start == 0f)
             Fill.square(sx, sy, Lines.getStroke() * .5f);
         if (length < .5f)

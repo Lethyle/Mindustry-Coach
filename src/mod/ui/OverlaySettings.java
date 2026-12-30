@@ -19,6 +19,15 @@ import mindustry.ui.*;
 import mindustry.ui.dialogs.SettingsMenuDialog.SettingsTable;
 
 public final class OverlaySettings {
+    private static final String CONTRAST = "coach-high-contrast";
+    private static final float borderOpacity = .38f;
+    static final Color ink = Color.valueOf("25272d");
+    static final float symbolScale = 1.15f;
+
+    static boolean contrast() {
+        return Core.settings.getBool(CONTRAST, true);
+    }
+
     private static final String STYLE = "coach-overlay-style", FLOW = "coach-flow-mode";
     private static final String[] styles = { "Legacy", "Outlined", "Tinted", "Minimal" };
     private static final String[] modes = { "Hidden", "Outputs only", "Junctions", "Important values", "Detailed" };
@@ -61,6 +70,12 @@ public final class OverlaySettings {
                                 cards.row();
                         }
                     }).row();
+                }
+            });
+            t.pref(new SettingsTable.Setting(CONTRAST) {
+                public void add(SettingsTable table) {
+                    table.check("High contrast", contrast(), enabled -> Core.settings.put(CONTRAST, enabled)).padTop(10)
+                            .row();
                 }
             });
             t.pref(new SettingsTable.Setting(FLOW) {
@@ -111,6 +126,50 @@ public final class OverlaySettings {
             if (scale > 0f)
                 width = Math.min(s * .16f, Math.max(1, Math.round(width * scale)) / scale);
         }
+        if (contrast()) {
+            Draw.color(ink, alpha * borderOpacity);
+            perimeter(x, y, s, mask, r, width + 2 * rim(s));
+            Draw.color(color, alpha);
+        }
+        perimeter(x, y, s, mask, r, width);
+        Lines.stroke(width);
+        if (mark)
+            PlannerSprite.arrow.draw(x, y, s, dir, style);
+    }
+
+    private static float rim(float s) {
+        float scale = Math.abs(Draw.proj().val[arc.math.Mat.M00]) * Core.graphics.getBackBufferWidth() * .5f;
+        return scale > 0 && !mod.compat.DepthustryView.terrainStrokes() ? Math.min(.03f * s, 1f / scale) : .016f * s;
+    }
+
+    static void square(float x, float y, float radius, float tile) {
+        if (contrast()) {
+            float stroke = Lines.getStroke();
+            int tint = Draw.getColor().rgba8888();
+            float edge = Math.min(rim(tile), Math.max(0, tile * .06f - stroke / 2));
+            Draw.color(ink, Draw.getColor().a * .28f);
+            Lines.stroke(edge);
+            Lines.square(x, y, radius + (stroke + edge) * .5f);
+            Draw.color(tint);
+            Lines.stroke(stroke);
+        }
+        Lines.square(x, y, radius);
+    }
+
+    static void line(float x, float y, float tx, float ty, float tile) {
+        if (contrast()) {
+            float stroke = Lines.getStroke();
+            int tint = Draw.getColor().rgba8888();
+            Draw.color(ink, Draw.getColor().a * borderOpacity);
+            Lines.stroke(stroke + 2 * rim(tile));
+            Lines.line(x, y, tx, ty, false);
+            Draw.color(tint);
+            Lines.stroke(stroke);
+        }
+        Lines.line(x, y, tx, ty, false);
+    }
+
+    private static void perimeter(float x, float y, float s, int mask, float r, float width) {
         float inner = r - width * .5f, outer = Math.min(s * .5f, r + width * .5f);
         // Overlapping translucent strokes darken corner joins.
         for (int i = 0; i < 4; i++) {
@@ -130,9 +189,6 @@ public final class OverlaySettings {
                     y + dy * inner + dx * next, x + dx * end - dy * next, y + dy * end + dx * next,
                     x + dx * end - dy * start, y + dy * end + dx * start);
         }
-        Lines.stroke(width);
-        if (mark)
-            PlannerSprite.arrow.draw(x, y, s, dir, style);
     }
 
     private static final class Sample extends Element {
@@ -165,9 +221,9 @@ public final class OverlaySettings {
             if (id == 0) {
                 Draw.color(c, parentAlpha);
                 Lines.stroke(.07f * s);
-                Lines.line(a - s * .5f, b, a + (dir == 0 ? s * .5f : 0), b);
+                line(a - s * .5f, b, a + (dir == 0 ? s * .5f : 0), b, s);
                 if (dir == 3)
-                    Lines.line(a, b, a, b - s * .5f);
+                    line(a, b, a, b - s * .5f, s);
             } else
                 channel(id, a, b, s, mask, dir, c, parentAlpha, text == null && (id != 3 || i % 3 == 1));
             if (text != null)

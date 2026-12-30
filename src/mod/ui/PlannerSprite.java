@@ -7,6 +7,7 @@
 package mod.ui;
 
 import arc.Core;
+import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
 
@@ -20,7 +21,7 @@ enum PlannerSprite {
     bridge("bridge", true), span("span", true), arrow("arrow", true), triangle("triangle"), destination("destination"),
     collection("collection"), largeCollection("collection-large"), output("output");
 
-    private final TextureRegion standard, minimal;
+    private final TextureRegion standard, minimal, outline, minimalOutline;
 
     PlannerSprite(String name) {
         this(name, false);
@@ -29,6 +30,8 @@ enum PlannerSprite {
     PlannerSprite(String name, boolean thin) {
         standard = Core.atlas.find("mindustry-coach-planner-" + name);
         minimal = thin ? Core.atlas.find("mindustry-coach-planner-minimal-" + name) : standard;
+        outline = name.equals("filter") ? null : Core.atlas.find("mindustry-coach-planner-" + name + "-outline");
+        minimalOutline = thin ? Core.atlas.find("mindustry-coach-planner-minimal-" + name + "-outline") : outline;
     }
 
     void draw(float x, float y, float size, int dir) {
@@ -36,6 +39,26 @@ enum PlannerSprite {
     }
 
     void draw(float x, float y, float size, int dir, int style) {
+        draw(x, y, size, dir, style, null);
+    }
+
+    void draw(float x, float y, float size, int dir, int style, Color item) {
+        if (this != destination && this != output && this != collection && this != largeCollection)
+            size *= OverlaySettings.symbolScale;
+        float alpha = Draw.getColor().a;
+        int tint = Draw.getColor().rgba8888();
+        if (outline != null && OverlaySettings.contrast()) {
+            Draw.color(OverlaySettings.ink, alpha * .54f);
+            TextureRegion mask = style == 3 ? minimalOutline : outline;
+            float extent = size * mask.width / standard.width;
+            Draw.rect(mask, x, y, extent, extent, dir * 90f);
+            Draw.color(tint);
+        }
+        if (item != null) {
+            Draw.color(item, alpha);
+            Draw.rect(filter.standard, x, y, size, size);
+            Draw.color(tint);
+        }
         Draw.rect(style == 3 ? minimal : standard, x, y, size, size, dir * 90f);
     }
 }
