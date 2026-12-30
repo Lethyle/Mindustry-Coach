@@ -5,6 +5,20 @@ Run these commands from the repository root with JDK 17. On Windows use
 test dependencies and the pinned Mindustry desktop JAR. To use a local
 game installation, add `-PmindustryJar=/path/to/desktop.jar`.
 
+## Run everything
+
+Run `./gradlew testAll` (Windows PowerShell `.\gradlew.bat testAll`) on a
+desktop with a working display and OpenGL. This runs all four checks fresh,
+reuses unchanged compiled classes and opens Mindustry in an isolated profile.
+No separate `clean` is needed.
+
+The terminal summary shows unit and integration results, completed benchmarks,
+verified capture count and elapsed time. If a task fails, Gradle reports the
+failure instead of printing a success summary. For headless environments,
+use the CI command below.
+
+## Individual checks and CI
+
 | Command | Coverage |
 | --- | --- |
 | `./gradlew test` | Routing, geometry, fixture replay, settings and label placement |

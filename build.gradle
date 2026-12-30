@@ -157,7 +157,7 @@ def visualPlugin = tasks.register("visualPlugin", Jar) {
     from "tests/visual/mod.hjson"
 }
 
-tasks.register("visualTest", Exec) {
+def visualTest = tasks.register("visualTest", Exec) {
     group = "verification"
     description = "Capture all settings combinations in desktop Mindustry"
     dependsOn jar, visualPlugin
@@ -176,7 +176,45 @@ tasks.register("visualTest", Exec) {
         new File(profile, "preview-test").text = "isolated"
     }
     doLast {
-        if (!new File(profile, "verified").exists() || fileTree(profile).matching { include "*.png" }.files.size() != 21)
+        ext.captureCount = fileTree(profile).matching { include "*.png" }.files.size()
+        if (!new File(profile, "verified").exists() || captureCount != 21)
             throw new GradleException("Incomplete preview captures")
+    }
+}
+
+// Use this invocation's results only. Standalone tasks keep their normal caching.
+def suites = [test: 'Unit tests', integrationTest: 'Integration tests', benchmark: 'Benchmarks']
+def results = [:]
+def started = System.nanoTime()
+def testAll = tasks.register('testAll') {
+    group = 'verification'
+    description = 'Run fresh unit, integration, benchmark and desktop visual checks'
+    dependsOn suites.keySet(), visualTest
+    doLast {
+        def captures = visualTest.get().ext
+        if (!results.keySet().containsAll(suites.keySet()) || !captures.has('captureCount'))
+            throw new GradleException('Incomplete testAll run. Run without task exclusions.')
+        logger.lifecycle('\nMindustry Coach - Test Summary')
+        suites.each { id, label ->
+            def result = results[id]
+            def verb = id == 'benchmark' ? 'completed' : 'passed'
+            def skipped = result.skippedTestCount ? ", ${result.skippedTestCount} skipped" : ''
+            logger.lifecycle(String.format('  %-20s %d %s%s', label, result.successfulTestCount, verb, skipped))
+        }
+        logger.lifecycle(String.format('  %-20s %d captured', 'Visual captures', captures.captureCount))
+        logger.lifecycle(String.format('  %-20s %.1f s', 'Total duration', (System.nanoTime() - started) / 1e9))
+        logger.lifecycle('All checks passed.')
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.hasTask(testAll.get())) return
+    suites.keySet().each { id ->
+        tasks.named(id, Test).get().with {
+            outputs.upToDateWhen { false }
+            afterSuite { descriptor, result ->
+                if (!descriptor.parent) results[id] = result
+            }
+        }
     }
 }
