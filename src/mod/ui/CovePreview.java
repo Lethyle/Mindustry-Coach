@@ -64,12 +64,8 @@ final class CovePreview extends Element {
     }
 
     private void prepareClouds() {
-        if (clouds == null) {
-            Texture noise = new Texture(Core.files.internal("sprites/clouds.png"));
-            noise.setFilter(Texture.TextureFilter.linear);
-            noise.setWrap(Texture.TextureWrap.repeat);
-            clouds = new TextureRegion(noise);
-        }
+        if (clouds == null)
+            clouds = new TextureRegion(Core.assets.get("sprites/clouds.png", Texture.class));
     }
 
     void preload() {
@@ -129,31 +125,41 @@ final class CovePreview extends Element {
         built = value;
     }
 
-    void close() {
-        if (clouds != null)
-            clouds.texture.dispose();
-        clouds = null;
-        if (terrain != null)
-            terrain.dispose();
-        terrain = null;
+    private boolean closing;
+
+    void shown() {
+        if (closing)
+            close();
+    }
+
+    void hidden() {
+        if (frame == null)
+            return;
+        closing = true;
+        Core.app.post(this::finishClose);
+    }
+
+    private void finishClose() {
+        if (!closing)
+            return;
+        // The dialog keeps drawing until its hide animation removes it.
+        if (Vars.ui.settings.isShown()) {
+            Core.app.post(this::finishClose);
+            return;
+        }
+        close();
+    }
+
+    private void close() {
+        closing = false;
         if (frame != null)
             frame.dispose();
         if (glow != null)
             glow.dispose();
-        if (planShadows != null)
-            planShadows.dispose();
-        if (builtShadows != null)
-            builtShadows.dispose();
         if (sea != null)
             sea.dispose();
-        if (waves != null)
-            waves.dispose();
-        if (darkness != null)
-            darkness.dispose();
-        planShadows = builtShadows = darkness = null;
         sea = null;
         waterReady = false;
-        waves = null;
         frame = null;
         glow = null;
         if (scene != null)
@@ -162,6 +168,20 @@ final class CovePreview extends Element {
         time = 0;
         hover = -1;
         built = false;
+    }
+
+    void dispose() {
+        close();
+        if (terrain != null)
+            terrain.dispose();
+        if (planShadows != null)
+            planShadows.dispose();
+        if (builtShadows != null)
+            builtShadows.dispose();
+        if (waves != null)
+            waves.dispose();
+        if (darkness != null)
+            darkness.dispose();
     }
 
     private boolean showBuilt() {
@@ -264,7 +284,7 @@ final class CovePreview extends Element {
         TextureRegion[] variants = b.variantRegions;
         TextureRegion r = variants == null || variants.length == 0 ? b.region
                 : variants[Mathf.randomSeed(Point2.pack(c.x, c.y), 0, variants.length - 1)];
-        terrain.add(r, px(c) - 16, py(c) - 16, 32, 32);
+        sprite(r, c);
     }
 
     private final arc.struct.ObjectMap<Block, TextureRegion[][]> edges = new arc.struct.ObjectMap<>();
@@ -290,7 +310,7 @@ final class CovePreview extends Element {
                 parts = edge.split(edge.width / 3, edge.height / 3);
                 edges.put(other, parts);
             }
-            terrain.add(parts[1 - dx][1 + dy], px(c) - 16, py(c) - 16, 32, 32);
+            sprite(parts[1 - dx][1 + dy], c);
         }
     }
 
@@ -330,10 +350,25 @@ final class CovePreview extends Element {
         }
     }
 
+    private int terrainSprites;
+
+    private void sprite(TextureRegion region, Cell c) {
+        if (terrain == null)
+            terrainSprites++;
+        else
+            terrain.add(region, px(c) - 16, py(c) - 16, 32, 32);
+    }
+
     private void cacheTerrain() {
-        // Base, eight possible edge pieces, ore, scenery and water displacement margin.
-        terrain = new SpriteCache(scene.tiles.size * 12, false);
-        terrain.beginCache();
+        terrainSprites = 0;
+        terrainLayers();
+        terrain = new SpriteCache(terrainSprites + 1, false);
+        terrainLayers();
+    }
+
+    private void terrainLayers() {
+        if (terrain != null)
+            terrain.beginCache();
         for (Cell c : scene.tiles) {
             if (!((Floor) c.floor).isLiquid)
                 tile(c.floor, c);
@@ -343,13 +378,17 @@ final class CovePreview extends Element {
         for (Cell c : scene.tiles)
             if (c.ore != air)
                 tile(c.ore, c);
-        landLayer = terrain.endCache();
-        terrain.beginCache();
+        if (terrain != null) {
+            landLayer = terrain.endCache();
+            terrain.beginCache();
+        }
         for (Cell c : scene.tiles)
             if (c.block == sandWall || c.block == sandBoulder || c.block == scrapWall)
                 tile(c.block, c);
-        rockLayer = terrain.endCache();
-        terrain.beginCache();
+        if (terrain != null) {
+            rockLayer = terrain.endCache();
+            terrain.beginCache();
+        }
         for (Cell c : scene.tiles) {
             if (!((Floor) c.floor).isLiquid) {
                 // Water displacement samples horizontally beyond the last wet tile.
@@ -367,7 +406,8 @@ final class CovePreview extends Element {
             tile(c.floor, c);
             shore(c, false);
         }
-        waterLayer = terrain.endCache();
+        if (terrain != null)
+            waterLayer = terrain.endCache();
     }
 
     private void layer(int id) {
