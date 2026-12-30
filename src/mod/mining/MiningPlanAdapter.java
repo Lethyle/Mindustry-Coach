@@ -17,6 +17,7 @@ final class MiningPlanAdapter {
         List<PlanStep> steps = new ArrayList<>();
         for (int[] p : layout.drills)
             steps.add(new PlanStep(layout.drill, p[0], p[1]));
+        steps.sort(Comparator.comparingInt((PlanStep step) -> step.y).thenComparingInt(step -> step.x));
         mod.planning.layout.ItemRoutes.appendSteps(layout.links, steps, belt);
         if (!layout.devices.isEmpty())
             steps.replaceAll(s -> {

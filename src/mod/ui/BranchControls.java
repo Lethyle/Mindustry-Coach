@@ -182,6 +182,8 @@ final class BranchControls {
     private void showDevices() {
         branchMenu = new Table(PlannerButtons.frame);
         branchMenu.margin(7);
+        branchMenu.defaults().pad(2);
+        var names = new java.util.LinkedHashMap<arc.scene.ui.Button, String>();
         for (var block : renderer.gesture.devices()) {
             var button = branchMenu.button(new TextureRegionDrawable(block.uiIcon), PlannerButtons.icon, 25, () -> {
                 if (block instanceof mindustry.world.blocks.distribution.Sorter)
@@ -189,21 +191,40 @@ final class BranchControls {
                 else
                     accept.accept(block);
             }).size(42).get();
-            var tooltip = new arc.scene.ui.Tooltip(t -> t.background(Styles.black6).margin(4).add(block.localizedName));
-            tooltip.getContainer().update(() -> {
-                var box = tooltip.getContainer();
-                var point = button.localToStageCoordinates(new arc.math.geom.Vec2(button.getWidth() / 2, 0));
-                HudPlacement.place(box,
-                        arc.math.Mathf.clamp(point.x - box.getWidth() / 2, 0, Core.scene.getWidth() - box.getWidth()),
-                        point.y >= box.getHeight() + 4 ? point.y - box.getHeight() - 4
-                                : point.y + button.getHeight() + 4);
-            });
-            button.addListener(tooltip);
+            names.put(button, block.localizedName);
         }
-        branchMenu.button(Icon.cancel, PlannerButtons.icon, 16, cancel).size(42).tooltip("Cancel branch");
+        names.put(branchMenu.button(Icon.cancel, PlannerButtons.icon, 16, cancel).size(42).get(), "Cancel branch");
         branchMenu.pack();
+        addCaption(branchMenu, names);
         root.get().addChild(branchMenu);
         positionBranch();
+    }
+
+    private static void addCaption(Table menu, java.util.Map<arc.scene.ui.Button, String> names) {
+        var box = new Table(Styles.black6);
+        box.touchable = arc.scene.event.Touchable.disabled;
+        box.visible = false;
+        var label = box.margin(4).add("").get();
+        menu.addChild(box);
+        menu.update(() -> {
+            for (var entry : names.entrySet()) {
+                var button = entry.getKey();
+                if (!button.isOver())
+                    continue;
+                if (!entry.getValue().contentEquals(label.getText())) {
+                    label.setText(entry.getValue());
+                    box.pack();
+                }
+                float x = button.x + (button.getWidth() - box.getWidth()) / 2;
+                float gap = Scl.scl(4);
+                float y = menu.y >= box.getHeight() + gap ? -box.getHeight() - gap : menu.getHeight() + gap;
+                HudPlacement.place(box,
+                        Mathf.clamp(x, -menu.x, Math.max(0, Core.scene.getWidth() - box.getWidth()) - menu.x), y);
+                box.visible = true;
+                return;
+            }
+            box.visible = false;
+        });
     }
 
     void positionBranch() {

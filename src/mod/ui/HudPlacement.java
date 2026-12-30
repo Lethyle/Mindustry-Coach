@@ -25,7 +25,8 @@ final class HudPlacement {
     private boolean recalling;
     private float targetX, targetY, startX, startY, progress = 1;
 
-    void recall(float x, float y) {
+    void recall(float x, float y, boolean animate) {
+        progress = animate ? 0 : 1;
         targetX = x;
         targetY = y;
         recalling = true;
@@ -153,11 +154,6 @@ final class HudPlacement {
             moved = true;
             startX = toolbar.x;
             startY = toolbar.y;
-            if (startX + 2 * halfW <= 0 || startX >= sw || startY + 2 * halfH <= 0 || startY >= sh) {
-                startX = x;
-                startY = y - Scl.scl(12);
-            }
-            progress = 0;
             recalling = false;
         }
 

@@ -236,7 +236,7 @@ final class MiningPanel {
                     .checked(b -> hud.anchor != null && !hud.renderer.debug.active())
                     .disabled(b -> HeatmapGenerator.layout.plan == null || HeatmapGenerator.layout.key() == null)
                     .tooltip(
-                            "Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor in single-player.")
+                            "Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor.")
                     .minWidth(0).height(40).growX();
             row.button("Dismiss", PlannerButtons.text, () -> catalog.dismiss(catalog.current()))
                     .disabled(b -> !showPlan).tooltip("Dismiss this recommendation").minWidth(0).height(40).growX();
