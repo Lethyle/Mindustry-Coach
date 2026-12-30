@@ -22,7 +22,8 @@ final class MiningVariants {
 
     private static LayoutGrid variant(LayoutGrid site, byte[] baseline) throws java.io.IOException {
         LayoutGrid g = LayoutFixture.read(new java.io.ByteArrayInputStream(baseline)).grid;
-        // Only this operation changes across variants of a single snapshot.
+        // Live editing also needs the selected block.
+        g.belt = site.belt;
         g.neighbor = site.neighbor;
         g.additionalNeighbors.addAll(site.additionalNeighbors);
         g.cancelled = site.cancelled;
@@ -83,7 +84,8 @@ final class MiningVariants {
             choice.options = options;
     }
 
-    // Closing the gap in a trial leaves installed belt capacity and direction unchanged.
+    // Closing the gap in a trial leaves installed belt capacity and direction
+    // unchanged.
     private static boolean besideBelts(LayoutGrid g) {
         BitSet gap = new BitSet();
         for (int p = 0; p < g.size; p++) {

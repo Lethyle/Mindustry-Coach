@@ -103,6 +103,7 @@ final class MiningReplan {
             List<ProductionGraph> seeds = new ArrayList<>(retained);
             if (!locked && !q.modular) {
                 var local = LayoutFixture.read(new java.io.ByteArrayInputStream(fixture)).grid;
+                local.belt = site.belt;
                 local.cancelled = site.cancelled;
                 var independent = new LayoutSearch(local).collect(vein.tiles.size(), face);
                 if (independent.placements.size() == site.fixed.size() && !independent.links.isEmpty())
