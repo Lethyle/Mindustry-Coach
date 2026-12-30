@@ -57,16 +57,6 @@ public class TileInspector {
         public String note;
     }
 
-    /**
-     * Detects the build orientation for a tile using `tile.build.rotation`. Returns
-     * null when the tile or its building is absent.
-     */
-    public static Integer detectOrientation(Tile tile) {
-        if (tile == null || tile.build == null)
-            return null;
-        return tile.build.rotation;
-    }
-
     public TileInspector() {
         Events.on(WorldLoadEvent.class, e -> performTileCheck());
         Log.info("CheckTiles: initialized (listening for world loads)");

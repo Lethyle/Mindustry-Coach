@@ -88,15 +88,6 @@ final class MiningPanel {
         return layout.forks.containsKey(arc.math.geom.Point2.pack(e.x, e.y)) ? "Merged" : "Available";
     }
 
-    private String outputHint(mod.mining.MiningLayout layout, mod.planning.layout.ProductionGraph.Link e) {
-        var d = layout.assignments.getOrDefault(arc.math.geom.Point2.pack(e.x, e.y), layout.destination);
-        String target = !layout.connected(e) ? inactive(layout, e)
-                : d == null ? "Core"
-                        : (d.building == null ? "Tile" : d.building.block.localizedName) + "  " + d.x + ", " + d.y;
-        return target + "\nClick to pin, Shift-click to group."
-                + (layout.deliveryOnly || !layout.connected(e) ? "" : "\nRight-click to disconnect.");
-    }
-
     static final int caseRowHeight = 46 + 2 * 6;
 
     void buildPanel(int w, int h, PlanDetails summary, boolean showPlan) {
@@ -235,9 +226,8 @@ final class MiningPanel {
             row.button("Tools", mindustry.ui.Styles.togglet, hud::toggleToolbar)
                     .checked(b -> hud.anchor != null && !hud.renderer.debug.active())
                     .disabled(b -> HeatmapGenerator.layout.plan == null || HeatmapGenerator.layout.key() == null)
-                    .tooltip(
-                            "Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor.")
-                    .minWidth(0).height(40).growX();
+                    .tooltip("Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor.").minWidth(0)
+                    .height(40).growX();
             row.button("Dismiss", PlannerButtons.text, () -> catalog.dismiss(catalog.current()))
                     .disabled(b -> !showPlan).tooltip("Dismiss this recommendation").minWidth(0).height(40).growX();
         }).growX().row();

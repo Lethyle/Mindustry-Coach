@@ -28,18 +28,17 @@ public class GameGUI implements InputProcessor {
     final PlanBrowser browser = new PlanBrowser(renderer);
     private Table root, tab;
     Table panel, toolbar, drillMenu;
-    private final EditGesture drag = new EditGesture(renderer, (x, y, snap) -> DestinationPicker.at(x, y, snap, -1),
+    final EditGesture drag = new EditGesture(renderer, (x, y, snap) -> DestinationPicker.at(x, y, snap, -1),
             this::cancelBelt);
-    private final BranchControls branches = new BranchControls(renderer, () -> root, this::acceptBelt,
-            this::cancelBelt);
-    private mod.planning.layout.ProductionGraph.Link tappedOutput;
+    final BranchControls branches = new BranchControls(renderer, () -> root, this::acceptBelt, this::cancelBelt);
+    mod.planning.layout.ProductionGraph.Link tappedOutput;
 
     // The gameplay input lock also suspends camera follow.
     private final arc.func.Boolp editingLock = () -> renderer.gesture != null && !branches.open() && root != null
             && !Vars.state.isMenu() && !mod.TileDetection.pvp();
     private mindustry.input.InputHandler lockedInput;
 
-    private void cancelBelt() {
+    void cancelBelt() {
         if (drag.draggingBelt)
             hoverLayout = null;
         branches.close();
@@ -48,7 +47,7 @@ public class GameGUI implements InputProcessor {
         tappedOutput = null;
     }
 
-    private void acceptBelt(mindustry.world.Block device) {
+    void acceptBelt(mindustry.world.Block device) {
         var edit = renderer.gesture;
         boolean selectingDevice = branches.selectingDevice;
         cancelBelt();
@@ -74,7 +73,7 @@ public class GameGUI implements InputProcessor {
     }
 
     String anchor;
-    private String savedAnchor;
+    String savedAnchor;
 
     void toggleToolbar() {
         tools.palette = false;
@@ -112,7 +111,7 @@ public class GameGUI implements InputProcessor {
     final HudPlacement placement = new HudPlacement();
     private float slide;
     boolean aiming;
-    private int rotation;
+    int rotation;
 
     mindustry.world.blocks.distribution.Conveyor belt() {
         return catalog.belt == null ? (mindustry.world.blocks.distribution.Conveyor) mindustry.content.Blocks.conveyor
@@ -133,7 +132,7 @@ public class GameGUI implements InputProcessor {
         return DestinationPicker.at(x, y, snap, rotation);
     }
 
-    private void preview(int x, int y) {
+    void preview(int x, int y) {
         renderer.hover = destinationAt(x, y, true);
         if (renderer.hover == null)
             return;
@@ -178,7 +177,7 @@ public class GameGUI implements InputProcessor {
     private final MiningPanel sidebar = new MiningPanel(this);
     private long version;
     boolean expanded, picking;
-    private boolean held, clicked;
+    private final PlannerInput input = new PlannerInput(this);
     private Object last, lastRates;
     int state = -1;
 
@@ -212,7 +211,8 @@ public class GameGUI implements InputProcessor {
             return;
         aim(false);
         selectVein = null;
-        expanded = picking = held = clicked = false;
+        expanded = picking = false;
+        input.reset();
         state = -1;
         anchor = savedAnchor = null;
         slide = 0;
@@ -289,7 +289,7 @@ public class GameGUI implements InputProcessor {
         last = null;
     }
 
-    private boolean available() {
+    boolean available() {
         return !mod.TileDetection.pvp() && root != null && Vars.ui.hudfrag.shown && !Vars.state.isMenu()
                 && !Core.scene.hasDialog() && !Core.scene.hasKeyboard();
     }
@@ -318,9 +318,12 @@ public class GameGUI implements InputProcessor {
             setMiningCursor(false);
     }
 
+    private static final arc.input.KeyBind[] movementBindings = new arc.input.KeyBind[] {
+            mindustry.input.Binding.mouseMove, mindustry.input.Binding.pan, mindustry.input.Binding.moveX,
+            mindustry.input.Binding.moveY, mindustry.input.Binding.detachCamera };
+
     boolean movementInput(KeyCode key) {
-        for (var binding : new arc.input.KeyBind[] { mindustry.input.Binding.mouseMove, mindustry.input.Binding.pan,
-                mindustry.input.Binding.moveX, mindustry.input.Binding.moveY, mindustry.input.Binding.detachCamera }) {
+        for (var binding : movementBindings) {
             var axis = binding.value;
             if (axis != null && (key == axis.key || key == axis.min || key == axis.max))
                 return true;
@@ -330,268 +333,22 @@ public class GameGUI implements InputProcessor {
 
     @Override
     public boolean keyDown(KeyCode key) {
-        if (!available())
-            return false;
-        if (key == KeyCode.backtick && !Core.input.ctrl() && !Core.input.alt() && !Core.input.shift()
-                && !Core.input.keyDown(KeyCode.mouseLeft) && !placement.holdingToolbar && !picking && !aiming
-                && !branches.open() && renderer.gesture == null && !renderer.debug.active() && renderer.planRequested()
-                && renderer.visible() && HeatmapGenerator.layout.plan != null
-                && HeatmapGenerator.layout.key() != null) {
-            placement.recall(Core.input.mouseX(), Core.input.mouseY(), anchor != null && toolbar.visible);
-            tools.palette = false;
-            anchor = savedAnchor = HeatmapGenerator.layout.key();
-            return true;
-        }
-        if (renderer.gesture != null && key == KeyCode.escape) {
-            cancelBelt();
-            return true;
-        }
-        if (aiming && movementInput(key))
-            return false;
-        if (aiming && key == KeyCode.escape) {
-            aim(false);
-            return true;
-        }
-        if (renderer.planRequested() && renderer.visible() && !picking && !aiming && !renderer.debug.active()
-                && Core.input.ctrl() && (key == KeyCode.z || key == KeyCode.y))
-            return renderer.gesture != null || HeatmapGenerator.history(key == KeyCode.y);
-        if (key == KeyCode.p && Core.input.ctrl()) {
-            if (!held)
-                pick();
-            held = true;
-            return true;
-        }
-        if (key == KeyCode.escape && (picking || anchor != null)) {
-            picking = false;
-            setMiningCursor(false);
-            anchor = null;
-            tools.palette = false;
-            return true;
-        }
-        return false;
+        return input.keyDown(key);
     }
 
     @Override
     public boolean keyUp(KeyCode key) {
-        if (key != KeyCode.p || !held)
-            return false;
-        held = false;
-        return true;
+        return input.keyUp(key);
     }
 
     @Override
     public boolean touchDown(int x, int y, int pointer, KeyCode button) {
-        boolean handled = press(x, y, pointer, button);
-        String result = handled ? "handled"
-                : !available() ? "ui-busy"
-                        : Core.scene.hasMouse(x, y) ? "over-ui"
-                                : Vars.control.input.block != null ? "building-selected"
-                                        : HeatmapGenerator.awaitingPlan() ? "pending"
-                                                : renderer.debug.active() ? "debug" : "pass";
-        renderer.debug.record("down " + pointer + " " + button, x, y, result);
-        return handled;
-    }
-
-    private boolean press(int x, int y, int pointer, KeyCode button) {
-        if (!available() || Core.scene.hasMouse(x, y) || pointer != 0)
-            return false;
-        if (renderer.gesture != null) {
-            cancelBelt();
-            return true;
-        }
-        if (aiming)
-            return pressDestination(x, y, button);
-        var layout = HeatmapGenerator.layout;
-        if (!picking && renderer.planRequested() && !renderer.debug.active() && renderer.visible() && layout.editable()
-                && (button == KeyCode.mouseLeft || button == KeyCode.mouseRight)
-                && (!movementInput(button) || Core.input.alt() || button == KeyCode.mouseLeft && Core.input.ctrl()))
-            return pressBelt(layout, x, y, button);
-        return pressVein(x, y, button);
-    }
-
-    private boolean pressDestination(int x, int y, KeyCode button) {
-        // Preserve movement bindings even when they use a mouse button.
-        if (movementInput(button) && !(button == KeyCode.mouseLeft && Core.input.alt()))
-            return false;
-        if (button == KeyCode.mouseRight)
-            aim(false);
-        else if (button == KeyCode.mouseLeft) {
-            clicked = true;
-            preview(x, y);
-            if (renderer.hover != null && renderer.legal) {
-                var destination = renderer.hover;
-                aim(false);
-                var current = HeatmapGenerator.layout;
-                if (current.editable())
-                    HeatmapGenerator.edit(-1, current.connectedCount(), destination, renderer.pinnedExits());
-                else {
-                    catalog.delivery = destination;
-                    HeatmapGenerator.refreshSelection();
-                }
-            } else
-                mod.ui.PlannerNotice.show("Choose a clear output tile or a friendly building", 2f);
-        } else
-            return false;
-        return true;
-    }
-
-    private boolean pressBelt(mod.mining.MiningLayout layout, int x, int y, KeyCode button) {
-        var point = Core.input.mouseWorld(x, y);
-        var tile = Vars.world.tileWorld(point.x, point.y);
-        if (button == KeyCode.mouseRight && tile != null && layout.handEdited) {
-            var removed = mod.mining.ConveyorEdit.removeBranch(layout, tile.x, tile.y);
-            if (removed != null) {
-                if (!HeatmapGenerator.applyEdit(layout, removed))
-                    PlannerNotice.show("Branch changed", 2f);
-                return true;
-            }
-        }
-        if (button == KeyCode.mouseLeft && tile != null && Vars.control.input.block == null
-                && !HeatmapGenerator.awaitingPlan()) {
-            // Consume the prepared splice once. A gesture mutates its search state.
-            if (!Core.input.ctrl() && hoverLayout == layout && hoverTile == tile.pos() && hoverEdit != null
-                    && hoverEdit.current() && !mod.planning.QueueTiles.contains(tile.pos())) {
-                renderer.gesture = hoverEdit;
-            } else
-                renderer.gesture = mod.mining.ConveyorEdit.begin(layout, tile.x, tile.y, Core.input.ctrl());
-            if (renderer.gesture != null) {
-                if (renderer.gesture.branch && mod.mining.ConveyorEdit.branchHint() != null) {
-                    PlannerNotice.show(mod.mining.ConveyorEdit.branchHint(), 2f);
-                    cancelBelt();
-                    clicked = true;
-                    return true;
-                }
-                renderer.displayed = null;
-                drag.press(x, y);
-                renderer.gesture.slide = !Core.input.alt();
-                tappedOutput = renderer.outputAt(tile.x, tile.y);
-                return true;
-            }
-        }
-        if (Vars.control.input.block != null)
-            return false;
-        for (var o : layout.graph().outputs)
-            if (tile != null && o.exit == renderer.owner(renderer.outputAt(tile.x, tile.y))) {
-                if (button == KeyCode.mouseRight)
-                    disconnect(layout, o.exit);
-                else
-                    renderer.pin(renderer.outputAt(tile.x, tile.y));
-                clicked = button == KeyCode.mouseLeft;
-                return true;
-            }
-        return pressVein(x, y, button);
-    }
-
-    private boolean pressVein(int x, int y, KeyCode button) {
-        if (!picking && anchor == null)
-            return false;
-        if (button == KeyCode.mouseRight) {
-            picking = false;
-            setMiningCursor(false);
-            anchor = null;
-            tools.palette = false;
-            return true;
-        }
-        if (!picking || button != KeyCode.mouseLeft)
-            return false;
-        clicked = true;
-        var point = Core.input.mouseWorld(x, y);
-        var tile = Vars.world.tileWorld(point.x, point.y);
-        if (tile != null && tile.drop() != null) {
-            boolean researched = false;
-            for (var b : Vars.content.blocks())
-                if (b instanceof Drill && mod.mining.MiningDemand.available(b)
-                        && mod.mining.MiningDemand.compatible((Drill) b, tile.drop())) {
-                    researched = true;
-                    break;
-                }
-            if (!researched) {
-                PlannerNotice.show(
-                        "No available drill for " + tile.drop().localizedName + ". Check research and sector rules.",
-                        3f);
-                return true;
-            }
-        }
-        if (tile != null) {
-            int id = tile.y * Vars.world.width() + tile.x;
-            for (var entry : catalog.entries()) {
-                if (!entry.tiles.contains(id))
-                    continue;
-                anchor = savedAnchor = entry.key;
-                placement.moved = false;
-                placement.worldX = point.x;
-                placement.worldY = point.y;
-                picking = false;
-                setMiningCursor(false);
-                browser.showOverlay();
-                catalog.selectAt(entry.key, id);
-                return true;
-            }
-        }
-        mod.ui.PlannerNotice.show(
-                pickHint().startsWith("No drill") ? pickHint() : "Select a mineable vein or change drill type", 2f);
-        return true;
+        return input.touchDown(x, y, pointer, button);
     }
 
     @Override
     public boolean touchUp(int x, int y, int pointer, KeyCode button) {
-        if (pointer == 0 && renderer.gesture != null && !branches.open() && button == KeyCode.mouseLeft) {
-            if (!available() || !refreshGesture()) {
-                renderer.debug.record("up", x, y, "cancelled");
-                cancelBelt();
-                return true;
-            }
-            var edit = renderer.gesture;
-            if (!edit.extending && (edit.endpoint || edit.branch || edit.output())) {
-                drag.preview(x, y, rotation);
-                edit = renderer.gesture;
-            } else if (drag.draggingBelt) {
-                // Release commits the last rendered preview, even if modifiers changed between
-                // frames.
-                var shown = renderer.displayed;
-                if (shown == null || !shown.current() || edit.unchanged() || !edit.movingDevice() && !edit.extending
-                        && (shown == drag.pressedEdit || edit == drag.pressedEdit)) {
-                    cancelBelt();
-                    return true;
-                }
-                renderer.gesture = edit = shown;
-            }
-            drag.release();
-            renderer.debug.record("up", x, y, drag.draggingBelt ? "drop" : "tap");
-            if (!drag.draggingBelt) {
-                if (edit.branch || edit.movingDevice()) {
-                    if (edit.pickDevice())
-                        branches.chooseDevice();
-                    else {
-                        PlannerNotice.show("No branch block fits this belt", 2f);
-                        cancelBelt();
-                    }
-                    return true;
-                }
-                if (edit.origin.kind == 2) {
-                    if (!HeatmapGenerator.applyEdit(edit.base, edit.convertJunction()))
-                        PlannerNotice.show("Cannot replace this junction", 2f);
-                } else if (tappedOutput != null)
-                    renderer.pin(tappedOutput);
-                cancelBelt();
-            } else if (edit.path().isEmpty()) {
-                if (!edit.unchanged())
-                    PlannerNotice.show(edit.explanation(), 2f);
-                cancelBelt();
-            } else if (!edit.joining() && (edit.endpoint || edit.branch)
-                    && (edit.target().building == null || edit.target().rotation >= 0
-                            && Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY()) == null))
-                branches.chooseDirection();
-            else if (edit.branch)
-                branches.chooseBranch();
-            else
-                acceptBelt(null);
-            return true;
-        }
-        if (!clicked || button != KeyCode.mouseLeft)
-            return false;
-        clicked = false;
-        return true;
+        return input.touchUp(x, y, pointer, button);
     }
 
     void disconnect(mod.mining.MiningLayout layout, mod.planning.layout.ProductionGraph.Link e) {
@@ -607,12 +364,12 @@ public class GameGUI implements InputProcessor {
 
     // World changes invalidate clearance. A different draft invalidates the
     // gesture.
-    private mod.mining.MiningLayout hoverLayout;
-    private mod.mining.ConveyorEdit hoverEdit;
+    mod.mining.MiningLayout hoverLayout;
+    mod.mining.ConveyorEdit hoverEdit;
     private long hoverVersion;
-    private int hoverTile;
+    int hoverTile;
 
-    private boolean refreshGesture() {
+    boolean refreshGesture() {
         var old = renderer.gesture;
         if (old.current())
             return true;
@@ -641,6 +398,39 @@ public class GameGUI implements InputProcessor {
     }
 
     private void update() {
+        updateGesture();
+        float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
+        int w = Math.min(placement.panelWidth(), (int) (sw / Scl.scl()) - 8);
+        float panelCeiling = placement.leftHudCeiling(Scl.scl(w), sh);
+        float tabPad = Math.round(Scl.scl(4f));
+        float tabCeiling = placement.leftHudCeiling(tab.getWidth() + tabPad, sh);
+        boolean showPlan = renderer.planRequested();
+        boolean showOverlay = renderer.visible();
+        int h = (int) (panelCeiling / Scl.scl());
+        var layout = HeatmapGenerator.layout;
+        refreshWidgets(layout, w, h, showPlan, showOverlay);
+        slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 13f);
+        float fraction = Interp.smoother.apply(slide);
+        panel.visible = slide > 0 && h >= 170 + (renderer.debug.paired() ? MiningPanel.caseRowHeight : 0);
+        panel.setHeight(Math.round(panelCeiling));
+        panel.setPosition(Math.round((fraction - 1) * panel.getWidth()), 0);
+        float reveal = 1f - Interp.smoother.apply(Math.min(1f, slide * 2f));
+        tab.visible = reveal > 0 && tabCeiling >= tab.getHeight() + tabPad;
+        tab.setPosition(Math.round(reveal * (tab.getWidth() + tabPad) - tab.getWidth()),
+                Math.round(tabCeiling - tab.getHeight() - reveal * tabPad));
+        toolbar.visible = anchor != null && !drag.draggingBelt && !aiming && !renderer.debug.active();
+        placement.positionToolbar(toolbar, sw, sh);
+        tools.update(layout, sw);
+        updateHover(layout, showPlan, showOverlay);
+    }
+
+    private final PlannerCursor cursor = new PlannerCursor();
+
+    void setMiningCursor(boolean hover) {
+        cursor.set(hover, aiming);
+    }
+
+    private void updateGesture() {
         if (placement.holdingToolbar
                 && (!Core.input.keyDown(KeyCode.mouseLeft) || !Vars.ui.hudfrag.shown || Core.scene.hasDialog()))
             placement.endToolbarDrag();
@@ -662,15 +452,9 @@ public class GameGUI implements InputProcessor {
                             || renderer.gesture.restricted != (!Core.input.alt() && Core.input.shift())))
                 drag.preview(drag.pointerX, drag.pointerY, rotation);
         }
-        float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
-        int w = Math.min(placement.panelWidth(), (int) (sw / Scl.scl()) - 8);
-        float panelCeiling = placement.leftHudCeiling(Scl.scl(w), sh);
-        float tabPad = Math.round(Scl.scl(4f));
-        float tabCeiling = placement.leftHudCeiling(tab.getWidth() + tabPad, sh);
-        boolean showPlan = renderer.planRequested();
-        boolean showOverlay = renderer.visible();
-        int h = (int) (panelCeiling / Scl.scl());
-        var layout = HeatmapGenerator.layout;
+    }
+
+    private void refreshWidgets(mod.mining.MiningLayout layout, int w, int h, boolean showPlan, boolean showOverlay) {
         if (anchor != null && (!anchor.equals(catalog.current()) || !showOverlay && catalog.draft == null)) {
             anchor = null;
             tools.palette = false;
@@ -702,18 +486,9 @@ public class GameGUI implements InputProcessor {
                 toolbar.pack();
             }
         }
-        slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 13f);
-        float fraction = Interp.smoother.apply(slide);
-        panel.visible = slide > 0 && h >= 170 + (renderer.debug.paired() ? MiningPanel.caseRowHeight : 0);
-        panel.setHeight(Math.round(panelCeiling));
-        panel.setPosition(Math.round((fraction - 1) * panel.getWidth()), 0);
-        float reveal = 1f - Interp.smoother.apply(Math.min(1f, slide * 2f));
-        tab.visible = reveal > 0 && tabCeiling >= tab.getHeight() + tabPad;
-        tab.setPosition(Math.round(reveal * (tab.getWidth() + tabPad) - tab.getWidth()),
-                Math.round(tabCeiling - tab.getHeight() - reveal * tabPad));
-        toolbar.visible = anchor != null && !drag.draggingBelt && !aiming && !renderer.debug.active();
-        placement.positionToolbar(toolbar, sw, sh);
-        tools.update(layout, sw);
+    }
+
+    private void updateHover(mod.mining.MiningLayout layout, boolean showPlan, boolean showOverlay) {
         HeatmapGenerator.inspecting = showPlan && showOverlay && !picking ? catalog.current() : null;
         HeatmapGenerator.hovering = null;
         renderer.mapFocus(null);
@@ -756,11 +531,5 @@ public class GameGUI implements InputProcessor {
             HeatmapGenerator.destinationExits = renderer.pinnedExits();
         }
         setMiningCursor(hover || renderer.hover != null);
-    }
-
-    private final PlannerCursor cursor = new PlannerCursor();
-
-    private void setMiningCursor(boolean hover) {
-        cursor.set(hover, aiming);
     }
 }
