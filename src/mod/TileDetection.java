@@ -85,7 +85,7 @@ public class TileDetection extends Mod {
         int touched = scanner.touched();
         ScanStatistics stats = scanner.statistics();
         Log.info("Coach capture @ tiles in @ us", touched, (System.nanoTime() - start) / 1000);
-        planning.request(map);
+        planning.capture(map, scanner.blocksChanged());
         return touched == 0 ? null : () -> export(map, stats);
     }
 

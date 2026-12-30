@@ -30,6 +30,7 @@ public final class PlanningQueue {
         var hit = prepared.lookup(q, HeatmapGenerator.preference(), epoch);
         if (hit != null) {
             pending = null;
+            resolved = blocks;
             HeatmapGenerator.prepared(q, hit);
         } else
             request(latest);
@@ -52,6 +53,7 @@ public final class PlanningQueue {
 
     public void reset() {
         session++;
+        blocks = resolved = 0;
         latest = shared = null;
         prepared.clear();
         pending = null;
@@ -60,22 +62,35 @@ public final class PlanningQueue {
         running = null;
     }
 
-    public void request(WorldSnapshot map) {
+    private long blocks, resolved;
+
+    public void capture(WorldSnapshot map, boolean changed) {
+        if (changed)
+            blocks++;
+        latest = map;
+        epoch = HeatmapGenerator.changeVersion();
+        shared = null;
+        if (blocks != resolved || HeatmapGenerator.awaitingPlan())
+            request(map);
+    }
+
+    private void request(WorldSnapshot map) {
         if (running != null) {
             // Only the latest snapshot needs another pass.
             pending = map;
             return;
         }
-        if (latest != map || epoch != HeatmapGenerator.changeVersion())
-            shared = null;
-        latest = map;
-        epoch = HeatmapGenerator.changeVersion();
         prepared.promote(HeatmapGenerator.catalog.query(), HeatmapGenerator.preference(), epoch);
         long token = session;
+        long physical = blocks;
         long revision = HeatmapGenerator.revision(), generation = HeatmapGenerator.changeVersion();
         running = worker.submit(() -> {
             try {
-                HeatmapGenerator.update(map.width, revision, generation, () -> copyForSearch(map, token), prepared);
+                HeatmapGenerator.update(map.width, revision, generation, () -> copyForSearch(map, token), prepared,
+                        () -> {
+                            if (token == session)
+                                resolved = physical;
+                        });
             } finally {
                 Core.app.post(() -> {
                     if (token != session)
@@ -84,7 +99,9 @@ public final class PlanningQueue {
                     if (pending != null) {
                         WorldSnapshot next = pending;
                         pending = null;
-                        request(next);
+                        if (next == latest && epoch == HeatmapGenerator.changeVersion()
+                                && (blocks != resolved || HeatmapGenerator.awaitingPlan()))
+                            request(next);
                     }
                 });
             }

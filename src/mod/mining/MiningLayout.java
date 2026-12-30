@@ -278,6 +278,31 @@ public final class MiningLayout {
     public int lanes;
     public boolean transport, deliveryOnly;
 
+    // Recheck old geometry against the latest site without borrowing its
+    // recommended route.
+    public MiningLayout restoreOn(MiningLayout current) {
+        var progress = new mod.planning.PlanProgress();
+        if (plan == null || !java.util.Objects.equals(key(), current.key()) || transport != current.transport
+                || deliveryOnly != current.deliveryOnly)
+            return null;
+        if (progress.fits(plan))
+            return this;
+        if (progress.conflicts != 0 || current.describe == null || drill != current.drill || input == null
+                || current.input == null || input.belt != current.input.belt || input.left != current.input.left
+                || input.bottom != current.input.bottom || input.width != current.input.width
+                || input.height != current.input.height)
+            return null;
+        for (var step : plan.steps)
+            if (step.block == mindustry.content.Blocks.junction && mindustry.Vars.world.build(step.x, step.y) == null)
+                return null;
+        var restored = copy();
+        restored.input = current.input;
+        restored.snapshot = current.snapshot;
+        restored.describe = current.describe;
+        EditCommit.rebuild(restored);
+        return progress.fits(restored.plan) ? restored : null;
+    }
+
     public MiningLayout deliveryPreview() {
         var remaining = transportPreview();
         remaining.deliveryOnly = true;

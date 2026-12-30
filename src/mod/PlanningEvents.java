@@ -36,8 +36,8 @@ final class PlanningEvents implements InputProcessor {
         Events.on(BlockBuildEndEvent.class, e -> mark.accept(e.tile));
         Events.on(BlockDestroyEvent.class, e -> mark.accept(e.tile));
         Events.on(BuildTeamChangeEvent.class, e -> mark.accept(e.build == null ? null : e.build.tile));
-        Events.on(BuildRotateEvent.class, e -> changed.run());
-        Events.on(ConfigEvent.class, e -> changed.run());
+        Events.on(BuildRotateEvent.class, e -> mark.accept(e.build.tile));
+        Events.on(ConfigEvent.class, e -> mark.accept(e.tile.tile));
         Events.on(CoreChangeEvent.class, e -> mark.accept(e.core == null ? null : e.core.tile));
         Events.on(UnitChangeEvent.class, e -> {
             if (e.player == mindustry.Vars.player)

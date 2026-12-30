@@ -404,7 +404,7 @@ public class GameGUI implements InputProcessor {
         }
         if (renderer.planRequested() && renderer.visible() && !picking && !aiming && !renderer.debug.active()
                 && Core.input.ctrl() && (key == KeyCode.z || key == KeyCode.y))
-            return HeatmapGenerator.history(key == KeyCode.y);
+            return renderer.gesture != null || HeatmapGenerator.history(key == KeyCode.y);
         if (key == KeyCode.p && Core.input.ctrl()) {
             if (!held)
                 pick();
@@ -696,7 +696,10 @@ public class GameGUI implements InputProcessor {
             if (!refreshGesture() || !branches.filtering && !available() || !renderer.visible()
                     || renderer.debug.active()) {
                 renderer.debug.record("cancel", Core.input.mouseX(), Core.input.mouseY(),
-                        renderer.gesture != null && renderer.gesture.current() ? "ui" : "world-or-plan");
+                        renderer.gesture == null ? "gesture-cleared"
+                                : renderer.gesture.base != HeatmapGenerator.layout ? "layout-replaced"
+                                        : HeatmapGenerator.awaitingPlan() ? "request-pending"
+                                                : renderer.gesture.current() ? "ui" : "clearance-changed");
                 cancelBelt();
             } else if (branches.open())
                 branches.positionBranch();

@@ -24,6 +24,33 @@ public final class WorldScanner {
     private final Map<Integer, String> coreNames = new HashMap<>();
     private int width, height, touched;
     private Team team;
+    private long[] blocks;
+    private final Map<Integer, Object> configs = new HashMap<>();
+    private boolean blocksChanged;
+
+    public boolean blocksChanged() {
+        return blocksChanged;
+    }
+
+    private void compareBlock(int p, Tile tile) {
+        long state = tile == null ? 0 : tile.block().id + 1L;
+        Object config = null;
+        if (tile != null && tile.build != null) {
+            var b = tile.build;
+            var target = mod.planning.PlanStep.blockOf(b);
+            state |= (long) (target == null ? 0 : target.id + 1) << 16;
+            state |= (long) b.team.id << 32;
+            if (b.block.rotate)
+                state |= (long) b.rotation << 48;
+            if (b.block.configurable && b.tile == tile)
+                config = b.config();
+        }
+        Object old = config == null ? configs.remove(p) : configs.put(p, config);
+        if (blocks[p] != state || !Objects.deepEquals(old, config))
+            blocksChanged = true;
+        blocks[p] = state;
+    }
+
     private ScanStatistics stats;
     private TileClassifier classifier;
     private boolean rebuild = true;
@@ -67,6 +94,11 @@ public final class WorldScanner {
     public WorldSnapshot capture() {
         int w = Vars.world.width(), h = Vars.world.height();
         Team own = Vars.player.team();
+        blocksChanged = blocks == null || w != width || h != height;
+        if (blocksChanged) {
+            blocks = new long[w * h];
+            configs.clear();
+        }
         boolean full = rebuild || w != width || h != height || own != team;
         // An interrupted capture must never leave a partially updated cache reusable.
         rebuild = true;
@@ -105,6 +137,7 @@ public final class WorldScanner {
 
     private void write(int x, int y, int p, int base) {
         Tile tile = Vars.world.tile(x, y);
+        compareBlock(p, tile);
         floorDrops[p] = tile == null || tile.floor() == null ? 0
                 : registry.drops.getOrDefault(tile.floor().itemDrop, 0).byteValue();
         if (tile == null) {
