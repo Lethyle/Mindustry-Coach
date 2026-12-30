@@ -229,7 +229,7 @@ final class FlowLabels {
         return highlighted(owners.get(key)) || highlighted(legs.get(key));
     }
 
-    void draw(boolean collectionOnly, boolean screen) {
+    void draw(boolean collectionOnly, boolean screen, float offsetX, float offsetY, float zoomRatio) {
         int mode = OverlaySettings.mode();
         if (mode == 0 || labels.isEmpty())
             return;
@@ -245,6 +245,7 @@ final class FlowLabels {
                     : new arc.math.geom.Vec2(edge.x * tile, edge.y * tile);
             used.add(new Rect().setCentered(center.x, center.y, span * .85f, span * .85f));
         }
+        int markers = used.size();
         for (var a : labels) {
             if (collectionOnly && !a.local)
                 continue;
@@ -273,45 +274,53 @@ final class FlowLabels {
                     || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
                 continue;
             var glyph = cache.setText(a.text, 0, 0);
-            float scale = (screen ? 13f : Math.max(px * 10, Math.min(px * 14, tile * .4f))) / Math.max(1, glyph.height);
+            float scale = 14f * px / Math.max(1, glyph.height);
             float length = glyph.width * scale + 4 * px, height = glyph.height * scale + 4 * px;
-            boolean overview = height > tile || length > 3 * tile;
+            boolean overview = height > span || length > 3 * span;
             if (!screen && overview && a.priority > 1 && !selected(key(e)) && (a.priority > 2 || tile < 9 * px))
                 continue;
             float w = vertical ? height : length, h = vertical ? length : height;
             var box = a.bounds;
             boolean fits = false;
             if (ends.contains(e)) {
-                if (inlet == null)
-                    continue;
-                int dx = Integer.signum(inlet.x - e.x), dy = Integer.signum(inlet.y - e.y);
-                // Only the straight inlet between the output and the next marker belongs to
-                // this reading.
+                int dx = inlet == null ? 0 : Integer.signum(inlet.x - e.x);
+                int dy = inlet == null ? 0 : Integer.signum(inlet.y - e.y);
                 int count = 0;
-                for (int i = 1; i <= 4; i++) {
+                for (int i = 1; inlet != null && i <= 4; i++) {
                     var link = edges.get(Point2.pack(e.x + dx * i, e.y + dy * i));
                     if (link == null || link.kind != 0 || ends.contains(link) || owners.get(key(link)) == link
                             || link.tx != link.x - dx || link.ty != link.y - dy)
                         break;
                     count++;
                 }
-                float room = (count + .12f) * span;
-                float ratio = Math.min(1f, Math.min(room / (dx == 0 ? h : w), span / (dx == 0 ? w : h)));
-                if (glyph.height * scale * ratio < 8 * px)
-                    continue;
-                scale *= ratio;
-                w *= ratio;
-                h *= ratio;
-                float distance = (.88f * span + (dx == 0 ? h : w)) / 2;
-                box.setCentered(x + dx * distance, y + dy * distance, w, h);
-                fits = true;
-                for (var other : used)
-                    if (other.overlaps(box)) {
-                        fits = false;
-                        break;
+                float along = dx == 0 ? h : w;
+                float preferred = Math.min((count + 1) * span, .88f * span + along) / 2;
+                float limit = Math.max(preferred, count * span);
+                if (screen && inlet != null) {
+                    var upstream = Core.camera.project(inlet.x * tile, inlet.y * tile);
+                    float vx = upstream.x - x, vy = upstream.y - y;
+                    float distance = (float) Math.hypot(vx, vy);
+                    float fraction = distance == 0 ? 0 : Math.min((count + 1) * .5f, .44f + length / (2 * distance));
+                    box.setCentered(x + vx * fraction, y + vy * fraction, w, h);
+                } else {
+                    box.setCentered(x + dx * preferred, y + dy * preferred, w, h);
+                    // Only earlier destination readings can displace a destination.
+                    for (int i = 0; i <= 8 && used.size() > markers; i++) {
+                        float distance = i == 0 ? preferred
+                                : (i % 2 == 1 ? limit * (9 - i) / 8 : preferred * (8 - i) / 8);
+                        box.setCentered(x + dx * distance, y + dy * distance, w, h);
+                        boolean clear = true;
+                        for (int k = markers; k < used.size(); k++)
+                            if (used.get(k).overlaps(box)) {
+                                clear = false;
+                                break;
+                            }
+                        if (clear)
+                            break;
+                        box.setCentered(x + dx * preferred, y + dy * preferred, w, h);
                     }
-                if (!fits)
-                    continue;
+                }
+                fits = true;
             }
             int stepX = e.tx - e.x, stepY = e.ty - e.y;
             var prev = edges.get(Point2.pack(e.x - stepX, e.y - stepY));
@@ -319,13 +328,15 @@ final class FlowLabels {
             boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
             boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
                     && after.ty - after.y == stepY;
-            for (int i = 0; !fits && i < (screen || overview ? 1 : 3); i++) {
-                float offset = (i == 0 ? 0 : i == 1 ? .5f : -.5f) * tile;
+            for (int i = 0; !fits && i < (screen ? 1 : 5); i++) {
+                float offset = (i % 2 == 0 ? -1 : 1) * ((i + 1) / 2) * .5f * tile;
+                if (i > 0 && (offset < 0 ? !back : !forward))
+                    continue;
                 if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
                         || offset + length / 2 > (forward ? 1.5f : .5f) * tile))
                     continue;
                 if (overview) {
-                    box.setCentered(x, y, w, h);
+                    box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
                     if (screen
                             ? box.x < 0 || box.y < 0 || box.x + w > Core.graphics.getWidth()
                                     || box.y + h > Core.graphics.getHeight()
@@ -354,7 +365,7 @@ final class FlowLabels {
                     || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile))
                 continue;
             if (!screen && !mod.compat.DepthustryView.terrainStrokes()) {
-                var point = Core.camera.project(x, y);
+                var point = Core.camera.project(x * zoomRatio + offsetX, y * zoomRatio + offsetY);
                 var center = Core.camera.unproject(Math.round(point.x), Math.round(point.y));
                 x = center.x;
                 y = center.y;

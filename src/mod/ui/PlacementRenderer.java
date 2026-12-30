@@ -146,7 +146,7 @@ final class PlacementRenderer {
     private final Runnable screenLabels = () -> drawLabels();
 
     private void drawLabels() {
-        rates.draw(localLabels, true);
+        rates.draw(localLabels, true, 0, 0, 1);
     }
 
     private final FlowLabels rates = new FlowLabels();
@@ -185,6 +185,40 @@ final class PlacementRenderer {
 
     mod.mining.ConveyorEdit displayed;
 
+    private float offsetX, offsetY, zoomRatio = 1f;
+    private double stableScale;
+
+    // Apply one translation to all submitted vertices
+    private void align(float x, float y) {
+        zoomRatio = 1f;
+        offsetX = offsetY = 0;
+        if (DepthustryView.terrainStrokes() || Vars.renderer.pixelate)
+            return;
+        float[] p = Draw.proj().val;
+        // Ignore the tail of zoom interpolation below a quarter pixel at the viewport
+        // edge.
+        double scale = p[arc.math.Mat.M00] * arc.Core.graphics.getBackBufferWidth() * .5;
+        if (scale <= 0)
+            return;
+        var camera = arc.Core.camera;
+        double extent = Math.max(Math.abs(camera.position.x - x) + camera.width * .5,
+                Math.abs(camera.position.y - y) + camera.height * .5);
+        if (stableScale == 0 || Math.abs(scale - stableScale) * extent > .25)
+            stableScale = scale;
+        zoomRatio = (float) (stableScale / scale);
+        offsetX = (1 - zoomRatio) * x
+                + correction(x, p[arc.math.Mat.M00], p[arc.math.Mat.M02], arc.Core.graphics.getBackBufferWidth());
+        offsetY = (1 - zoomRatio) * y
+                + correction(y, p[arc.math.Mat.M11], p[arc.math.Mat.M12], arc.Core.graphics.getBackBufferHeight());
+    }
+
+    private static float correction(float anchor, float scale, float translation, int pixels) {
+        if (scale == 0 || pixels == 0)
+            return 0;
+        double screen = ((double) anchor * scale + translation + 1) * pixels * .5;
+        return (float) ((Math.round(screen) - screen) * 2 / (scale * pixels));
+    }
+
     private void render() {
         pendingLabels = false;
         view.begin();
@@ -193,6 +227,10 @@ final class PlacementRenderer {
         if (hover != null && !Vars.state.isMenu()) {
             float s = Vars.tilesize, z = Draw.z();
             float x = (hover.left + (hover.size - 1) * .5f) * s, y = (hover.bottom + (hover.size - 1) * .5f) * s;
+            align(x, y);
+            s *= zoomRatio;
+            x = x * zoomRatio + offsetX;
+            y = y * zoomRatio + offsetY;
             Draw.z(view.layer(Layer.overlayUI));
             Draw.color(legal ? footprint : Color.scarlet);
             Draw.alpha(.18f);
@@ -211,6 +249,8 @@ final class PlacementRenderer {
         BuildPlan plan = diagnostic ? debug.preview : HeatmapGenerator.activePlan();
         if (!planRequested || !visible() || Vars.state.isMenu() || plan == null)
             return;
+        var anchor = plan.steps.isEmpty() ? null : plan.steps.get(0);
+        align(anchor == null ? 0 : anchor.x * Vars.tilesize, anchor == null ? 0 : anchor.y * Vars.tilesize);
         long version = HeatmapGenerator.changeVersion();
         var current = HeatmapGenerator.layout;
         if (!diagnostic && (shown != plan || checkedVersion != version && current.handEdited)) {
@@ -288,7 +328,8 @@ final class PlacementRenderer {
                     continue;
                 Draw.color(rates.highlighted(e) ? Color.gold : Color.lightGray);
                 Lines.stroke(OverlaySettings.stroke(.07f * Vars.tilesize));
-                PlannerSprite.output.draw(e.x * Vars.tilesize, e.y * Vars.tilesize, Vars.tilesize, 0);
+                PlannerSprite.output.draw(e.x * Vars.tilesize * zoomRatio + offsetX,
+                        e.y * Vars.tilesize * zoomRatio + offsetY, Vars.tilesize * zoomRatio, 0);
             }
             Draw.reset();
             Draw.z(old);
@@ -340,7 +381,7 @@ final class PlacementRenderer {
         try {
             Draw.z(view.layer(Layer.groundUnit - 1f));
             Draw.reset();
-            float s = Vars.tilesize;
+            float s = Vars.tilesize * zoomRatio;
             if (diagnostic)
                 for (int[] edge : reused.edges) {
                     boolean exit = edge[4] == 1;
@@ -358,7 +399,8 @@ final class PlacementRenderer {
                     if (state == State.DONE || state == State.QUEUED)
                         continue;
                     PlanStep step = plan.steps.get(i);
-                    float x = step.x * s + step.block.offset, y = step.y * s + step.block.offset;
+                    float x = step.x * s + step.block.offset * zoomRatio + offsetX,
+                            y = step.y * s + step.block.offset * zoomRatio + offsetY;
                     boolean conflict = state == State.CONFLICT;
                     PlanStep.Output output = step.output;
                     if (output == null || step.block.size > 1) {
@@ -469,7 +511,7 @@ final class PlacementRenderer {
                         }
                     }
                     Draw.color(covered ? collector : Color.orange);
-                    Lines.square(x * s, y * s, .35f * s);
+                    Lines.square(x * s + offsetX, y * s + offsetY, .35f * s);
                 }
             }
             if (gesture == null && hoverEdit != null && !diagnostic && !drillsOnly) {
@@ -477,7 +519,7 @@ final class PlacementRenderer {
                 Lines.stroke(OverlaySettings.stroke(.055f * s));
                 var e = hoverEdit.origin;
                 if (hoverEdit.output() && !hoverEdit.endpoint)
-                    Lines.square(e.x * s, e.y * s, .42f * s, 45);
+                    Lines.square(e.x * s + offsetX, e.y * s + offsetY, .42f * s, 45);
 
                 Draw.reset();
             }
@@ -492,7 +534,7 @@ final class PlacementRenderer {
                 var dest = gesture.target();
                 if (dest.inlet) {
                     int dx = arc.math.geom.Geometry.d4x(dest.rotation), dy = arc.math.geom.Geometry.d4y(dest.rotation);
-                    float mx = (dest.x - dx * .5f) * s, my = (dest.y - dy * .5f) * s;
+                    float mx = (dest.x - dx * .5f) * s + offsetX, my = (dest.y - dy * .5f) * s + offsetY;
                     Draw.color(gesture.joining() ? Color.gold : Color.scarlet);
                     Lines.stroke(OverlaySettings.stroke(.09f * s));
                     Lines.line(mx - dy * .25f * s, my + dx * .25f * s, mx + dy * .25f * s, my - dx * .25f * s);
@@ -506,15 +548,15 @@ final class PlacementRenderer {
                     if (style == 0)
                         for (int side : gesture.previewOutlets())
                             arrow(dest.x, dest.y, arc.math.geom.Point2.x(side), arc.math.geom.Point2.y(side), s);
-                    symbols.device(current.devices.get(origin), item, dest.x * s, dest.y * s, s, inputs.get(key, 0),
-                            style);
+                    symbols.device(current.devices.get(origin), item, dest.x * s + offsetX, dest.y * s + offsetY, s,
+                            inputs.get(key, 0), style);
                 } else if (!gesture.sliding() || gesture.path().isEmpty()) {
                     if (gesture.path().isEmpty() || !(gesture.endpoint || gesture.branch))
-                        Lines.square(dest.x * s, dest.y * s, .46f * s);
+                        Lines.square(dest.x * s + offsetX, dest.y * s + offsetY, .46f * s);
                     if (!gesture.endpoint)
-                        Lines.square(gesture.grab().x * s, gesture.grab().y * s, .46f * s, 45);
+                        Lines.square(gesture.grab().x * s + offsetX, gesture.grab().y * s + offsetY, .46f * s, 45);
                 } else {
-                    float gx = gesture.grab().x * s, gy = gesture.grab().y * s;
+                    float gx = gesture.grab().x * s + offsetX, gy = gesture.grab().y * s + offsetY;
                     Lines.stroke(OverlaySettings.stroke(.11f * s));
                     Draw.color(Color.black, .65f);
                     Lines.square(gx, gy, .34f * s, 45);
@@ -527,7 +569,7 @@ final class PlacementRenderer {
                     localLabels = collectionOnly;
                     pendingLabels = true;
                 } else
-                    rates.draw(collectionOnly, false);
+                    rates.draw(collectionOnly, false, offsetX, offsetY, zoomRatio);
             }
         } finally {
             Draw.reset();
@@ -573,14 +615,14 @@ final class PlacementRenderer {
                 if (a[5] == 1 || a[5] == 3) {
                     int key = arc.math.geom.Point2.pack(a[0], a[1]);
                     if (style != 0)
-                        OverlaySettings.channel(style, a[0] * s, a[1] * s, s, previewFaces.get(key, 0), dir, tint, .95f,
-                                false);
+                        OverlaySettings.channel(style, a[0] * s + offsetX, a[1] * s + offsetY, s,
+                                previewFaces.get(key, 0), dir, tint, .95f, false);
                     Draw.color(tint);
-                    symbols.bridge(a[0] * s, a[1] * s, s,
+                    symbols.bridge(a[0] * s + offsetX, a[1] * s + offsetY, s,
                             a[5] == 1 ? dir : previewBridges.get(key, bridgeInputs.get(key, dir)), style,
                             a[5] == 1 ? Math.abs(a[2] - a[0]) + Math.abs(a[3] - a[1]) : 0);
                 } else if (a[5] == 2) {
-                    float x = a[0] * s, y = a[1] * s;
+                    float x = a[0] * s + offsetX, y = a[1] * s + offsetY;
                     Lines.square(x, y, .43f * s);
                     Lines.line(x - .32f * s, y, x + .32f * s, y);
                     Lines.line(x, y - .32f * s, x, y + .32f * s);
@@ -590,12 +632,12 @@ final class PlacementRenderer {
                     int mask = previewFaces.get(arc.math.geom.Point2.pack(a[0], a[1]), 1 << dir);
                     if (a[4] == 1 && (gesture.endpoint || gesture.branch))
                         mask &= ~(1 << dir);
-                    OverlaySettings.channel(style, a[0] * s, a[1] * s, s, mask, dir, tint, .95f,
+                    OverlaySettings.channel(style, a[0] * s + offsetX, a[1] * s + offsetY, s, mask, dir, tint, .95f,
                             !(gesture.movingDevice() && gesture.target().x == a[0] && gesture.target().y == a[1]));
                     Draw.color(tint);
                 }
                 if (a[4] == 1 && (gesture.endpoint || gesture.branch))
-                    PlannerSprite.destination.draw(a[0] * s, a[1] * s, s, 0);
+                    PlannerSprite.destination.draw(a[0] * s + offsetX, a[1] * s + offsetY, s, 0);
             }
     }
 
@@ -627,8 +669,8 @@ final class PlacementRenderer {
         float length = Math.abs(tx - x) + Math.abs(ty - y) - start - end;
         if (length <= 0)
             return;
-        float sx = (x + ux * start) * s, sy = (y + uy * start) * s;
-        OverlaySettings.line(sx, sy, (tx - ux * end) * s, (ty - uy * end) * s, s);
+        float sx = (x + ux * start) * s + offsetX, sy = (y + uy * start) * s + offsetY;
+        OverlaySettings.line(sx, sy, (tx - ux * end) * s + offsetX, (ty - uy * end) * s + offsetY, s);
         if (start == 0f)
             Fill.square(sx, sy, Lines.getStroke() * .5f);
         if (length < .5f)

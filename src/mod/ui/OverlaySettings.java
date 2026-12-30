@@ -128,7 +128,8 @@ public final class OverlaySettings {
         }
         if (contrast()) {
             Draw.color(ink, alpha * borderOpacity);
-            perimeter(x, y, s, mask, r, width + 2 * rim(s));
+            float edge = rim(s);
+            perimeter(x, y, s, mask, r + (width + edge) * .5f, edge);
             Draw.color(color, alpha);
         }
         perimeter(x, y, s, mask, r, width);
