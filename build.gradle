@@ -68,7 +68,30 @@ task jarAndroid {
     }
 }
 
+def previewSource = file("preview/copper-cove.msav")
+def previewData = layout.buildDirectory.file("generated/preview/cove.bin")
+def compilePreview = tasks.register("compilePreview", JavaCompile) {
+    source = files("preview/CompilePreview.java")
+    classpath = configurations.compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir("classes/preview"))
+    options.release.set(17)
+}
+
+def generatePreview = tasks.register("generatePreview", JavaExec) {
+    dependsOn compilePreview
+    classpath = files(compilePreview.flatMap { it.destinationDirectory }) + configurations.compileClasspath
+    mainClass.set("CompilePreview")
+    inputs.file(previewSource).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(previewData)
+    args previewSource.absolutePath, previewData.get().asFile.absolutePath
+    doFirst {
+        workingDir temporaryDir
+    }
+}
+
 jar {
+    dependsOn generatePreview
+    from(previewData) { into "preview" }
     archiveFileName = "${base.archivesName.get()}Desktop.jar"
 
     from {

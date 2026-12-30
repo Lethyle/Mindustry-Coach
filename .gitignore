@@ -21,6 +21,7 @@ config/
 *.npy
 *.npz
 *.msav
+!/preview/copper-cove.msav
 *.mmap
 __pycache__/
 
