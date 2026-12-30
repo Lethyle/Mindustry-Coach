@@ -235,8 +235,9 @@ final class MiningPanel {
             row.button("Tools", mindustry.ui.Styles.togglet, hud::toggleToolbar)
                     .checked(b -> hud.anchor != null && !hud.renderer.debug.active())
                     .disabled(b -> HeatmapGenerator.layout.plan == null || HeatmapGenerator.layout.key() == null)
-                    .tooltip("Show or hide editing tools.\nBring offscreen tools back to your unit.").minWidth(0)
-                    .height(40).growX();
+                    .tooltip(
+                            "Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor in single-player.")
+                    .minWidth(0).height(40).growX();
             row.button("Dismiss", PlannerButtons.text, () -> catalog.dismiss(catalog.current()))
                     .disabled(b -> !showPlan).tooltip("Dismiss this recommendation").minWidth(0).height(40).growX();
         }).growX().row();

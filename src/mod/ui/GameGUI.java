@@ -382,6 +382,16 @@ public class GameGUI implements InputProcessor {
     public boolean keyDown(KeyCode key) {
         if (!available())
             return false;
+        if (key == KeyCode.backtick && !Vars.net.active() && !Core.input.ctrl() && !Core.input.alt()
+                && !Core.input.shift() && !Core.input.keyDown(KeyCode.mouseLeft) && !placement.holdingToolbar
+                && !picking && !aiming && !branches.open() && renderer.gesture == null && !renderer.debug.active()
+                && renderer.planRequested() && renderer.visible() && HeatmapGenerator.layout.plan != null
+                && HeatmapGenerator.layout.key() != null) {
+            tools.palette = false;
+            anchor = savedAnchor = HeatmapGenerator.layout.key();
+            placement.recall(Core.input.mouseX(), Core.input.mouseY());
+            return true;
+        }
         if (renderer.gesture != null && key == KeyCode.escape) {
             cancelBelt();
             return true;

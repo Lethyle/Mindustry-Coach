@@ -22,6 +22,15 @@ final class HudPlacement {
 
     private final Table dragShield = new Table();
 
+    private boolean recalling;
+    private float targetX, targetY, startX, startY, progress = 1;
+
+    void recall(float x, float y) {
+        targetX = x;
+        targetY = y;
+        recalling = true;
+    }
+
     static void place(arc.scene.Element element, float x, float y) {
         element.setPosition(pixel(element.x, x), pixel(element.y, y));
     }
@@ -53,6 +62,8 @@ final class HudPlacement {
                 startY = event.stageY;
                 originX = control.x + control.getWidth() / 2;
                 originY = control.y + control.getHeight() / 2;
+                progress = 1;
+                recalling = false;
                 holdingToolbar = true;
                 dragCenterX = originX;
                 dragCenterY = originY;
@@ -126,13 +137,41 @@ final class HudPlacement {
     // The toolbar follows the pointer in stage coordinates until release, then uses
     // its world anchor.
     void positionToolbar(Table toolbar, float sw, float sh) {
-        if (toolbar.visible) {
-            var pt = Core.camera.project(worldX, worldY);
-            float x = (holdingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
-            float y = holdingToolbar ? dragCenterY - toolbar.getHeight() / 2
-                    : pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
-            place(toolbar, x, y);
-            toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;
+        if (!toolbar.visible) {
+            recalling = false;
+            progress = 1;
+            return;
         }
+        if (recalling) {
+            // Wait for the toolbar to pack before clamping a previously hidden panel.
+            float halfW = toolbar.getWidth() / 2, halfH = toolbar.getHeight() / 2;
+            float x = Mathf.clamp(targetX - halfW, 0, Math.max(0, sw - 2 * halfW));
+            float y = Mathf.clamp(targetY - halfH, 0, Math.max(0, sh - 2 * halfH));
+            var point = Core.camera.unproject(x + halfW, y + halfH);
+            worldX = point.x;
+            worldY = point.y;
+            moved = true;
+            startX = toolbar.x;
+            startY = toolbar.y;
+            if (startX + 2 * halfW <= 0 || startX >= sw || startY + 2 * halfH <= 0 || startY >= sh) {
+                startX = x;
+                startY = y - Scl.scl(12);
+            }
+            progress = 0;
+            recalling = false;
+        }
+
+        var pt = Core.camera.project(worldX, worldY);
+        float x = (holdingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
+        float y = holdingToolbar ? dragCenterY - toolbar.getHeight() / 2
+                : pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
+        if (progress < 1) {
+            progress = Math.min(1, progress + Core.graphics.getDeltaTime() / .22f);
+            float t = arc.math.Interp.smoother.apply(progress);
+            x = Mathf.lerp(startX, x, t);
+            y = Mathf.lerp(startY, y, t);
+        }
+        place(toolbar, x, y);
+        toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;
     }
 }
