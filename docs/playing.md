@@ -48,18 +48,6 @@ A red preview indicates a blocked or invalid route. Check for queued buildings, 
 - Drag the block along the conveyor to move it.
 - Right-click the last belt of an added branch to remove that branch.
 
-### Supplying a Scatter from a core line
-
-On a line carrying lead to the core, **Ctrl+drag** from a straight section to a Scatter. With the core straight ahead and the Scatter to the side, the branch block determines which destination gets priority.
-
-- A **Router** shares lead between both exits while both can accept it.
-- An **Overflow Gate** gives the core priority.
-- An **Underflow Gate** gives the Scatter priority.
-
-You can also leave the branch on empty ground and build the turret later. Keep the final belt outside the turret footprint and point it towards the turret.
-
-A belt can end at any friendly building. If the building can't accept the item, it still appears under **Destinations** with a rate of **0.00/s** and a warning. A Duo supplied with lead is one example.
-
 ## Flow simulation
 
 Rates are in items per second. A reading of **4.70 / 5.00** means the belt carries 4.70 items/s out of a capacity of 5.00.
@@ -67,16 +55,16 @@ Rates are in items per second. A reading of **4.70 / 5.00** means the belt carri
 - **Drill potential** shows how much the drills could produce with unrestricted outputs.
 - **Simulated** shows sustained delivery once the belts settle. **Est.** or **~** marks an estimate.
 - **Destinations** groups belts by receiving building. The final rate can exceed the rate at the green diamond if more drills feed the delivery belt along the way.
-- **No destination** means the belt ends without a receiver. Items can back up to a shared splitter.
+- **No destination** means the belt ends without a receiver.
 - **Undelivered** is the difference between drill potential and delivery. Check for disconnected outputs and congested merges.
 
 The simulation counts whole items over a fixed interval. A small difference such as 4.14/s delivered out of 4.15/s potential can come from the timing of the last item.
 
-A full core still shows the rate the route can deliver. Excess ore is destroyed.
+A full core still shows the rate the route can deliver. Excess items may be destroyed.
 
 ## Experimental simulation
 
-The simulation treats the plan as already built and includes connected buildings on the map. Existing buildings stay out of the construction queue. The forecast updates as conditions change while the preview is open.
+The simulation treats the plan as already built and includes connected buildings on the map. The forecast updates as conditions change while the preview is open.
 
 ### Turrets
 
@@ -90,7 +78,7 @@ With a plan supplying an existing ammo turret, click the button beside **Product
 
 **First delivery** and **Ammo full** measure time from the start of the simulation, excluding construction. **While filling** measures arrivals between the first and last refill item.
 
-**Peak use** is measured in resource items per second. The reserve uses ammo units. One item can provide multiple units.
+**Peak use** is measured in resource items per second. The reserve uses ammo units. One item may provide multiple units.
 
 The green gain at the core compares sustained delivery against the same plan with open branches. An orange warning appears if shared storage fills within the first two minutes, accounting for deposits and withdrawals.
 
@@ -106,7 +94,7 @@ Orange messages flag missing ingredients, power shortages and blocked outputs. A
 
 The simulation follows the network connected to each destination. It covers ordinary item recipes, separate and linked storage, unloaders, standard conveyors, routers, gates, sorters, junctions and buffered item bridges.
 
-- Basic pumps and conduits, batteries, combustion generators and steam generators are included. Liquid transfer and unloader priorities are approximate.
+- Basic pumps and conduits, batteries, combustion generators and steam generators are included.
 - Other generators and unrelated power loads keep their current values. Planned drills assume normal power.
 - Turrets use one ammo type. Burst costs are grouped by firing cycle. Optional cooling, targeting delays and future enemy movement are excluded.
 - Future construction and logic commands can change the result. A warning identifies unsupported connected buildings.
@@ -121,7 +109,7 @@ Hover over each button to see which blocks it queues.
 - **Drills + collection** adds the local collection network.
 - **Queue plan** includes delivery as well.
 
-Existing construction orders stay in the queue. **Ctrl+Z** only undoes edits to the preview. Cancel queued blocks through Mindustry's build controls.
+Existing construction orders stay in the queue. **Ctrl+Z** undoes edits to the preview.
 
 ## Local files and case exports
 
@@ -129,6 +117,6 @@ Click the **wrench** and select **Export** while the issue is visible. Failed re
 
 Coach saves map snapshots as `TileData.npy` and `TileData_debug.json` under `mods/MindustryCoach/` in Mindustry's data directory. Exported ZIPs go in the `cases/` subfolder.
 
-**Review the ZIP before sharing it publicly.** It can include map tiles, buildings, queued blocks, rules, candidate plans, simulation results and up to 192 recent planner interactions, including cursor positions, modifier keys and camera state.
+The exported ZIPs can include map tiles, buildings, queued blocks, rules, candidate plans, simulation results and up to 192 recent planner interactions, including cursor positions, modifier keys and camera state.
 
 You can also report an issue with a screenshot showing the intended route.
