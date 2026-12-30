@@ -278,6 +278,33 @@ public final class MiningLayout {
     public int lanes;
     public boolean transport, deliveryOnly;
 
+    // A hand-drawn route can visit the same tiles in a different insertion order.
+    public boolean sameLayout(MiningLayout other) {
+        if (plan == null || other.plan == null || transport != other.transport || deliveryOnly != other.deliveryOnly
+                || !Objects.equals(key(), other.key()) || drill != other.drill || !reserved.equals(other.reserved)
+                || !forks.equals(other.forks) || !devices.equals(other.devices) || !filters.equals(other.filters)
+                || plan.steps.size() != other.plan.steps.size())
+            return false;
+        if (plan == other.plan)
+            return true;
+        Map<Integer, mod.planning.PlanStep> tiles = new HashMap<>();
+        for (var step : plan.steps)
+            if (tiles.put(arc.math.geom.Point2.pack(step.x, step.y), step) != null)
+                return false;
+        for (var step : other.plan.steps) {
+            var prior = tiles.remove(arc.math.geom.Point2.pack(step.x, step.y));
+            if (prior == null || prior.block != step.block || prior.rotation != step.rotation
+                    || !Objects.deepEquals(prior.config, step.config))
+                return false;
+            var a = prior.output;
+            var b = step.output;
+            if (a != b && (a == null || b == null || a.x != b.x || a.y != b.y || a.span != b.span
+                    || a.terminal != b.terminal))
+                return false;
+        }
+        return true;
+    }
+
     // Recheck old geometry against the latest site without borrowing its
     // recommended route.
     public MiningLayout restoreOn(MiningLayout current) {

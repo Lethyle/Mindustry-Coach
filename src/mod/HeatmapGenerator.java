@@ -82,6 +82,8 @@ public final class HeatmapGenerator {
                 clearEdits();
             if (original == null)
                 original = q.draft;
+            if (next != original && original.sameLayout(next) && new mod.planning.PlanProgress().fits(original.plan))
+                next = original;
             undo.addLast(new Checkpoint(q.draft, false));
             if (undo.size() > historyLimit) {
                 int manual = 0;
