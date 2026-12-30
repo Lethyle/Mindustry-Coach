@@ -1,7 +1,7 @@
 /*
  * Replay captured transport mechanics with private tick state.
  *
- * Referenced by CandidateRanking, MiningLayout, FlowCapture, FlowMeasurement.
+ * Referenced by CandidateRanking, MiningLayout, FlowCapture, FlowMeasurement, PreviewFlow.
  * Uses FlowCapture, FlowMeasurement, ProductionGraph, MiningLayout.
  */
 /*
@@ -59,6 +59,7 @@ final class FlowNetwork {
         int[] near;
         boolean demand;
         Industry.Process process;
+        java.util.function.Function<FlowNetwork, Building> localBuilding;
         FlowForecast.Receiver receiver;
 
         Spec(Block b, int x, int y, int rot) {
@@ -371,7 +372,7 @@ final class FlowNetwork {
             if (nextc != null) {
                 if ((!aligned && !lateral) || !nextc.space(aligned))
                     return false;
-                nextc.insert(item, aligned);
+                nextc.insert(item, rotation - nextc.rotation, this);
                 sent(nextc, item);
                 count++;
                 return true;
@@ -402,7 +403,11 @@ final class FlowNetwork {
 
         public void handleItem(Building source, Item item) {
             if (len < capacity)
-                insert(item, getFacingEdge(source.tile, tile).relativeTo(tile.x, tile.y) == rotation);
+                insert(item, getFacingEdge(source.tile, tile).relativeTo(tile.x, tile.y) - rotation, null);
+        }
+
+        void insert(Item item, int angle, Belt from) {
+            insert(item, angle == 0);
         }
 
         void insert(Item item, boolean rear) {
@@ -779,7 +784,9 @@ final class FlowNetwork {
         int j = 0;
         for (Spec s : specs) {
             Building b;
-            if (s.process != null) {
+            if (s.localBuilding != null)
+                b = s.localBuilding.apply(this);
+            else if (s.process != null) {
                 var p = s.process;
                 b = p.node = new Building() {
                     boolean acceptItem(Building from, Item item) {
@@ -869,8 +876,9 @@ final class FlowNetwork {
                     z.lateral = (n.rotation & 1) != (z.rotation & 1);
                 }
             }
-            if (specs[i].near == null
-                    && (b instanceof DrillNode || b instanceof Distributor || b instanceof ItemBridgeBuild)) {
+            if (specs[i].near == null && (b instanceof DrillNode || b instanceof Distributor
+                    || b instanceof ItemBridgeBuild || specs[i].localBuilding != null
+                            && b.block instanceof mindustry.world.blocks.production.GenericCrafter)) {
                 int n = b.block.size, x = b.tile.x + b.block.sizeOffset, y = b.tile.y + b.block.sizeOffset;
                 for (int k = 0; k < n; k++) {
                     neighbor(b, x - 1, y + k);
