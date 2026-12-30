@@ -1,4 +1,3 @@
-# Compile the desktop artifact on master updates and pull requests using the project wrapper.
 name: Build desktop mod
 
 on:
