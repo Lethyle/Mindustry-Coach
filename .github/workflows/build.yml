@@ -17,13 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Get Mindustry 160.9
-        run: |
-          curl -fsSL --retry 3 https://github.com/Anuken/Mindustry/releases/download/v160.9/Mindustry.jar -o "$RUNNER_TEMP/Mindustry.jar"
-          echo "6ba1e7d9464d212eba7b1aa1808a1812b9924c0be766faa4a54a2f1511fb31a1  $RUNNER_TEMP/Mindustry.jar" | sha256sum -c -
       - name: Build and verify changelog
         run: |
-          ./gradlew jar -PmindustryJar="$RUNNER_TEMP/Mindustry.jar"
+          ./gradlew clean jar
+          unzip -p build/libs/MindustryCoachDesktop.jar preview/cove.bin > "$RUNNER_TEMP/cove.bin"
+          test -s "$RUNNER_TEMP/cove.bin"
           version=$(unzip -p build/libs/MindustryCoachDesktop.jar mod.hjson | awk -F'"' '/^version:/ {print $2}')
           test -n "$version"
           for file in LICENSE NOTICE mod.hjson; do

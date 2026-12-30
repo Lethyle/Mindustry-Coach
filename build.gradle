@@ -1,3 +1,7 @@
+import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
 apply plugin: "java"
 
 base.archivesName = "MindustryCoach"
@@ -8,7 +12,6 @@ sourceSets.main.java.srcDirs = ["src"]
 
 repositories {
     mavenCentral()
-    maven { url "https://raw.githubusercontent.com/Zelaux/MindustryRepo/master/repository" }
     maven { url 'https://www.jitpack.io' }
 }
 
@@ -21,51 +24,50 @@ java {
 ext {
     mindustryVersion = 'v160.9'
     jabelVersion = "93fde537c7"
-    isWindows = System.getProperty("os.name").toLowerCase().contains("windows")
-    sdkRoot = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+    mindustrySha256 = "6ba1e7d9464d212eba7b1aa1808a1812b9924c0be766faa4a54a2f1511fb31a1"
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.release.set(8)
 }
 
-dependencies {
-    def game = file(findProperty("mindustryJar") ?: "../../Mindustry/Mindustry 160.9/jre/desktop.jar")
-    if (game.exists()) {
-        compileOnly files(game)
-    } else {
-        compileOnly "com.github.Anuken.Arc:arc-core:$mindustryVersion"
-        compileOnly "com.github.Anuken.Mindustry:core:$mindustryVersion"
-    }
-
-    annotationProcessor "com.github.Anuken:jabel:$jabelVersion"
+// Both the compiler and the map extractor need the same desktop runtime.
+def local = new Properties()
+if (file("local.properties").isFile()) {
+    file("local.properties").withInputStream { local.load(it) }
 }
+def overrideJar = findProperty("mindustryJar") ?: local.getProperty("mindustryJar")
+def desktop = overrideJar ? file(overrideJar) : file(".gradle/mindustry/$mindustryVersion/Mindustry.jar")
 
-configurations.all {
-    resolutionStrategy.eachDependency { details ->
-        if (details.requested.group == 'com.github.Anuken.Arc'){
-            details.useVersion "$mindustryVersion"
-        }
-    }
-}
-
-task jarAndroid {
-    dependsOn "jar"
-
+def fetchDesktop = tasks.register("fetchDesktop") {
+    inputs.property("version", mindustryVersion)
+    inputs.property("sha256", mindustrySha256)
+    if (!overrideJar) outputs.file(desktop)
+    onlyIf { !overrideJar }
     doLast {
-        if (!sdkRoot || !new File(sdkRoot).exists()) throw new IllegalStateException("No valid Android SDK found. Ensure that ANDROID_HOME is set to your Android SDK directory.");
-
-        def platformRoot = new File("$sdkRoot/platforms/").listFiles().sort().reverse().find{ f -> new File(f, "android.jar").exists()}
-
-        if (!platformRoot) throw new IllegalStateException("No android.jar found. Ensure that you have an Android platform installed.")
-
-        def dependencies = (configurations.compileClasspath.asList() + configurations.runtimeClasspath.asList() + [new File(platformRoot, "android.jar")]).collect{ "--classpath $it.path" }.join(" ")
-
-        def d8 = isWindows ? "d8.bat" : "d8"
-
-        "$d8 $dependencies --min-api 14 --output ${base.archivesName.get()}Android.jar ${base.archivesName.get()}Desktop.jar"
-            .execute(null, new File("$buildDir/libs")).waitForProcessOutput(System.out, System.err)
+        def digest = MessageDigest.getInstance("SHA-256")
+        def valid = { File jar ->
+            digest.reset()
+            jar.withInputStream { input ->
+                input.eachByte(65536) { bytes, count -> digest.update(bytes, 0, count) }
+            }
+            digest.digest().encodeHex().toString() == mindustrySha256
+        }
+        if (desktop.isFile() && valid(desktop)) return
+        if (gradle.startParameter.offline)
+            throw new GradleException("Provide -PmindustryJar=/path/to/Mindustry.jar or build once online.")
+        def source = new URL("https://github.com/Anuken/Mindustry/releases/download/$mindustryVersion/Mindustry.jar")
+        def download = new File(temporaryDir, "Mindustry.jar")
+        source.withInputStream { input -> download.withOutputStream { it << input } }
+        if (!valid(download)) throw new GradleException("Unexpected Mindustry $mindustryVersion checksum")
+        desktop.parentFile.mkdirs()
+        Files.move(download.toPath(), desktop.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
+}
+
+dependencies {
+    compileOnly(overrideJar ? files(desktop) : files(fetchDesktop))
+    annotationProcessor "com.github.Anuken:jabel:$jabelVersion"
 }
 
 def previewSource = file("preview/copper-cove.msav")
@@ -90,6 +92,8 @@ def generatePreview = tasks.register("generatePreview", JavaExec) {
 }
 
 jar {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     dependsOn generatePreview
     from(previewData) { into "preview" }
     archiveFileName = "${base.archivesName.get()}Desktop.jar"
@@ -104,20 +108,5 @@ jar {
 
     from("assets/") {
         include "**"
-    }
-}
-
-task deploy(type: Jar) {
-    dependsOn jarAndroid
-    dependsOn jar
-    archiveFileName = "${base.archivesName.get()}.jar"
-
-    from { [zipTree("$buildDir/libs/${base.archivesName.get()}Desktop.jar"), zipTree("$buildDir/libs/${base.archivesName.get()}Android.jar")] }
-
-    doLast {
-        delete {
-            delete "$buildDir/libs/${base.archivesName.get()}Desktop.jar"
-            delete "$buildDir/libs/${base.archivesName.get()}Android.jar"
-        }
     }
 }
