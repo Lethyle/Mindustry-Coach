@@ -76,7 +76,9 @@ final class DestinationFlow {
     }
 
     float rate(Link e) {
-        return !accepts ? 0 : PlanDetails.flow(layout, e);
+        if (layout.simulated() && layout.evaluation.values.containsKey(e))
+            return layout.evaluation.values.get(e);
+        return accepts ? PlanDetails.flow(layout, e) : 0;
     }
 
     String name() {
@@ -106,7 +108,7 @@ final class DestinationFlow {
                     text.append("\nWhile filling ").append(PlanDetails.rate(state.fillingRate()));
                 text.append("\n[lightgray]Supply stops when full.[]");
             }
-            text.append("\nPeak use ").append(item.localizedName).append(" ").append(PlanDetails.rate(state.peak));
+            text.append("\nPeak ").append(item.localizedName).append(" use ").append(PlanDetails.rate(state.peak));
             if (state.firing && state.peak > supply + .02f) {
                 text.append("\n[orange]Short by ").append(PlanDetails.rate(state.peak - supply)).append("[]");
                 if (state.starved > 0 && state.initial > 0)

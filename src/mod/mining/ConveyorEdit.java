@@ -84,7 +84,8 @@ public final class ConveyorEdit {
             return Collections.singletonList(start);
         if (start.kind != 0 || base.devices.containsKey(center))
             return Collections.singletonList(start);
-        // At a merge, the highlight includes every inlet even though the route stays anchored.
+        // At a merge, the highlight includes every inlet even though the route stays
+        // anchored.
         var run = new LinkedHashSet<Link>();
         run.add(start);
         boolean dragging = sliding() && target != null && !path.isEmpty() && !unchanged();
@@ -462,7 +463,8 @@ public final class ConveyorEdit {
                 || TransportNetwork.emits(Vars.world.build(from), Point2.x(pos), Point2.y(pos), null);
     }
 
-    // The safety buffer becomes available past the producer. Occupied tiles stay blocked.
+    // The safety buffer becomes available past the producer. Occupied tiles stay
+    // blocked.
     int slideCell(int pos, boolean vertical, boolean allowJunction) {
         if (segments.slideFree(pos))
             return SegmentSlide.OPEN;
@@ -481,7 +483,8 @@ public final class ConveyorEdit {
         if (!allowJunction || !Build.validPlace(Blocks.junction, team, x, y, 0))
             return SegmentSlide.CLEARANCE;
 
-        // A junction accepts items if the opposite tile has a building, even one that rejects them.
+        // A junction accepts items if the opposite tile has a building, even one that
+        // rejects them.
         for (int d = 0; d < 4; d++) {
             if (!emitsInto(pos, d))
                 continue;
@@ -652,7 +655,38 @@ public final class ConveyorEdit {
         return option;
     }
 
+    private Delivery requestedPort;
+
+    public boolean previewBuilding(Delivery dest) {
+        if (dest == null || dest.building == null || !(branch || endpoint))
+            return preview(dest);
+        if (dest.equals(requestedPort) && current())
+            return !path.isEmpty();
+        boolean valid = previewPorts(dest);
+        requestedPort = dest;
+        return valid;
+    }
+
+    private boolean previewPorts(Delivery dest) {
+        if (preview(dest))
+            return true;
+        var ports = new ArrayList<Delivery>();
+        for (int i = 0; i < dest.size; i++) {
+            ports.add(new Delivery(dest.building, dest.left - 1, dest.bottom + i, 0));
+            ports.add(new Delivery(dest.building, dest.left + i, dest.bottom - 1, 1));
+            ports.add(new Delivery(dest.building, dest.left + dest.size, dest.bottom + i, 2));
+            ports.add(new Delivery(dest.building, dest.left + i, dest.bottom + dest.size, 3));
+        }
+        int x = dest.rotation < 0 ? origin.x : dest.x, y = dest.rotation < 0 ? origin.y : dest.y;
+        ports.sort(Comparator.comparingInt(p -> Math.abs(p.x - x) + Math.abs(p.y - y)));
+        for (var port : ports)
+            if ((dest.rotation < 0 || dest.rotation == port.rotation) && !port.equals(dest) && preview(port))
+                return true;
+        return preview(dest);
+    }
+
     public boolean preview(Delivery dest) {
+        requestedPort = null;
         if (joined && sliding() && !Objects.equals(target, dest)) {
             replaced.clear();
             splice();
@@ -767,13 +801,18 @@ public final class ConveyorEdit {
         var w = shifting ? null : routingWindow(dest, x, y, ex, ey);
         if (extending && !free(from))
             return reject("occupied-waypoint");
-        if (!shifting && dest.rotation >= 0 && (!(moving || handoff != null ? free(cursor) : w.passable(cursor))
-                || !extending && cursor == from || !moving && cursor == end))
+        boolean port = moving && dest.building != null && dest.rotation >= 0;
+        if (!shifting && dest.rotation >= 0
+                && ((port ? occupied.contains(cursor) || rim.contains(cursor)
+                        : !(moving || handoff != null ? free(cursor) : w.passable(cursor)))
+                        || !extending && cursor == from || !moving && cursor == end))
             return reject("occupied-waypoint");
         if (branch && (!edges.containsKey(next(origin)) || base.parkedLinks().contains(key(origin))))
             return reject("inactive-or-terminal");
         if (endpoint && !extending && fixed.contains(key(origin)))
             return reject("fixed-end");
+        if (port)
+            w.reserveInlet(cursor);
         if (moving && dest.building == null) {
             int forward = pack(dest.tx(), dest.ty());
             if (forward == from || occupied.contains(forward) || rim.contains(forward))
@@ -835,7 +874,8 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Preview bounds include retained tiles on the straight but exclude shared tails.
+    // Preview bounds include retained tiles on the straight but exclude shared
+    // tails.
     private boolean selectPreviewRun(List<int[]> result) {
         int low = 0, high = result.size();
         while (low < high && sameLink(result.get(low)))

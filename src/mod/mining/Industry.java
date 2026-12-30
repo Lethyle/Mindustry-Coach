@@ -26,12 +26,13 @@ import mindustry.world.consumers.*;
  */
 final class Industry {
     private final Map<Integer, Process> ports = new HashMap<>();
-    private final FlowNetwork network;
-    private final Process[] processes;
+    final FlowNetwork network;
+    final Process[] processes;
     boolean partial, turrets;
     final List<Grid> grids = new ArrayList<>();
 
-    // Unrelated loads and generators stay fixed while simulated consumers share the battery.
+    // Unrelated loads and generators stay fixed while simulated consumers share the
+    // battery.
     static final class Grid {
         float generation, external, stored, capacity, previous;
         final List<Process> generators = new ArrayList<>();
@@ -258,6 +259,7 @@ final class Industry {
         for (var p : processes) {
             p.update(tick);
             p.powerSum += p.node.efficiency;
+            p.allPower += p.node.efficiency;
             if (tick % 3600 == 0) {
                 p.powerFraction = (p.powerSum + p.lastPower) / 7200;
                 p.lastPower = p.powerSum;
@@ -277,6 +279,9 @@ final class Industry {
         boolean unsupported;
         FlowForecast.Receiver gun;
         int capacity, full, consumed, sampled, previous, lastStock;
+        float sampleSeconds = 120;
+        int allConsumed;
+        double allPower;
         Item filter, source;
         Liquid pump;
         float pumpRate, progress, timer, fuel, multiplier, powerSum, lastPower, powerFraction = 1;
@@ -358,10 +363,13 @@ final class Industry {
                     return 0;
                 }
                 Item item = node.items.take();
+                node.consumedItems++;
                 fuel = gen.itemDuration * gen.itemDurationMultipliers.get(item, 1f);
                 multiplier = gen.filterItem.itemEfficiencyMultiplier(item);
-                if (item == ore)
+                if (item == ore) {
                     consumed++;
+                    allConsumed++;
+                }
             }
             delta = Math.min(delta, fuel);
             for (var l : liquids)
@@ -384,13 +392,15 @@ final class Industry {
         }
 
         void receive(Item i, int tick) {
-            if (gun != null)
+            if (gun != null) {
                 gun.receive(tick);
-            else if (!(node.block instanceof ItemVoid) && stock(i) < capacity) {
+                node.consumedItems++;
+            } else if (!(node.block instanceof ItemVoid) && stock(i) < capacity) {
                 node.items.add(i, 1);
                 if (i == ore && storage.full == 0 && stock(i) >= capacity)
                     storage.full = tick;
-            }
+            } else
+                node.consumedItems++;
         }
 
         void update(int tick) {
@@ -401,8 +411,10 @@ final class Industry {
                 return;
             }
             if (source != null) {
-                if (!node.items.has(source))
+                if (!node.items.has(source)) {
                     node.items.add(source, 1);
+                    node.produced++;
+                }
                 node.dump(source);
             }
             if (node.block instanceof GenericCrafter g) {
@@ -437,6 +449,8 @@ final class Industry {
                         src.items.remove(i, 1);
                         src.items.cursor = i.id + 1;
                         dst.handleItem(node, i);
+                        src.sent(node, i);
+                        node.sent(dst, i);
                         node.cdump = (node.cdump + x + 1) % n;
                         return true;
                     }
@@ -552,8 +566,11 @@ final class Industry {
                 progress %= 1;
                 for (var i : inputs) {
                     node.items.remove(i.item, i.amount);
-                    if (i.item == ore)
+                    node.consumedItems += i.amount;
+                    if (i.item == ore) {
                         consumed += i.amount;
+                        allConsumed += i.amount;
+                    }
                 }
                 if (g.outputItems != null)
                     for (var o : g.outputItems)

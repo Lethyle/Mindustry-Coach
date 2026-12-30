@@ -200,6 +200,12 @@ public final class PlanningCase {
                                 rates.append(a.x + "," + a.y + "," + a.tx + "," + a.ty + "," + evaluation.values.get(a)
                                         + "\n");
                         text(z, "rates.csv", rates.toString());
+                        var audit = evaluation.audit;
+                        if (audit != null) {
+                            text(z, "flow-nodes.csv", audit.nodes());
+                            text(z, "flow-transfers.csv", audit.transfers());
+                            text(z, "flow-window.txt", audit.summary());
+                        }
                     }
                     npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "case.txt",

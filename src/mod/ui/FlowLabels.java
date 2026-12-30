@@ -175,7 +175,7 @@ final class FlowLabels {
             }
             if (terminal) {
                 priority = 1;
-                if (layout.receiver(e.tx, e.ty) == null)
+                if ((rates == null || !rates.containsKey(e)) && layout.receiver(e.tx, e.ty) == null)
                     amount = 0;
             }
             labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));

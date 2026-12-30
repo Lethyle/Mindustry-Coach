@@ -46,62 +46,6 @@ public final class ProductionGraph {
         return collectionEnds = Collections.unmodifiableSet(ends);
     }
 
-    // Merges and producer contacts start new rate segments.
-    Map<Link, Float> displayRates(Map<Link, Float> raw) {
-        return displayRates(raw, Double.NaN);
-    }
-
-    Map<Link, Float> displayRates(Map<Link, Float> raw, double received) {
-        if (raw == null)
-            return null;
-        Map<Long, Link> previous = new HashMap<>();
-        Set<Long> boundaries = new HashSet<>();
-        for (var producer : producers)
-            for (var contact : producer.contacts)
-                boundaries.add(key(contact[0], contact[1]));
-        for (var part : Arrays.asList(collection, delivery))
-            for (Link e : part) {
-                long target = key(e.tx, e.ty);
-                if (previous.put(target, e) != null)
-                    boundaries.add(target);
-            }
-        Map<Link, Float> result = new IdentityHashMap<>(raw);
-        // Splitting collection from delivery can break topological order.
-        Set<Link> interior = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Link e : raw.keySet()) {
-            long at = key(e.x, e.y);
-            Link upstream = previous.get(at);
-            if (!boundaries.contains(at) && upstream != null && upstream.kind != Link.SPLITTER
-                    && upstream.capacity == e.capacity && raw.containsKey(upstream))
-                interior.add(upstream);
-            else
-                previous.remove(at);
-        }
-        for (Link end : raw.keySet())
-            if (!interior.contains(end))
-                for (Link e = end; e != null; e = previous.get(key(e.x, e.y)))
-                    result.put(e, raw.get(end));
-        // Warm-up inventory can temporarily push delivery above production.
-        double supply = 0, exported = 0;
-        for (var producer : producers)
-            supply += producer.supply;
-        // A side discharge into another port can look like a terminal.
-        if (Double.isFinite(received))
-            exported = received;
-        else
-            for (var out : outputs)
-                exported += result.getOrDefault(out.exit, out.exit.flow);
-        if (exported > supply && supply > 0 && outputs.stream().allMatch(o -> result.containsKey(o.exit))) {
-            float factor = (float) (supply / exported);
-            for (var out : outputs)
-                result.put(out.exit, result.get(out.exit) * factor);
-            for (var e : delivery)
-                if (result.containsKey(e))
-                    result.put(e, result.get(e) * factor);
-        }
-        return result;
-    }
-
     public static final class Producer {
         public final int x;
         public final int y;

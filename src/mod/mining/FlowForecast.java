@@ -41,7 +41,7 @@ public final class FlowForecast {
         }
 
         public float use() {
-            return process == null ? 0 : process.sampled / 120f;
+            return process == null ? 0 : process.sampled / process.sampleSeconds;
         }
 
         public String constraint() {
@@ -90,8 +90,10 @@ public final class FlowForecast {
             if (first == 0)
                 first = tick;
             if (!turret) {
-                if (process != null)
+                if (process != null) {
+                    process.node.imported++;
                     process.receive(process.ore, tick);
+                }
                 if (tick <= 7200)
                     arrivals.add(tick);
                 return;
@@ -134,7 +136,7 @@ public final class FlowForecast {
         return false;
     }
 
-    private Industry industry;
+    Industry industry;
 
     public boolean partial() {
         return industry != null && industry.partial;
@@ -315,7 +317,7 @@ public final class FlowForecast {
             forecast.result = FlowEstimate.request(graph, () -> {
                 forecast.accepting = baseline.measure(graph, speed);
                 return network.measure(graph, speed);
-            }, () -> network.delivered);
+            }, () -> network.delivered, () -> network.report);
             pending = forecast;
         }
 

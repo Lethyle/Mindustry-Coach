@@ -26,18 +26,18 @@ final class PlanDetails {
     }
 
     private static float outputRate(mod.mining.MiningLayout layout) {
+        if (layout.simulated())
+            return (float) layout.evaluation.received;
         if (layout.editable() && (layout.connectedCount() == 0
                 || layout.links.stream().noneMatch(a -> a[4] != 0 && layout.receiver(a[2], a[3]) != null)))
             return 0;
         if (layout.evaluation == null || layout.evaluation.displayed == null || !layout.editable())
             return Math.max(0, layout.coverage * layout.input.unitRate - layout.overload);
-        if (Double.isFinite(layout.evaluation.received))
-            return Math.min((float) layout.evaluation.received, layout.coverage * layout.input.unitRate);
         float total = 0;
         for (var group : DestinationFlow.groups(layout))
             for (var e : group.meters)
                 total += group.rate(e);
-        return Math.min(total, layout.coverage * layout.input.unitRate);
+        return total;
     }
 
     static float flow(mod.mining.MiningLayout layout, mod.planning.layout.ProductionGraph.Link e) {

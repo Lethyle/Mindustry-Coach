@@ -139,9 +139,11 @@ final class CandidateRanking {
             throw new CancellationException();
         var belt = m.input.belt == null ? mindustry.content.Blocks.conveyor : m.input.belt;
         var graph = m.graph();
-        return FlowEstimate.completed(graph,
+        var result = FlowEstimate.completed(graph,
                 entry.getValue().measure(graph, ((mindustry.world.blocks.distribution.Conveyor) belt).speed),
                 entry.getValue().delivered);
+        result.audit = entry.getValue().report;
+        return result;
     }
 
     private static void apply(Map.Entry<MiningLayout, FlowNetwork> entry, FlowEstimate evaluation) {

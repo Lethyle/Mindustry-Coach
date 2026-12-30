@@ -154,7 +154,7 @@ final class EditGesture {
                     return;
             return;
         }
-        edit.preview(dest);
+        edit.previewBuilding(dest);
     }
 
 }

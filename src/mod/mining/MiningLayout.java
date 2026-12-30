@@ -232,11 +232,11 @@ public final class MiningLayout {
             var graph = graph();
             var network = FlowNetwork.capture(this);
             float speed = ((mindustry.world.blocks.distribution.Conveyor) block).speed;
-            evaluation = mod.planning.layout.FlowEstimate
-                    .request(graph,
-                            () -> network == null ? mod.planning.layout.FlowEstimate.simulate(graph, speed, reserved)
-                                    : network.measure(graph, speed),
-                            () -> network == null ? Double.NaN : network.delivered);
+            evaluation = mod.planning.layout.FlowEstimate.request(graph,
+                    () -> network == null ? mod.planning.layout.FlowEstimate.simulate(graph, speed, reserved)
+                            : network.measure(graph, speed),
+                    () -> network == null ? Double.NaN : network.delivered,
+                    () -> network == null ? null : network.report);
         }
     }
 

@@ -38,6 +38,7 @@ public final class FlowEstimate {
     }
 
     public volatile Map<Link, Float> values, displayed;
+    public volatile mod.mining.FlowAudit.Report audit;
     public volatile boolean finished;
     public volatile double received = Double.NaN;
 
@@ -45,19 +46,27 @@ public final class FlowEstimate {
         FlowEstimate estimate = new FlowEstimate();
         estimate.values = values;
         estimate.received = received;
-        estimate.displayed = graph.displayRates(values, received);
+        estimate.displayed = values;
         estimate.finished = true;
         return estimate;
     }
 
     public static synchronized FlowEstimate request(ProductionGraph graph,
             java.util.function.Supplier<Map<Link, Float>> compute, java.util.function.DoubleSupplier delivered) {
+        return request(graph, compute, delivered, () -> null);
+    }
+
+    public static FlowEstimate request(ProductionGraph graph, java.util.function.Supplier<Map<Link, Float>> compute,
+            java.util.function.DoubleSupplier delivered,
+            java.util.function.Supplier<mod.mining.FlowAudit.Report> report) {
         FlowEstimate estimate = new FlowEstimate();
         estimate.task = worker.submit(() -> {
             try {
-                estimate.values = compute.get();
+                var measured = compute.get();
+                estimate.audit = report.get();
+                estimate.values = measured;
                 estimate.received = delivered.getAsDouble();
-                estimate.displayed = graph.displayRates(estimate.values, estimate.received);
+                estimate.displayed = estimate.values;
             } catch (CancellationException cancelled) {
                 // A different preview superseded this one.
             } catch (RuntimeException failure) {

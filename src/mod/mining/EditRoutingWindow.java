@@ -53,6 +53,15 @@ final class EditRoutingWindow extends LayoutGrid {
         return junction[p];
     }
 
+    // A validated inlet feeds the adjacent building.
+    void reserveInlet(int tile) {
+        if (checked.remove(tile)) {
+            int p = index(tile);
+            axis[p] = 0;
+            junction[p] = protectedTiles[p] = false;
+        }
+    }
+
     boolean crossing(int tile) {
         int x = Point2.x(tile) - left, y = Point2.y(tile) - bottom;
         return x > 0 && y > 0 && x < width - 1 && y < height - 1 && junction[index(tile)];

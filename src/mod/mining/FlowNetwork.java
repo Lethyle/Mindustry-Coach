@@ -40,6 +40,8 @@ final class FlowNetwork {
     final Tiles tiles = new Tiles();
     final Building[] nodes;
     int tick, received;
+    FlowAudit audit;
+    FlowAudit.Report report;
     FlowForecast forecast;
     // Buffered transfers and interval checks use the same float clock in Mindustry.
     private final double epoch;
@@ -161,6 +163,14 @@ final class FlowNetwork {
 
     class Building {
         int order, rotation, cdump, team, count;
+        int produced, consumedItems, imported;
+        FlowAudit.Edge transfers;
+
+        void sent(Building target, Item item) {
+            if (audit != null)
+                audit.transfer(this, target, item);
+        }
+
         boolean rotate, instantTransfer;
         float timeScale = 1, efficiency = 1;
         boolean enabled = true, requesting = true;
@@ -245,6 +255,7 @@ final class FlowNetwork {
         }
 
         public void offload(Item item) {
+            produced++;
 
             int dump = this.cdump;
 
@@ -253,6 +264,7 @@ final class FlowNetwork {
                 Building other = proximity.get((i + dump) % proximity.size);
                 if (other.acceptItem(this, item) && canDump(other, item)) {
                     other.handleItem(this, item);
+                    sent(other, item);
                     return;
                 }
             }
@@ -274,6 +286,7 @@ final class FlowNetwork {
                     Item item = single == null ? all.get(k) : single;
                     if (other.acceptItem(this, item) && canDump(other, item)) {
                         other.handleItem(this, item);
+                        sent(other, item);
                         items.remove(item, 1);
                         count++;
                         incrementDump(proximity.size);
@@ -306,6 +319,7 @@ final class FlowNetwork {
         void handleItem(Building b, Item i) {
             if (receiver != null)
                 receiver.receive(tick);
+            consumedItems++;
             received++;
         }
     }
@@ -358,11 +372,13 @@ final class FlowNetwork {
                 if ((!aligned && !lateral) || !nextc.space(aligned))
                     return false;
                 nextc.insert(item, aligned);
+                sent(nextc, item);
                 count++;
                 return true;
             }
             if (item != null && next != null && next.team == team && next.acceptItem(this, item)) {
                 next.handleItem(this, item);
+                sent(next, item);
                 count++;
                 return true;
             }
@@ -462,7 +478,7 @@ final class FlowNetwork {
 
     public class ItemBuffer {
         private long[] buffer;
-        private int index;
+        int index;
 
         public ItemBuffer(int capacity) {
             this.buffer = new long[capacity];
@@ -597,6 +613,7 @@ final class FlowNetwork {
             if (timer(timerAccept, 4 / timeScale) && item != null && other.acceptItem(this, item)) {
                 count++;
                 other.handleItem(this, item);
+                sent(other, item);
                 buffer.remove();
             }
         }
@@ -627,6 +644,7 @@ final class FlowNetwork {
                         }
 
                         dest.handleItem(this, item);
+                        sent(dest, item);
                         count++;
                         System.arraycopy(buffer.buffers[i], 1, buffer.buffers[i], 0, buffer.indexes[i] - 1);
                         buffer.indexes[i]--;
@@ -679,6 +697,7 @@ final class FlowNetwork {
                 if (time >= 1f || !(other instanceof Distributor || other.instantTransfer)) {
                     cycles[held.id] = (byte) ((k + 1) % proximity.size);
                     other.handleItem(this, held);
+                    sent(other, held);
                     held = null;
                     count++;
                 }
@@ -702,6 +721,7 @@ final class FlowNetwork {
 
             if (target != null) {
                 target.handleItem(this, item);
+                sent(target, item);
                 count++;
             }
         }
