@@ -292,17 +292,16 @@ final class CovePreview extends Element {
     }
 
     private void buildings() {
+        boolean built = showBuilt();
+        if (built)
+            drawConveyors();
         boolean status = Core.settings.getBool("blockstatus");
         for (Cell c : scene.machinery) {
             Block b = c.block;
-            if (!showBuilt() && !c.terminal())
+            if (b == conveyor || (!built && !c.terminal()))
                 continue;
             float cx = px(c) + b.offset * 4, cy = py(c) + b.offset * 4, s = b.size * 32;
-            if (b == conveyor) {
-                Conveyor belt = (Conveyor) b;
-                int index = c.count == 3 ? 0 : (int) (scene.ticks * belt.speed * 8) % 4;
-                Draw.rect(belt.regions[c.blend][index], cx, cy, 32 * c.sx, 32 * c.sy, c.dir * 90);
-            } else if (b instanceof Drill d) {
+            if (b instanceof Drill d) {
                 Draw.rect(d.region, cx, cy, s, s);
                 Draw.rect(d.rotatorRegion, cx, cy, d.rotatorRegion.width, d.rotatorRegion.height, c.spin);
                 Draw.rect(d.topRegion, cx, cy, d.topRegion.width, d.topRegion.height);
@@ -330,8 +329,17 @@ final class CovePreview extends Element {
                 Draw.reset();
             }
         }
-        if (!showBuilt())
-            return;
+        if (built)
+            drawBridges();
+    }
+
+    private void drawConveyors() {
+        for (Cell c : scene.machinery)
+            if (c.block == conveyor) {
+                Conveyor belt = (Conveyor) c.block;
+                int index = c.count == 3 ? 0 : (int) (scene.ticks * belt.speed * 8) % 4;
+                Draw.rect(belt.regions[c.blend][index], px(c), py(c), 32 * c.sx, 32 * c.sy, c.dir * 90);
+            }
         for (Cell c : scene.machinery)
             if (c.block == conveyor) {
                 for (int i = 0; i < c.count; i++) {
@@ -342,6 +350,9 @@ final class CovePreview extends Element {
                             py(c) + p * d4y(dir) + side * d4x(dir), size, size);
                 }
             }
+    }
+
+    private void drawBridges() {
         float opacity = Core.settings.getInt("bridgeopacity", 100) / 100f;
         for (Cell c : scene.machinery)
             if (c.link != null) {
