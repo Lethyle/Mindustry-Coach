@@ -14,11 +14,6 @@ public final class PlannerNotice {
     private PlannerNotice() {
     }
 
-    static boolean visible() {
-        long now = System.nanoTime();
-        return until.values().stream().anyMatch(end -> end > now);
-    }
-
     public static void show(String message, float seconds) {
         long now = System.nanoTime();
         until.values().removeIf(end -> now >= end);

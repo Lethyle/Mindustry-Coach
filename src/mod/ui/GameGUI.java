@@ -15,7 +15,6 @@ import arc.scene.event.Touchable;
 import arc.scene.ui.layout.*;
 import mindustry.Vars;
 import mindustry.gen.Icon;
-import mindustry.ui.Styles;
 import arc.math.Mathf;
 import arc.math.Interp;
 import arc.util.Time;
@@ -62,8 +61,6 @@ public class GameGUI implements InputProcessor {
         if (!accepted)
             PlannerNotice.show("Route changed or blocked", 2f);
     }
-
-    private Table hints;
 
     @Override
     public boolean touchDragged(int x, int y, int pointer) {
@@ -267,19 +264,6 @@ public class GameGUI implements InputProcessor {
         root.addChild(tab);
         root.addChild(panel);
         root.addChild(drillMenu);
-        hints = new Table(Styles.black6);
-        hints.touchable = Touchable.disabled;
-        var label = hints.label(this::editHint).pad(5).get();
-        label.setAlignment(arc.util.Align.center);
-        hints.visible(() -> renderer.visible() && renderer.planRequested() && !renderer.debug.active()
-                && (renderer.gesture != null || renderer.hoverEdit != null) && !branches.open()
-                && !PlannerNotice.visible() && !Core.scene.hasDialog());
-        hints.update(() -> {
-            hints.pack();
-            HudPlacement.place(hints, (Core.scene.getWidth() - hints.getWidth()) / 2f,
-                    Core.scene.getHeight() - Scl.scl(70) - hints.getHeight());
-        });
-        root.addChild(hints);
         root.visible(() -> Vars.ui.hudfrag.shown && !Vars.state.isMenu());
         root.update(this::update);
         Vars.ui.hudGroup.addChild(root);
@@ -319,40 +303,6 @@ public class GameGUI implements InputProcessor {
             if (block instanceof Drill && mod.mining.MiningDemand.available(block))
                 return "Select ore on the map";
         return "No drill available. Check the tech tree and sector rules.";
-    }
-
-    private String editHint() {
-        var e = renderer.gesture != null ? renderer.gesture : renderer.hoverEdit;
-        if (e == null)
-            return "";
-        if (drag.draggingBelt && e.changesManual())
-            return "Changes previous edits     Ctrl+Z to undo";
-        if (drag.draggingBelt && e.target() != null && !e.unchanged() && e.path().isEmpty())
-            return e.explanation();
-        if (e.bridge())
-            return "Drag a bridge end to resize or move the span";
-        if (e.endpoint)
-            return e.extending ? "Drag to connect this output"
-                    : e.researchHint != null ? e.researchHint : "Drag to move destination";
-        if (e.output())
-            return "Drag diamond to move output     Click to select";
-        if (e.movingDevice())
-            return "Drag along conveyor to move branch block     Click or Ctrl+click to change block";
-        if (e.branch)
-            return "Click to choose a branch block     Drag to route a branch";
-        if (drag.draggingBelt && e.target() != null) {
-            if (!e.slide)
-                return "Routing through cursor     Release Alt to slide";
-            if (e.restricted)
-                return "Preserving corners     Release Shift to simplify";
-            return "Moving segment     Shift to preserve corners     Alt to route through cursor";
-        }
-        if (e.origin.kind == 2)
-            return "Drag to move segment     Click to replace junction with conveyor";
-        String hint = mod.mining.ConveyorEdit.branchHint();
-        return (e.corner() == null ? "Drag to move segment" : "Drag horizontally or vertically")
-                + "     Shift to preserve corners\nAlt to route through cursor     "
-                + (hint == null ? "Ctrl+click to choose branch block     Ctrl+drag to branch" : hint);
     }
 
     void pick() {

@@ -73,23 +73,23 @@ public final class OverlaySettings {
                         float available = width / scale - 92;
                         boolean stack = available < 740;
                         float w = Math.min(stack ? available : available - 290,
-                                Math.max(420, (height / scale - 324) * aspect));
+                                Math.max(420, (height / scale - 410) * aspect));
                         layout.table(left -> {
                             left.add(preview).size(w, w / aspect).pad(7).row();
-                            left.table(tabs -> {
-                                for (int i = 0; i < 2; i++) {
-                                    boolean built = i == 1;
-                                    var b = tabs
-                                            .button(built ? "Built" : "Plan", Styles.togglet, () -> preview.show(built))
-                                            .size(Math.min(w / 2 - 5, 145), 43).pad(3).get();
-                                    b.update(() -> b.setChecked(preview.built == built));
-                                }
-                            }).padTop(6);
                         });
                         if (stack)
                             layout.row();
                         layout.table(right -> {
                             right.add("[accent]Planning overlay").padBottom(8).row();
+                            right.table(tabs -> {
+                                for (int i = 0; i < 2; i++) {
+                                    boolean built = i == 1;
+                                    var b = tabs
+                                            .button(built ? "Built" : "Plan", Styles.togglet, () -> preview.show(built))
+                                            .size(119, 43).pad(3).get();
+                                    b.update(() -> b.setChecked(preview.built == built));
+                                }
+                            }).padBottom(10).row();
                             right.table(group -> {
                                 group.touchable = arc.scene.event.Touchable.enabled;
                                 group.update(() -> {
@@ -126,9 +126,31 @@ public final class OverlaySettings {
                                 }).size(40);
                             }).pad(5).row();
                             right.label(() -> "[lightgray]" + descriptions[mode()]).wrap().width(245)
-                                    .labelAlign(Align.center).height(54);
+                                    .labelAlign(Align.center).height(54).row();
+                            // Mindustry appends the reset button after building the category.
+                            right.table(slot -> slot.update(() -> {
+                                if (slot.getChildren().isEmpty() && table.getChildren().peek() instanceof Button reset)
+                                    slot.add(reset).width(244).margin(14);
+                            })).padTop(10);
+
                         }).padLeft(stack ? 0 : 24);
                     }).padBottom(12).row();
+                    table.add("[accent]Controls").padBottom(6).row();
+                    float available = Core.graphics.getWidth() / Scl.scl() - 92;
+                    int columns = available >= 1000 ? 3 : available >= 680 ? 2 : 1;
+                    table.table(keys -> {
+                        int rows = (controls.length + columns - 1) / columns;
+                        for (int col = 0; col < columns; col++) {
+                            int start = col * rows;
+                            keys.table(group -> {
+                                for (int i = start; i < Math.min(start + rows, controls.length); i++) {
+                                    group.add("[lightgray]" + controls[i][0]).left().padRight(10).padTop(3)
+                                            .padBottom(3);
+                                    group.add(controls[i][1]).left().row();
+                                }
+                            }).top().pad(0, 8, 6, 8);
+                        }
+                    }).row();
                 }
             });
             // Keep the native category reset aware of the controls in the shared layout.
@@ -139,6 +161,15 @@ public final class OverlaySettings {
                 });
         });
     }
+
+    private static final String[][] controls = { { "Ctrl+P", "Select vein" }, { "Backtick", "Recall toolbar" },
+            { "Esc", "Cancel drag" }, { "Ctrl+Z", "Undo edit" }, { "Ctrl+Y", "Redo edit" },
+            { "Drag belt", "Move segment" }, { "Shift+drag", "Keep corners" }, { "Alt+drag", "Route via tile" },
+            { "Drag bridge end", "Move bridge" }, { "Click junction", "Restore belt if isolated" },
+            { "Ctrl+drag", "Add branch" }, { "Ctrl+click", "Pick branch block" },
+            { "Click branch", "Change block or filter" }, { "Right-click end", "Remove branch" },
+            { "Drag diamond", "Move output" }, { "Drag square", "Move destination" }, { "Click output", "Pin flow" },
+            { "Shift+click", "Group outputs" } };
 
     static void cycle(int d) {
         Core.settings.put(FLOW, modes[Math.floorMod(mode() + d, modes.length)]);
