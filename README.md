@@ -1,47 +1,43 @@
 # Mindustry Coach
 
-Pick an ore vein and preview a working mine. Compare drill layouts, drag belts around obstacles and see how much ore could reach your core before you queue a single block.
+Mindustry Coach is a mod aimed at making base planning faster and easier.
 
-**Desktop beta · Tested on Mindustry 160.9 · [Download](https://github.com/Lethyle/MindustryCoach/releases) · [Player guide](docs/playing.md) · [Changelog](CHANGELOG.md)**
+Pick a drill, select an ore vein and compare layouts by ore coverage, cost and simulated delivery rate. You can move conveyors, change destinations and add branches before queuing the plan.
 
-![Coach previewing a copper mine with two belts feeding the core. The left panel shows 75 of 81 ore tiles covered and a simulated 6.92 items per second.](docs/mining-preview.png)
+![A copper vein with 75 of 81 tiles covered and two belts delivering a combined 6.92 copper/s to the core.](docs/mining-preview.png)
 
-## Try it in a minute
+## Installation
 
-1. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases). Choose the JAR, leaving the source archives for developers.
+Desktop only for now. The planner is disabled in PvP.
+
+1. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases).
 2. Open **Mods → Import Mod** in Mindustry, select the JAR and restart the game.
-3. Load a non-PvP map with a friendly core. Press **Ctrl+P** and click an ore vein, or open the hammer panel and choose **Select vein**.
-4. Use the arrows in **Tools** to compare layouts. Check the cost, ore coverage and delivery rate. Drag a conveyor sideways to change its route.
-5. Choose **Queue plan** when you're happy with the preview. To start smaller, choose **Drills only** or **Drills + collection**.
 
-Coach uses Mindustry’s construction queue. You decide what to build. The planner is disabled in PvP.
+## Planning a mine
 
-## Three edits worth trying
+1. Load a map with a friendly core. Press **Ctrl+P** or click **Select vein** in the hammer panel, then click on a vein.
+2. Use the arrows on the floating toolbar to compare layouts. Click the drill icon to change the drill type. **Tools** brings the toolbar back to your unit if it is offscreen or triggers its visibility on and off.
+3. Drag a planned conveyor sideways to move it. **Ctrl+drag** from a conveyor to add a branch.
+4. Select **Queue plan** to add the entire layout to the build queue. **Drills only** and **Drills + collection** let you build it in stages.
 
-| Goal | Gesture |
-| --- | --- |
-| Make room for a building | Drag a belt sideways. At a corner, the direction of your drag picks the segment. |
-| Supply a turret from a core line | **Ctrl+drag** from the belt to a compatible turret. Try lead and a Scatter. |
-| Change how a branch splits items | **Click** or **Ctrl+click** the splitter to choose a block or filter. Drag the splitter along the line to move it. |
+[Editing controls](docs/playing.md#editing-a-plan) · [Flow simulation](docs/playing.md#flow-simulation) · [Changelog](CHANGELOG.md)
 
-**Ctrl+Z** undoes a draft edit. **Ctrl+Y** redoes it. If dragging starts placing buildings, clear Mindustry’s selected block first.
+The [player guide](docs/playing.md) covers the current branch. Features listed under [Unreleased](CHANGELOG.md#unreleased) aren't included in the desktop beta yet.
 
-[See all controls, flow readings and troubleshooting](docs/playing.md)
+## Reporting issues
 
-## Something went wrong?
+Click the **wrench** and select **Export** while the issue is visible. [Open an issue](https://github.com/Lethyle/MindustryCoach/issues) with your game and mod versions, the steps to reproduce it and the expected result. For routing issues, a screenshot with the intended route drawn on it helps.
 
-Open the **wrench** in the planner and choose **Export** while the problem is visible. [Report an issue](https://github.com/Lethyle/MindustryCoach/issues) with your game version, what you tried and what you expected. A screenshot is particularly helpful for drag gestures.
+[Review the contents of the case export](docs/playing.md#local-files-and-case-exports) before sharing it publicly.
 
-Case exports can contain map data, buildings, construction orders and recent planner input. [Review what gets saved](docs/playing.md#local-files-and-case-exports) before sharing.
+Code contributions are closed for now.
 
-## Build from source
+## Building from source
 
-Use JDK 17 and the included Gradle wrapper. Run `./gradlew jar` on Linux or macOS, or `.\gradlew.bat jar` in Windows PowerShell. The desktop mod is written to `build/libs/MindustryCoachDesktop.jar`.
+Use JDK 17 and the included Gradle wrapper. Run `./gradlew jar` on Linux or macOS, or `.\gradlew.bat jar` in Windows PowerShell. The output is `build/libs/MindustryCoachDesktop.jar`.
 
-To use a local Mindustry 160.9 JAR, append `"-PmindustryJar=/absolute/path/to/Mindustry.jar"` to the build command. See the [architecture guide](ARCHITECTURE.md) for technical details.
-
-Bug reports are welcome. I’m not accepting code contributions yet.
+To use a local Mindustry 160.9 JAR, add `"-PmindustryJar=/absolute/path/to/Mindustry.jar"` to the command. See the [architecture guide](ARCHITECTURE.md) for implementation details.
 
 ## License
 
-Mindustry Coach is distributed under the [GNU General Public License version 3 only](LICENSE) (`GPL-3.0-only`). See [NOTICE](NOTICE) for attribution, including the Mindustry code adapted for the simulation.
+[GNU GPL v3 only](LICENSE) (`GPL-3.0-only`). See [NOTICE](NOTICE) for credits, including the Mindustry code adapted for the simulation.
