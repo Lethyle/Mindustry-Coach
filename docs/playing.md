@@ -1,96 +1,134 @@
-# Playing with Mindustry Coach
+# Mining planner
 
-[Installation and quick start](../README.md) · [Report a problem](https://github.com/Lethyle/MindustryCoach/issues)
+[Installation](../README.md#installation) · [Changelog](../CHANGELOG.md) · [Report an issue](https://github.com/Lethyle/MindustryCoach/issues)
 
-## Compare plans
+## Comparing layouts
 
-Press **Ctrl+P** and select a vein. Open **Tools** to bring the floating toolbar back to your unit if it goes off screen. The arrows cycle through recommendations. **Connected** controls how many outputs have delivery routes.
+Press **Ctrl+P** and click on a vein. Use the arrows on the floating toolbar to cycle through layouts. **Tools** brings the toolbar back to your unit.
 
-A plan covering more ore can deliver less if too many drills share a belt. Compare **Drill potential** with **Simulated**, then look at the individual destination bars. If a belt is nearly full, try another output before adding more drills.
+Compare ore coverage, construction cost and simulated delivery. Covering more ore only increases delivery if the conveyors can carry the extra items.
 
-| Overlay | Meaning |
-| --- | --- |
-| Yellow outline | Planned drill footprint |
-| Green belts and green diamond | Collection route and handoff point |
-| Blue belts and yellow square | Delivery route and final belt |
-| Purple span | Item bridge |
+For example, drills producing 7 copper/s will saturate a single 5 items/s belt. Use **+** next to **Connected** to route a second output and compare the new delivery rate and cost.
 
-The colours show construction stages. A belt can still collect from a drill along the delivery route.
+## Overlay colours
 
-## Edit the preview
+- **Yellow outlines** mark drill footprints.
+- **Green belts** collect ore from the drills. The **green diamond** marks where delivery starts.
+- **Blue belts** carry ore to the destination. The **yellow square** marks the last belt and the arrow shows its output direction.
+- **Purple chevrons** mark an item bridge.
 
-Clear the building selected in Mindustry before you drag. Hover over the draft to see editable runs. Release to apply a valid preview.
+The colours correspond to construction stages. A blue belt can still collect ore directly from a drill.
+
+## Editing a plan
+
+Clear any block selected in Mindustry before dragging. Hover over a conveyor to highlight the editable section. Release to apply the preview.
 
 | Action | Control |
 | --- | --- |
-| Move a straight run | Drag it sideways. Drag a detour back onto the line to straighten it where there is room. |
-| Choose a leg of a corner | Drag horizontally to move the vertical leg, or vertically to move the horizontal leg. |
-| Preserve corners | Hold **Shift** during the drag. |
-| Route through the cursor | Hold **Alt** and drag to a waypoint. |
-| Adjust a bridge | Drag a bridge endpoint within its permitted span. Both ends need clear tiles. |
-| Move a collection point | Drag its green diamond. |
-| Change a destination | Drag the final belt. Aim at a building edge to pick a face, or near its centre to let Coach choose the approach. |
-| Set a discharge direction | On empty ground, choose an arrow or accept the suggested direction with the centre button. |
-| Inspect an output | Hover its bar or endpoint. Click to pin it. Shift-click to group outputs. |
-| Place or change a branch block | **Ctrl+click** a belt or an existing splitter. Choose a filter if prompted. |
-| Add a branch | **Ctrl+drag** from a belt. Starting on an existing splitter reuses its device and filter. |
-| Move a splitter | Drag it along its conveyor. Check the connecting belts in the preview before releasing. |
-| Remove an added branch | Right-click the last belt of that branch. |
-| Cancel or revisit an edit | **Esc** cancels a preview. **Ctrl+Z** and **Ctrl+Y** undo and redo draft edits. |
+| Move a conveyor | Drag it sideways. To get rid of a detour, drag it back onto the straight line if there's room. |
+| Move a corner | Drag left or right to move the vertical part. Drag up or down to move the horizontal part. |
+| Keep the corners | Hold **Shift** while dragging. |
+| Route through a tile | Hold **Alt** and drag to that tile. |
+| Move a bridge | Drag either end. Both ends need a clear tile and the bridge has to reach. |
+| Change where collection ends | Drag the green diamond. |
+| Change where delivery ends | Drag the yellow square. Aim at the side of the building you want to feed, or near the centre to let Coach pick a side. |
+| Leave the belt on empty ground | Pick a direction when you let go. The middle button keeps the suggested direction. |
+| Trace an output | Hover over its bar or endpoint. Click to pin it. **Shift+click** to group outputs. |
+| Cancel a drag | **Esc** |
+| Undo or redo a plan edit | **Ctrl+Z** or **Ctrl+Y** |
 
-A red preview means Coach couldn't find a legal connection for that gesture. Check for queued buildings, an occupied bridge endpoint or a blocked approach. A splitter needs room on its sides. Try a clear section of the same line.
+A red preview indicates a blocked or invalid route. Check for queued buildings, occupied bridge endpoints and enough room to turn into the destination.
 
-### Example – feed a Scatter
+## Branches
 
-1. Select a lead vein and generate a route to the core.
-2. Hold **Ctrl** and drag from a clear belt to the Scatter. Choose a router to share the incoming lead.
-3. Check both destinations. To prioritise the straight route, try an overflow gate on a straight section with the core ahead.
-4. Drag the splitter along the same conveyor to change where the branch leaves it.
+**Ctrl+drag** from a conveyor to add a branch. Starting on an existing branch block keeps its type and sorter filter.
 
-You can also leave the branch pointing at empty ground and build the turret in front of it later. The final belt must remain outside the turret footprint. You can route to any friendly building. If it cannot accept the item, the panel names the building, shows zero delivery and explains why. For example, a Duo cannot accept lead.
+- **Ctrl+click** a conveyor to place a branch block without drawing a route.
+- Click or **Ctrl+click** a branch block to change the block or its filter.
+- Drag the block along the conveyor to move it.
+- Right-click the last belt of an added branch to remove that branch.
 
-## Read flow and capacity
+### Supplying a Scatter from a core line
 
-Rates are in items per second.
+On a line carrying lead to the core, **Ctrl+drag** from a straight section to a Scatter. With the core straight ahead and the Scatter to the side, the branch block determines which destination gets priority.
 
-- **Drill potential** is the production available from the covered ore with unrestricted outlets.
-- **Simulated** shows sustained delivery after the belts settle. A full core still shows what the route can deliver. **Est.** or a **~** marks an estimate. Detailed simulation targets Mindustry 160.9 and supported blocks.
-- **Destinations** groups final belts by receiver. A bar showing **4.70 / 5.00** carries 4.70 items per second on a belt rated for 5.00. A drill feeding a belt after a collection point can raise its final rate.
-- **No destination** means the outlet delivers zero. A dead end can back up to a shared splitter.
-- **Undelivered** is the gap between production potential and delivery. Check disconnected outputs and congested merges.
+- A **Router** shares lead between both exits while both can accept it.
+- An **Overflow Gate** gives the core priority.
+- An **Underflow Gate** gives the Scatter priority.
 
-The simulator counts whole items over a finite interval. A difference of 0.01/s can be sampling noise. Existing traffic, power shortages and actual demand can change live results.
+You can also leave the branch on empty ground and build the turret later. Keep the final belt outside the turret footprint and point it towards the turret.
 
-### Supplying an ammo turret
+A belt can end at any friendly building. If the building can't accept the item, it still appears under **Destinations** with a rate of **0.00/s** and a warning. A Duo supplied with lead is one example.
 
-Connect a planned belt to a compatible, built item turret. Click the button beside **Production** to cycle between three forecasts.
+## Flow simulation
 
-- **Live** projects the turret’s current firing state and refreshes as it changes.
-- **Idle** fills the ammo reserve. When the belt backs up, a router can redirect items to the core.
-- **Peak** models continuous firing at the selected ammo’s base reload rate, adjusted for building time scale.
+Rates are in items per second. A reading of **4.70 / 5.00** means the belt carries 4.70 items/s out of a capacity of 5.00.
 
-A full idle turret can show **0.00/s**. Check **First delivery** and **Ammo full** for timing from the start of the simulation, excluding construction. **While filling** measures arrivals between the first and last refill item. **Peak use** counts resource items per second. The ammo counter uses the turret’s internal ammo units.
+- **Drill potential** shows how much the drills could produce with unrestricted outputs.
+- **Simulated** shows sustained delivery once the belts settle. **Est.** or **~** marks an estimate.
+- **Destinations** groups belts by receiving building. The final rate can exceed the rate at the green diamond if more drills feed the delivery belt along the way.
+- **No destination** means the belt ends without a receiver. Items can back up to a shared splitter.
+- **Undelivered** is the difference between drill potential and delivery. Check for disconnected outputs and congested merges.
 
-The core’s green gain compares sustained delivery with the same plan feeding open branches. The orange warning reports when the shared inventory fills in the first two minutes, including simulated deposits and withdrawals.
+The simulation counts whole items over a fixed interval. A small difference such as 4.14/s delivered out of 4.15/s potential can come from the timing of the last item.
+
+A full core still shows the rate the route can deliver. Excess ore is destroyed.
+
+## Experimental simulation
+
+The simulation treats the plan as already built and includes connected buildings on the map. Existing buildings stay out of the construction queue. The forecast updates as conditions change while the preview is open.
+
+### Turrets
+
+An idle Scatter accepts lead until its ammo reserve fills. Once the branch backs up to the router, the remaining lead can go to the core. The turret can show **0.00/s** sustained delivery even if it received enough lead to fill its reserve.
+
+With a plan supplying an existing ammo turret, click the button beside **Production** to cycle through the firing modes.
+
+- **Live** follows the turret's current firing state.
+- **Idle** simulates filling the reserve without firing.
+- **Peak** simulates continuous firing at the selected ammo's base reload rate, adjusted for the building's time scale.
+
+**First delivery** and **Ammo full** measure time from the start of the simulation, excluding construction. **While filling** measures arrivals between the first and last refill item.
+
+**Peak use** is measured in resource items per second. The reserve uses ammo units. One item can provide multiple units.
+
+The green gain at the core compares sustained delivery against the same plan with open branches. An orange warning appears if shared storage fills within the first two minutes, accounting for deposits and withdrawals.
 
 ### Factories and storage
 
-A container can receive its first item in 44 seconds, fill in three minutes and show **0.00/s**. The belt bar shows sustained delivery. An unloader can keep that branch flowing if its destination has room. When a branch backs up, routers and gates can send more to another exit.
+A container can receive items during the simulation and show **0.00/s** once full. An unloader can keep the branch moving while its destination has room.
 
-**Simulated use** counts the selected resource consumed by the building across all its supplies. Each belt bar counts only that planned belt. Follow the orange messages to check for missing ingredients, power shortages or blocked outputs. Try adding an output belt while the preview is open. Coach refreshes the projection without adding existing buildings to the construction queue.
+**Simulated use** counts the selected resource consumed by a building across all supply lines. Each belt bar counts only the items arriving on that planned belt.
 
-Coach replays ordinary item recipes, standalone and linked storage, unloaders, standard belts, routers, gates, sorters, junctions and buffered item bridges. It also tracks basic pumps and conduits, batteries, combustion and steam fuel. Other generation and unrelated electrical loads use their current values. Liquid transfer and unloader priorities are approximate. Planned drills still assume normal power. Turrets model one ammo type and group burst costs per firing cycle, excluding optional cooling, targeting delays and future enemy movement.
+Orange messages flag missing ingredients, power shortages and blocked outputs. Adding an output belt while the preview is open updates the forecast.
 
-The simulation follows the built network from the plan’s destinations. It cannot predict later construction, logic commands or every specialized or modded block. A warning flags unsupported connected buildings. Rates are sampled over two minutes after warm-up, which can extend to ten minutes while inventories change. Larger reserves can last beyond that window.
+### Simulation limits
 
-## Build in stages
+The simulation follows the network connected to each destination. It covers ordinary item recipes, separate and linked storage, unloaders, standard conveyors, routers, gates, sorters, junctions and buffered item bridges.
 
-**Drills only** queues the producers. **Drills + collection** adds the local transport. **Queue plan** submits the full proposal. Hover over the buttons to check what each includes. Coach respects existing construction orders. Undoing a draft does not cancel orders already in Mindustry’s queue.
+- Basic pumps and conduits, batteries, combustion generators and steam generators are included. Liquid transfer and unloader priorities are approximate.
+- Other generators and unrelated power loads keep their current values. Planned drills assume normal power.
+- Turrets use one ammo type. Burst costs are grouped by firing cycle. Optional cooling, targeting delays and future enemy movement are excluded.
+- Future construction and logic commands can change the result. A warning identifies unsupported connected buildings.
+
+Flow is measured over two minutes after warm-up. Warm-up can take up to ten simulated minutes while inventories change. Large reserves can outlast the simulation.
+
+## Building in stages
+
+Hover over each button to see which blocks it queues.
+
+- **Drills only** queues the drills.
+- **Drills + collection** adds the local collection network.
+- **Queue plan** includes delivery as well.
+
+Existing construction orders stay in the queue. **Ctrl+Z** only undoes edits to the preview. Cancel queued blocks through Mindustry's build controls.
 
 ## Local files and case exports
 
-Coach writes map snapshots (`TileData.npy` and `TileData_debug.json`) to `mods/MindustryCoach/` in Mindustry’s data directory. Exported cases live under `cases/` there.
+Click the **wrench** and select **Export** while the issue is visible. Failed recommendations can be exported from the same menu. To include a corrected layout, use **Save solution** and **Finish case** when available.
 
-To report a routing issue, open the wrench and choose **Export**. For a failed recommendation, the wrench can export the failed case directly. If you have a better layout, use **Save solution** and **Finish case** when available.
+Coach saves map snapshots as `TileData.npy` and `TileData_debug.json` under `mods/MindustryCoach/` in Mindustry's data directory. Exported ZIPs go in the `cases/` subfolder.
 
-An export can include map tiles, buildings, queued blocks, rules, plan candidates, simulation results and up to 192 recent planner interactions such as cursor positions, modifier keys and camera state. Inspect the ZIP before attaching it to a public issue. A screenshot with the intended route drawn on it is useful even without the ZIP.
+**Review the ZIP before sharing it publicly.** It can include map tiles, buildings, queued blocks, rules, candidate plans, simulation results and up to 192 recent planner interactions, including cursor positions, modifier keys and camera state.
+
+You can also report an issue with a screenshot showing the intended route.
