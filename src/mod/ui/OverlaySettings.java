@@ -151,6 +151,15 @@ public final class OverlaySettings {
         return Math.max(width, Math.min(Vars.tilesize * .19f, 1.25f * Core.camera.width / Core.graphics.getWidth()));
     }
 
+    static void junction(int style, float x, float y, float s, int mask, Color route, Color mark, float alpha) {
+        int tint = Draw.getColor().rgba8888();
+        if (style != 0)
+            channel(style, x, y, s, mask, 0, route, alpha, false);
+        Draw.color(mark, alpha);
+        PlannerSprite.junction.draw(x, y, s * .68f, 0, style);
+        Draw.color(tint);
+    }
+
     static void channel(int style, float x, float y, float s, int mask, int dir, Color color, float alpha,
             boolean mark) {
         float r = .42f * s;

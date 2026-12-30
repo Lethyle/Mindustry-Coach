@@ -70,7 +70,9 @@ final class CovePlan {
     }
 
     private static float port(Cell c, int side) {
-        if (c.block == junction || c.terminal())
+        if (c.block == junction)
+            return .29f;
+        if (c.terminal())
             return .5f;
         return c.device() ? BranchRenderer.port(c.block, (side - c.dir) & 3) * OverlaySettings.symbolScale : 0;
     }
@@ -90,7 +92,7 @@ final class CovePlan {
             Color color = c.delivery ? path : collector;
             float opacity = .92f * alpha;
             Lines.stroke(s * .065f);
-            if (style == 0 || c.block == junction) {
+            if (style == 0) {
                 Draw.color(color, opacity);
                 for (int i = 0; i < 4; i++)
                     if ((c.exits & (1 << i)) != 0) {
@@ -102,9 +104,7 @@ final class CovePlan {
             Draw.color(color, alpha);
             boolean bridge = c.block == itemBridge;
             if (c.block == junction) {
-                Draw.color(Color.orange, alpha);
-
-                PlannerSprite.junction.draw(x, y, s, 0, style);
+                OverlaySettings.junction(style, x, y, s, c.mask, color, Color.orange, opacity);
                 continue;
             }
             if (style != 0) {

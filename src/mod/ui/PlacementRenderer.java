@@ -137,7 +137,7 @@ final class PlacementRenderer {
     final PlanProgress progress = new PlanProgress();
 
     final ReusedPath reused = new ReusedPath();
-    private final arc.struct.IntSet junctions = new arc.struct.IntSet();
+    private final arc.struct.IntSet junctions = new arc.struct.IntSet(), previewJunctions = new arc.struct.IntSet();
     boolean drillsOnly, collectionOnly;
     private static final Color collector = Color.valueOf("32cd9c");
     private final arc.struct.IntSet local = new arc.struct.IntSet(), exits = new arc.struct.IntSet();
@@ -359,6 +359,7 @@ final class PlacementRenderer {
         if (drawnPath != preview) {
             drawnPath = preview;
             previewTiles.clear();
+            previewJunctions.clear();
             previewBridges.clear();
             if (preview != null && !preview.isEmpty()) {
                 // Only vacated tiles use the original connection masks.
@@ -455,14 +456,15 @@ final class PlacementRenderer {
                         dir = step.rotation;
                     if (output.terminal)
                         mask &= ~(1 << dir);
-                    if (style == 0 || step.block == mindustry.content.Blocks.junction) {
+                    boolean junction = step.block == mindustry.content.Blocks.junction;
+                    if (style == 0) {
                         if (device && current.forks.containsKey(key))
                             for (int side : current.forks.get(key))
                                 arrow(step.x, step.y, arc.math.geom.Point2.x(side), arc.math.geom.Point2.y(side), s);
                         if (!output.span)
                             arrow(step.x, step.y, step.x + arc.math.geom.Geometry.d4x(dir),
                                     step.y + arc.math.geom.Geometry.d4y(dir), s);
-                    } else if (dir >= 0) {
+                    } else if (dir >= 0 && !junction) {
                         OverlaySettings.channel(style, x, y, s, mask, dir, Draw.getColor().cpy(), alpha,
                                 !endpoint && !device && !bridge
                                         && (style != 3 || (mask != 5 && mask != 10) || (step.x + step.y) % 5 == 0));
@@ -474,9 +476,9 @@ final class PlacementRenderer {
                         symbols.bridge(x, y, s, output.span ? dir : bridgeInputs.get(key, dir), style,
                                 output.span ? Math.abs(output.x - step.x) + Math.abs(output.y - step.y) : 0);
                     }
-                    if (step.block == mindustry.content.Blocks.junction) {
-                        Draw.color(conflict ? Color.scarlet : selected ? Color.gold : Color.orange, alpha);
-                        PlannerSprite.junction.draw(x, y, s, 0, style);
+                    if (junction) {
+                        OverlaySettings.junction(style, x, y, s, mask, Draw.getColor().cpy(),
+                                conflict ? Color.scarlet : selected ? Color.gold : Color.orange, alpha);
                         continue;
                     }
                     if (device)
@@ -575,6 +577,8 @@ final class PlacementRenderer {
 
     private void previewEdges(java.util.List<int[]> run) {
         for (var link : run) {
+            if (link[5] == 2)
+                previewJunctions.add(arc.math.geom.Point2.pack(link[0], link[1]));
             if (link[5] == 1)
                 previewBridges.put(arc.math.geom.Point2.pack(link[2], link[3]),
                         direction(link[0], link[1], link[2], link[3]));
@@ -619,9 +623,10 @@ final class PlacementRenderer {
                             a[5] == 1 ? Math.abs(a[2] - a[0]) + Math.abs(a[3] - a[1]) : 0);
                 } else if (a[5] == 2) {
                     float x = a[0] * s + offsetX, y = a[1] * s + offsetY;
-                    Lines.square(x, y, .43f * s);
-                    Lines.line(x - .32f * s, y, x + .32f * s, y);
-                    Lines.line(x, y - .32f * s, x, y + .32f * s);
+                    if (style == 0)
+                        arrow(a[0], a[1], a[2], a[3], s);
+                    OverlaySettings.junction(style, x, y, s, previewFaces.get(arc.math.geom.Point2.pack(a[0], a[1]), 0),
+                            tint, Color.orange, .95f);
                 } else if (style == 0 || dir < 0)
                     arrow(a[0], a[1], a[2], a[3], s);
                 else {
@@ -652,10 +657,15 @@ final class PlacementRenderer {
         return block == null ? fallback : BranchRenderer.port(block, relative) * OverlaySettings.symbolScale;
     }
 
+    private float junctionPort(int x, int y) {
+        int p = arc.math.geom.Point2.pack(x, y);
+        return (previewTiles.contains(p) ? previewJunctions : junctions).contains(p) ? .29f : 0f;
+    }
+
     private void arrow(int x, int y, int tx, int ty, float s) {
 
-        float start = junctions.contains(arc.math.geom.Point2.pack(x, y)) ? .5f : 0f;
-        float end = junctions.contains(arc.math.geom.Point2.pack(tx, ty)) ? .5f : 0f;
+        float start = junctionPort(x, y);
+        float end = junctionPort(tx, ty);
         var layout = HeatmapGenerator.layout;
         if (layout != null && !debug.active()) {
             int side = direction(x, y, tx, ty);

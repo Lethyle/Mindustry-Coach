@@ -29,10 +29,20 @@ enum PlannerSprite {
     }
 
     PlannerSprite(String name, boolean thin) {
-        standard = Core.atlas.find("mindustry-coach-planner-" + name);
-        minimal = thin ? Core.atlas.find("mindustry-coach-planner-minimal-" + name) : standard;
-        outline = name.equals("filter") ? null : Core.atlas.find("mindustry-coach-planner-" + name + "-outline");
-        minimalOutline = thin ? Core.atlas.find("mindustry-coach-planner-minimal-" + name + "-outline") : outline;
+        standard = region(name);
+        minimal = thin ? region("minimal-" + name) : standard;
+        outline = name.equals("filter") ? null : region(name + "-outline");
+        minimalOutline = thin ? region("minimal-" + name + "-outline") : outline;
+    }
+
+    private static TextureRegion region(String name) {
+        TextureRegion r = Core.atlas.find("mindustry-coach-planner-" + name);
+        // Use the central plus without the surrounding box.
+        if (name.contains("junction") && r.found()) {
+            int inset = Math.round(r.width * .27f);
+            return new TextureRegion(r, inset, inset, r.width - 2 * inset, r.height - 2 * inset);
+        }
+        return r;
     }
 
     void draw(float x, float y, float size, int dir) {
