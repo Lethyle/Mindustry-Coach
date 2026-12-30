@@ -43,7 +43,7 @@ final class CoveSimulation {
     int ticks;
     float remainder;
 
-    final PreviewFlow flow;
+    private PreviewFlow flow;
 
     static final class Cell extends PreviewFlow.Node {
         int blend, sx = 1, sy = 1, mask, exits, inputs, bridgeDir;
@@ -192,6 +192,13 @@ final class CoveSimulation {
                         }
                     }
         }
+    }
+
+    void measure() {
+        new PreviewFlow(machinery).measure();
+    }
+
+    void start() {
         flow = new PreviewFlow(machinery);
     }
 

@@ -16,6 +16,7 @@ import arc.math.Mathf;
 import arc.scene.Element;
 import arc.scene.ui.layout.Scl;
 import mindustry.world.Block;
+import mindustry.world.blocks.environment.Floor;
 import mindustry.world.draw.DrawTurret;
 import mindustry.world.blocks.defense.turrets.Turret;
 import mindustry.graphics.Drawf;
@@ -34,6 +35,7 @@ final class CovePreview extends Element {
     private Bloom glow;
     private Texture planShadows, builtShadows, darkness;
     private FrameBuffer sea;
+    private boolean waterReady;
     private arc.graphics.gl.Shader waves;
     private float time;
     private final Mat projection = new Mat(), transform = new Mat(), identity = new Mat();
@@ -62,11 +64,11 @@ final class CovePreview extends Element {
             darkness.dispose();
         planShadows = builtShadows = darkness = null;
         sea = null;
+        waterReady = false;
         waves = null;
         frame = null;
         glow = null;
         scene = null;
-        plan = null;
         time = 0;
         hover = -1;
         built = false;
@@ -80,10 +82,13 @@ final class CovePreview extends Element {
     public void draw() {
         if (!mindustry.Vars.ui.settings.isShown())
             return;
-        if (scene == null)
-            scene = new CoveSimulation();
         if (plan == null)
             plan = new CovePlan();
+        if (scene == null) {
+            scene = new CoveSimulation();
+            if (built)
+                scene.start();
+        }
         float delta = Math.min(.1f, Core.graphics.getDeltaTime());
         time += delta;
         if (showBuilt())
@@ -174,22 +179,26 @@ final class CovePreview extends Element {
 
     private final arc.struct.ObjectMap<Block, TextureRegion[][]> edges = new arc.struct.ObjectMap<>();
 
-    private void shore(Cell c) {
+    private Floor floor(int x, int y) {
+        return (Floor) scene.tiles.get((y - scene.bottom) * scene.columns + x - scene.left).floor;
+    }
+
+    private void shore(Cell c, boolean land) {
         for (int i = 0; i < 8; i++) {
             int dx = d8[i].x, dy = d8[i].y;
             int u = c.x + dx, v = c.y + dy;
             if (!scene.contains(u, v))
                 continue;
-            Cell other = scene.tiles.get((v - scene.bottom) * scene.columns + u - scene.left);
-            if (other.floor == c.floor || other.floor != sand && other.floor.id < c.floor.id)
+            Floor other = floor(u, v);
+            if (other == c.floor || other.isLiquid == land || (!land && other.blendId <= ((Floor) c.floor).blendId))
                 continue;
-            var parts = edges.get(other.floor);
+            var parts = edges.get(other);
             if (parts == null) {
-                var edge = Core.atlas.find(other.floor.name + "-edge");
+                var edge = Core.atlas.find(other.name + "-edge");
                 if (!edge.found())
                     continue;
                 parts = edge.split(edge.width / 3, edge.height / 3);
-                edges.put(other.floor, parts);
+                edges.put(other, parts);
             }
             Draw.rect(parts[1 - dx][1 + dy], px(c), py(c), 32, 32);
         }
@@ -231,15 +240,33 @@ final class CovePreview extends Element {
         }
     }
 
+    private void water() {
+        for (Cell c : scene.tiles) {
+            if (!((Floor) c.floor).isLiquid) {
+                // Water displacement samples horizontally beyond the last wet tile.
+                for (int dx = -1; dx <= 1; dx += 2) {
+                    if (scene.contains(c.x + dx, c.y)) {
+                        Floor adjacent = floor(c.x + dx, c.y);
+                        if (adjacent.isLiquid) {
+                            tile(adjacent, c);
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            tile(c.floor, c);
+            shore(c, false);
+        }
+    }
+
     private void landscape() {
         boolean animated = Core.settings.getBool("animatedwater", true);
-        for (Cell c : scene.tiles)
-            tile(c.floor, c);
         if (animated) {
             Draw.flush();
             if (sea == null) {
                 sea = new FrameBuffer(frame.getWidth(), frame.getHeight());
-                sea.getTexture().setFilter(Texture.TextureFilter.nearest);
+
                 waves = new arc.graphics.gl.Shader(Core.files.internal("shaders/screenspace.vert"),
                         Core.files.internal("shaders/water.frag")) {
                     public void apply() {
@@ -251,24 +278,28 @@ final class CovePreview extends Element {
                     }
                 };
             }
-            sea.resize(frame.getWidth(), frame.getHeight());
-            sea.begin(Color.clear);
-        }
-        try {
-            for (Cell c : scene.tiles)
-                if (c.floor != sand) {
-                    if (animated)
-                        tile(c.floor, c);
-                    shore(c);
+            if (sea.getWidth() != frame.getWidth() || sea.getHeight() != frame.getHeight() || !waterReady) {
+                sea.resize(frame.getWidth(), frame.getHeight());
+                sea.getTexture().setFilter(Texture.TextureFilter.nearest);
+                sea.begin(Color.clear);
+                try {
+                    water();
+                    Draw.flush();
+                    waterReady = true;
+                } finally {
+                    sea.end();
                 }
-        } finally {
-            if (animated) {
-                Draw.flush();
-                sea.end();
             }
-        }
-        if (animated)
             Draw.blit(sea, waves);
+        } else {
+            water();
+        }
+        for (Cell c : scene.tiles) {
+            if (!((Floor) c.floor).isLiquid)
+                tile(c.floor, c);
+            else
+                shore(c, true);
+        }
         for (Cell c : scene.tiles)
             if (c.ore != air)
                 tile(c.ore, c);
