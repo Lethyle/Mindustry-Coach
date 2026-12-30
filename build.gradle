@@ -110,3 +110,73 @@ jar {
         include "**"
     }
 }
+
+// Test code and the game runtime stay outside the mod archive.
+sourceSets.test.java.srcDirs = ['tests/unit', 'tests/integration', 'tests/visual', 'tests/benchmarks']
+sourceSets.test.resources.srcDirs = ['tests/fixtures']
+dependencies {
+    testImplementation(overrideJar ? files(desktop) : files(fetchDesktop))
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+tasks.named('compileTestJava') {
+    options.release.set(17)
+}
+
+tasks.withType(Test).configureEach {
+    // Several layout checks use Java assertions inside geometry loops.
+    enableAssertions = true
+    workingDir = layout.buildDirectory.dir("work/$name").get().asFile
+    doFirst { workingDir.mkdirs() }
+}
+
+test {
+    useJUnitPlatform { excludeTags 'integration', 'benchmark' }
+}
+
+['integration', 'benchmark'].each { category ->
+    tasks.register(category == 'benchmark' ? category : category + 'Test', Test) {
+        group = 'verification'
+        description = "Run Coach $category checks"
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform { includeTags category }
+        if (category == 'benchmark') {
+            outputs.upToDateWhen { false }
+            testLogging.showStandardStreams = true
+        }
+    }
+}
+
+// The capture plugin exists only inside the disposable profile.
+def visualPlugin = tasks.register("visualPlugin", Jar) {
+    archiveFileName = "preview-check.jar"
+    destinationDirectory = layout.buildDirectory.dir("visual-plugin")
+    from(sourceSets.test.output) { include "previewcheck/**" }
+    from "tests/visual/mod.hjson"
+}
+
+tasks.register("visualTest", Exec) {
+    group = "verification"
+    description = "Capture all settings combinations in desktop Mindustry"
+    dependsOn jar, visualPlugin
+    timeout = Duration.ofMinutes(3)
+    def profile = layout.buildDirectory.dir("visual").get().asFile
+    workingDir profile
+    environment "MINDUSTRY_DATA_DIR", profile.absolutePath
+    environment "APPDATA", profile.absolutePath
+    commandLine new File(System.getProperty("java.home"),"bin/java"), "-jar", desktop.absolutePath
+    doFirst {
+        project.delete(profile)
+        copy {
+            from jar.archiveFile, visualPlugin.get().archiveFile
+            into new File(profile, "mods")
+        }
+        new File(profile, "preview-test").text = "isolated"
+    }
+    doLast {
+        if (!new File(profile, "verified").exists() || fileTree(profile).matching { include "*.png" }.files.size() != 21)
+            throw new GradleException("Incomplete preview captures")
+    }
+}

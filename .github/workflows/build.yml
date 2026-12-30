@@ -17,9 +17,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Build and verify changelog
+      - name: Test, build and verify changelog
         run: |
-          ./gradlew clean jar
+          ./gradlew clean build integrationTest
           unzip -p build/libs/MindustryCoachDesktop.jar preview/cove.bin > "$RUNNER_TEMP/cove.bin"
           test -s "$RUNNER_TEMP/cove.bin"
           version=$(unzip -p build/libs/MindustryCoachDesktop.jar mod.hjson | awk -F'"' '/^version:/ {print $2}')
@@ -28,6 +28,13 @@ jobs:
             unzip -p build/libs/MindustryCoachDesktop.jar "$file" | cmp - "$file"
           done
           grep -Fx "## $version" CHANGELOG.md
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: build/reports/tests/
+          retention-days: 3
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: MindustryCoachDesktop
