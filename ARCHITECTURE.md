@@ -1,6 +1,6 @@
 # Mindustry Coach architecture
 
-Follow a player request from the map to the native construction queue. The links below point to the code that owns each decision. File headers list selected callers and dependencies, with the most frequent references first.
+Planning starts with a world snapshot and ends when the player queues a layout. Background searches and simulations work on captured state. The game thread validates the result against the current world.
 
 ## From world to recommendation
 
@@ -8,7 +8,7 @@ Follow a player request from the map to the native construction queue. The links
 2. [HeatmapGenerator](src/mod/HeatmapGenerator.java) owns session coordination and edit history. [PlanCatalog](src/mod/planning/PlanCatalog.java) tracks selection. [PlanningQueue](src/mod/planning/PlanningQueue.java) keeps one active search and one replaceable follow-up. [PlanPreparation](src/mod/planning/PlanPreparation.java) handles speculative work.
 3. [MiningPlanner](src/mod/mining/MiningPlanner.java) assembles the request. [MiningSite](src/mod/mining/MiningSite.java) bounds the search. [LayoutGrid](src/mod/planning/layout/LayoutGrid.java) uses local indices with a closed border. Convert back to world coordinates before comparing with live buildings.
 4. [LayoutSearch](src/mod/planning/layout/LayoutSearch.java) coordinates [DrillCoverageSearch](src/mod/planning/layout/DrillCoverageSearch.java) and transport evaluation. [CollectorNetworkSearch](src/mod/planning/layout/CollectorNetworkSearch.java) varies collector trees for a packing. [RouteCompaction](src/mod/planning/layout/RouteCompaction.java) aligns lanes and checks proposed shortcuts against capacity. [MiningReplan](src/mod/mining/MiningReplan.java) keeps the drill footprint fixed during transport changes. [ProductionGraph](src/mod/planning/layout/ProductionGraph.java) records collection, handoffs and downstream delivery.
-5. [CandidateRanking](src/mod/mining/CandidateRanking.java) removes equivalent placements and captures live inputs on the game thread. [FlowCapture](src/mod/mining/FlowCapture.java) converts construction steps to nodes in queue order. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) samples stable windows and caches rates by ordered network signature. Private [FlowNetwork](src/mod/mining/FlowNetwork.java) instances can advance on workers. Results are applied in candidate order. Only compare measured rates when the whole set has measurements. Preserve node ordering when changing the simulation cache because merge priority depends on it.
+5. [CandidateRanking](src/mod/mining/CandidateRanking.java) removes equivalent placements and captures live inputs on the game thread. [FlowCapture](src/mod/mining/FlowCapture.java) converts construction steps to nodes in queue order. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) samples stable windows and caches rates by ordered network signature. Isolated [FlowNetwork](src/mod/mining/FlowNetwork.java) instances can advance on workers. Results are applied in candidate order. Only compare measured rates when the whole set has measurements. Preserve node ordering when changing the simulation cache because merge priority depends on it.
 
 [RefinementPool](src/mod/planning/layout/RefinementPool.java) keeps one route per anchor set. The strongest competitive alternative goes first. Additional trials maximize the minimum number of changed anchors within a deterministic work budget. Compare refined routes before coordinating neighbours. [RouteNeighbors](src/mod/mining/RouteNeighbors.java) marks upstream collection separately from downstream delivery. A conflict is a routing preference, never a physical wall.
 
@@ -23,6 +23,10 @@ Follow a player request from the map to the native construction queue. The links
 [PlacementRenderer](src/mod/ui/PlacementRenderer.java) draws world geometry. [FlowLabels](src/mod/ui/FlowLabels.java) places rates. [PlanDetails](src/mod/ui/PlanDetails.java) computes the summary shown beside the preview. Keep the last displayed geometry stable until the next preview is ready.
 
 [MiningPlanAdapter](src/mod/mining/MiningPlanAdapter.java) translates a layout into construction steps. [PlanProgress](src/mod/planning/PlanProgress.java) checks live placement. [NativeQueue](src/mod/planning/NativeQueue.java) submits the approved work once. The player retains control of the queue.
+
+## Destination forecasts
+
+[FlowForecast](src/mod/mining/FlowForecast.java) evaluates the selected layout separately from candidate ranking. [Industry](src/mod/mining/Industry.java) models connected buildings and inventories. A full receiver can back up a branch and change delivery elsewhere on the same line. Existing receivers affect the forecast without becoming construction steps.
 
 ## Verification
 
