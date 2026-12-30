@@ -24,7 +24,7 @@ final class SegmentEdit {
     }
 
     boolean slideFree(int pos) {
-        return edit.free(pos, edit.handoff == null);
+        return edit.free(pos, edit.handoff == null && (edit.local || edit.edges.containsKey(pos)));
     }
 
     // Parallel runs join only after the connecting leg disappears.

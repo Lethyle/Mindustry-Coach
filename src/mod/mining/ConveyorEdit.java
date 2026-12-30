@@ -82,7 +82,7 @@ public final class ConveyorEdit {
         int center = key(start);
         if (movingDevice())
             return Collections.singletonList(start);
-        if (start.kind != 0 || base.devices.containsKey(center))
+        if (start.kind != 0 && !isolation(start) || base.devices.containsKey(center))
             return Collections.singletonList(start);
         // At a merge, the highlight includes every inlet even though the route stays
         // anchored.
@@ -105,8 +105,7 @@ public final class ConveyorEdit {
         while (true) {
             int p = near(key(end), direction);
             Link e = edges.get(p);
-            if (e == null || e.kind != 0 || fixed.contains(p) || (downstream ? next(end) != p : next(e) != key(end))
-                    || !run.add(e))
+            if (e == null || fixed.contains(p) || (downstream ? next(end) != p : next(e) != key(end)) || !run.add(e))
                 return end;
             end = e;
         }
@@ -168,15 +167,20 @@ public final class ConveyorEdit {
         if (QueueTiles.contains(pos) || Vars.world.build(x, y) != null)
             return null;
         for (var step : layout.plan.steps)
-            if (step.x == x && step.y == y && (step.block == layout.input.belt
-                    || !branch && step.block == Blocks.itemBridge || layout.devices.containsKey(pack(x, y)))
+            if (step.x == x && step.y == y
+                    && (step.block == layout.input.belt
+                            || !branch && (step.block == Blocks.itemBridge || step.block == Blocks.junction)
+                            || layout.devices.containsKey(pack(x, y)))
                     && step.output != null) {
                 for (var group : Arrays.asList(layout.graph().delivery, layout.graph().collection))
                     for (Link e : group)
-                        if (e.x == x && e.y == y && (e.kind == 0 || !branch && (e.kind == 1 || e.kind == 3)
-                                || layout.devices.containsKey(key(e))))
-                            return new ConveyorEdit(layout, e, branch, step.output.terminal, null,
+                        if (e.x == x && e.y == y
+                                && (e.kind == 0 || !branch && (e.kind == 1 || e.kind == 2 || e.kind == 3)
+                                        || layout.devices.containsKey(key(e)))) {
+                            var edit = new ConveyorEdit(layout, e, branch, step.output.terminal, null,
                                     Collections.emptyList());
+                            return e.kind == 2 && !edit.isolation(e) ? null : edit;
+                        }
             }
         return null;
     }
@@ -212,7 +216,7 @@ public final class ConveyorEdit {
                 occupied.add(p);
                 if (incoming.put(next(link), link) != null)
                     fixed.add(next(link));
-                if (QueueTiles.contains(p) || link.kind != 0 || base.devices.containsKey(p)
+                if (QueueTiles.contains(p) || link.kind != 0 && link.kind != 2 || base.devices.containsKey(p)
                         || Vars.world.build(link.x, link.y) != null)
                     fixed.add(p);
                 if (link != origin && branch && link.kind == 3)
@@ -248,10 +252,22 @@ public final class ConveyorEdit {
                     for (int d = 0; d < 4; d++)
                         rim.add(near(p, d));
                 }
+        var straight = new HashSet<Integer>();
+        if (!split && !endpoint) {
+            for (Link link = origin; link != null && parallel(link) && !fixed.contains(key(link))
+                    && straight.add(key(link));)
+                link = incoming.get(key(link));
+            for (Link link = edges.get(next(origin)); link != null && parallel(link) && !fixed.contains(key(link))
+                    && straight.add(key(link));)
+                link = edges.get(next(link));
+        }
         // Keep a protective junction's unused outlet empty on later edits.
         for (Link link : edges.values()) {
             if (link.kind != 2)
                 continue;
+            if (straight.contains(key(link)) && isolation(link))
+                continue;
+            fixed.add(key(link));
             int side = link.x == link.tx ? 0 : 1;
             for (int d = side; d < 4; d += 2) {
                 int opposite = near(key(link), (d + 2) % 4);
@@ -277,10 +293,10 @@ public final class ConveyorEdit {
         var graph = draft.graph();
         // Only a direct drag on the pickup row can move it away from its producer.
         boolean belt = !branch && !endpoint && handoff == null && !base.deliveryOnly;
-        boolean movePickup = !endpoint && handoff == null && rim.contains(key(origin));
+        boolean movePickup = !endpoint && handoff == null && rim.contains(key(origin)) && origin.kind != 2;
         // Merges, bridge ends and output contacts bound the splice.
         for (int i = 0; i < edges.size() && !fixed.contains(key(first))
-                && (movePickup || !rim.contains(key(first))); i++) {
+                && (movePickup || first.kind == 2 || !rim.contains(key(first))); i++) {
             var prev = incoming.get(key(first));
             if (prev == null || fixed.contains(key(prev)) || !belt && graph.collection.contains(prev) != local)
                 break;
@@ -289,7 +305,8 @@ public final class ConveyorEdit {
         if (!endpoint)
             for (int i = 0; i < edges.size(); i++) {
                 var after = edges.get(next(last));
-                if (after == null || !movePickup && rim.contains(key(after)) || fixed.contains(key(after))
+                if (after == null || !movePickup && after.kind != 2 && rim.contains(key(after))
+                        || fixed.contains(key(after))
                         || !belt && graph.collection.contains(after) != (local && handoff == null)
                         || !edges.containsKey(next(after)))
                     break;
@@ -353,7 +370,7 @@ public final class ConveyorEdit {
     }
 
     boolean free(int pos) {
-        return free(pos, handoff != null || !branch && !endpoint && !slide);
+        return free(pos, handoff != null || local && !branch && !endpoint && !slide);
     }
 
     boolean producerAt(int pos) {
@@ -423,36 +440,55 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Only unbuilt isolation junctions on this straight can move.
-    private void includeIsolation() {
-        if (local || !sliding() || restricted)
-            return;
-        boolean changed = false;
-        for (boolean upstream : new boolean[] { true, false }) {
-            Link e = origin;
-            for (int depth = 0; depth < edges.size(); depth++) {
-                e = upstream ? incoming.get(key(e)) : edges.get(next(e));
-                if (e == null || !parallel(e) || !draft.graph().delivery.contains(e))
-                    break;
-                int p = key(e);
-                if (!fixed.contains(p))
-                    continue;
-                if (e.kind != 2 || !base.manual.contains(p) || Vars.world.build(p) != null
-                        || base.devices.containsKey(p) || rim.contains(p))
-                    break;
-                int side = e.x == e.tx ? 0 : 1;
-                if (!emitsInto(p, side) && !emitsInto(p, side + 2))
-                    break;
-                if (edges.containsKey(near(p, side)) || edges.containsKey(near(p, side + 2)))
-                    break;
-                fixed.remove(p);
-                changed = true;
-            }
+    private boolean isolation(Link link) {
+        int p = key(link);
+        if (link.kind != 2 || fixed.contains(p) || base.reserved.contains(p) || base.forks.containsKey(p)
+                || edges.get(p) != link || !edges.containsKey(next(link)))
+            return false;
+        Link before = incoming.get(p);
+        if (before == null || key(before) != p - (next(link) - p))
+            return false;
+        int side = link.x == link.tx ? 0 : 1;
+        for (int d = side; d < 4; d += 2) {
+            int neighbor = near(p, d);
+            Link adjacent = edges.get(neighbor);
+            if (adjacent != null && next(adjacent) == p)
+                return false;
+            int opposite = near(p, (d + 2) & 3);
+            if (emitsInto(p, d) && (edges.containsKey(opposite) || Vars.world.build(opposite) != null
+                    || QueueTiles.contains(opposite)))
+                return false;
         }
-        if (changed) {
-            replaced.clear();
-            splice();
+        return true;
+    }
+
+    public MiningLayout convertJunction() {
+        if (!current() || !isolation(origin) || QueueTiles.contains(key(origin))
+                || Vars.world.build(key(origin)) != null
+                || !Build.validPlace(base.input.belt, Vars.player.team(), origin.x, origin.y, 0))
+            return null;
+        var copy = base.copy();
+        int p = key(origin);
+        for (int i = 0; i < copy.links.size(); i++) {
+            int[] a = copy.links.get(i);
+            if (pack(a[0], a[1]) != p)
+                continue;
+            int[] belt = a.clone();
+            belt[5] = 0;
+            copy.links.set(i, belt);
+            var manual = new LinkedHashSet<>(base.manual);
+            manual.add(p);
+            copy.manual = Collections.unmodifiableSet(manual);
+            var graph = base.graph().withLinkKind(origin, 0);
+            var group = local ? graph.collection : graph.delivery;
+            for (Link e : group)
+                if (key(e) == p)
+                    copy.replaceGraph(graph.withPickups(Collections.singletonList(e), copy.input));
+            copy.handEdited = true;
+            copy.strategy = "Rerouted";
+            return EditCommit.rebuild(copy);
         }
+        return null;
     }
 
     final SegmentEdit segments = new SegmentEdit(this);
@@ -734,7 +770,6 @@ public final class ConveyorEdit {
                 return reject("unchanged");
             return dest.building == null && BridgeMove.preview(this, cursor) || reject("bridge-blocked");
         }
-        includeIsolation();
         int from = extending ? next(origin) : key(first), end = next(last);
         boolean moving = endpoint || branch;
         if (handoff != null && !restricted && dest.building == null && !edges.containsKey(cursor))

@@ -271,12 +271,10 @@ public class GameGUI implements InputProcessor {
         hints.touchable = Touchable.disabled;
         var label = hints.label(this::editHint).pad(5).get();
         label.setAlignment(arc.util.Align.center);
+        hints.visible(() -> renderer.visible() && renderer.planRequested() && !renderer.debug.active()
+                && (renderer.gesture != null || renderer.hoverEdit != null) && !branches.open()
+                && !PlannerNotice.visible() && !Core.scene.hasDialog());
         hints.update(() -> {
-            hints.visible = renderer.visible() && renderer.planRequested() && !renderer.debug.active()
-                    && (renderer.gesture != null || renderer.hoverEdit != null) && !branches.open()
-                    && !PlannerNotice.visible() && !Core.scene.hasDialog();
-            if (!hints.visible)
-                return;
             hints.pack();
             HudPlacement.place(hints, (Core.scene.getWidth() - hints.getWidth()) / 2f,
                     Core.scene.getHeight() - Scl.scl(70) - hints.getHeight());
@@ -349,6 +347,8 @@ public class GameGUI implements InputProcessor {
                 return "Preserving corners     Release Shift to simplify";
             return "Moving segment     Shift to preserve corners     Alt to route through cursor";
         }
+        if (e.origin.kind == 2)
+            return "Drag to move segment     Click to replace junction with conveyor";
         String hint = mod.mining.ConveyorEdit.branchHint();
         return (e.corner() == null ? "Drag to move segment" : "Drag horizontally or vertically")
                 + "     Shift to preserve corners\nAlt to route through cursor     "
@@ -618,7 +618,10 @@ public class GameGUI implements InputProcessor {
                     }
                     return true;
                 }
-                if (tappedOutput != null)
+                if (edit.origin.kind == 2) {
+                    if (!HeatmapGenerator.applyEdit(edit.base, edit.convertJunction()))
+                        PlannerNotice.show("Cannot replace this junction", 2f);
+                } else if (tappedOutput != null)
                     renderer.pin(tappedOutput);
                 cancelBelt();
             } else if (edit.path().isEmpty()) {
