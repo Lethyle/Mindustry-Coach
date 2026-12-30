@@ -6,6 +6,7 @@
  */
 package mod.planning.layout;
 
+import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 
 /**
@@ -39,8 +40,8 @@ public class TransportTest {
         return g;
     }
 
-    @org.junit.jupiter.api.Test
-    void routesAroundChangedObstacles() {
+    @Test
+    void mergesOnlyWithinSpareCapacity() {
         for (float spare : new float[] { .8f, .39f }) {
             var busy = grid();
             for (int i = 0; i < busy.size; i++)
@@ -50,6 +51,10 @@ public class TransportTest {
             if (plan.coverage != 2 || plan.overload > .00001f || (spare < .4f) == (plan.ports == 0))
                 throw new AssertionError("Unexpected merge at spare " + spare + " ports " + plan.ports);
         }
+    }
+
+    @Test
+    void openBeltsNeedNoDecorativeBridge() {
         var span = grid();
         Arrays.fill(span.installedPath, false);
         Arrays.fill(span.requiredTarget, 0);
@@ -68,7 +73,10 @@ public class TransportTest {
         var plain = new LayoutSearch(span).solve(2);
         if (plain.coverage != 2 || plain.bridgeCount != 0)
             throw new AssertionError("Bridge disabled");
-        var g = grid();
+    }
+
+    @Test
+    void removesDoglegAfterBridgeReceiver() {
         var bend = new LayoutResult();
         bend.links.addAll(Arrays.asList(new int[][] { { 40, 5, 40, 8, 0, 1 }, { 40, 8, 40, 9, 0, 3 },
                 { 40, 9, 41, 9, 0, 0 }, { 41, 9, 41, 8, 0, 0 }, { 41, 8, 42, 8, 1, 0 } }));
@@ -80,6 +88,11 @@ public class TransportTest {
         var shorter = new TrunkMerge(empty).reduce(bend);
         if (shorter.links.size() != 3 || !Arrays.equals(shorter.links.get(1), new int[] { 40, 8, 41, 8, 0, 3 }))
             throw new AssertionError("bridge receiver dogleg");
+    }
+
+    @Test
+    void restoresRouteAfterObstacleRemoval() {
+        var g = grid();
         var search = new LayoutSearch(g);
         var a = search.solve(2);
         if (a.coverage != 2 || a.links.size() > 13 || a.links.stream().anyMatch(x -> x[4] != 0))
@@ -93,12 +106,24 @@ public class TransportTest {
         if (Arrays.deepEquals(a.links.toArray(), detour.links.toArray())
                 || !Arrays.deepEquals(a.links.toArray(), restored.links.toArray()))
             throw new AssertionError("round trip");
+    }
+
+    @Test
+    void resumedSearchMatchesSinglePass() {
+        var g = grid();
         var slow = new DrillCoverageSearch(g);
         var fast = new DrillCoverageSearch(g);
         while (!slow.finished && !slow.advance(1)) {
         }
         if (slow.finished || !fast.advance(1000) || !Arrays.equals(fast.chosen, slow.chosen))
             throw new AssertionError("resume");
+    }
+
+    @Test
+    void honorsCancellation() {
+        var g = grid();
+        var search = new LayoutSearch(g);
+        search.solve(2);
         g.cancelled = () -> true;
         try {
             search.solve(2);

@@ -20,6 +20,11 @@ public class PreviewCheck extends mindustry.mod.Mod {
         Events.on(ClientLoadEvent.class, e -> Time.runTask(20, () -> {
             if (!Vars.dataDirectory.child("preview-test").exists())
                 return;
+            var expected = new StringBuilder();
+            for (String style : styles)
+                for (String mode : modes)
+                    expected.append(style).append("-").append(mode).append(".png\n");
+            Vars.dataDirectory.child("expected.txt").writeString(expected.append("Built.png\n").toString());
             Vars.ui.settings.show();
             var scene = new CovePreview();
             scene.setBounds(0, 0, 960, 540);
@@ -47,7 +52,8 @@ public class PreviewCheck extends mindustry.mod.Mod {
                 Time.runTask(3, () -> capture(scene, index + 1));
             else {
                 scene.hidden();
-                Vars.dataDirectory.child("verified").writeString("complete");
+                Vars.dataDirectory.child("verified")
+                        .writeString((int) scene.getWidth() + " x " + (int) scene.getHeight());
                 Core.app.exit();
             }
         } catch (Throwable failure) {

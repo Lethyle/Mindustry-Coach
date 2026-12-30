@@ -7,6 +7,7 @@
 package mod.planning.layout;
 
 import java.util.Arrays;
+import java.util.Locale;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,8 +28,13 @@ class PlanningBenchmark {
             if (i >= 0)
                 times[i] = elapsed;
         }
+        if (Boolean.getBoolean("coach.verbose"))
+            System.out.printf("  Java %s, %s bridges, samples (ns) %s%n", Runtime.version(), policy,
+                    Arrays.toString(times));
         Arrays.sort(times);
-        System.out.printf("Java %s, %s bridges, %d warmups, %d samples, median %.2f ms%n", Runtime.version(), policy,
-                warmup, times.length, times[times.length / 2] / 1e6);
+        System.out.printf(Locale.ROOT,
+                "  %-16s median %7.2f ms   min %7.2f ms   max %7.2f ms   (%d warmups, %d samples)%n",
+                policy + " bridges", times[times.length / 2] / 1e6, times[0] / 1e6, times[times.length - 1] / 1e6,
+                warmup, times.length);
     }
 }

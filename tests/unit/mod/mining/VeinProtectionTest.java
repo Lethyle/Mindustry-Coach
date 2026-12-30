@@ -6,11 +6,12 @@
  */
 package mod.mining;
 
+import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 import mod.world.BlockRegistry;
 
 public class VeinProtectionTest {
-    @org.junit.jupiter.api.Test
+    @Test
     void protectsScarceDeposits() {
         byte sand = (byte) (Arrays.asList(BlockRegistry.canonicalOreList).indexOf("sand") + 1);
         byte[] tiles = new byte[20 * 12];
@@ -33,6 +34,11 @@ public class VeinProtectionTest {
         floors[45] = 0;
         if (!OreVeinDetector.underlyingSand(copper, deposits, 20, 12, floors).isEmpty())
             throw new AssertionError("Copper on stone must preserve neighboring sand");
+    }
+
+    @Test
+    void protectsLargeCopperDeposits() {
+        byte[] tiles = new byte[20 * 12];
         Arrays.fill(tiles, (byte) 1);
         if (!OreVeinDetector.detect(20, 12, tiles).get(0).protectsRoutingSpace())
             throw new AssertionError();

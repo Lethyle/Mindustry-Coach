@@ -7,15 +7,29 @@ game installation, add `-PmindustryJar=/path/to/desktop.jar`.
 
 ## Run everything
 
-Run `./gradlew testAll` (Windows PowerShell `.\gradlew.bat testAll`) on a
-desktop with a working display and OpenGL. This runs all four checks fresh,
-reuses unchanged compiled classes and opens Mindustry in an isolated profile.
-No separate `clean` is needed.
+Run `./gradlew testAll` (PowerShell `.\gradlew.bat testAll`). Gradle runs the
+four phases in order and reuses unchanged compiled classes. Each phase runs
+fresh without a separate `clean`.
 
-The terminal summary shows unit and integration results, completed benchmarks,
-verified capture count and elapsed time. If a task fails, Gradle reports the
-failure instead of printing a success summary. For headless environments,
-use the CI command below.
+1. Unit tests are grouped by package. Each row shows the class, test count,
+   result and elapsed time.
+2. Integration tests use the same format in a headless game world.
+3. Benchmarks report the median, minimum and maximum for each routing policy.
+4. Visual checks open a separate Mindustry window to render Copper Cove with
+   desktop OpenGL. The window closes automatically. The matrix shows which
+   captures succeeded. Review the images to judge visual correctness.
+
+The summary lists passed, failed and skipped checks with timings for each
+phase. An assertion failure prints the test and available source location.
+The remaining suites still run and the build fails after the summary.
+Compilation errors, timeouts and process launch errors can stop the run early.
+
+- `./gradlew testAll -Pverbose` adds individual test names, benchmark samples
+  and desktop game logs. The game log is also saved in `build/visual/game.log`.
+- `./gradlew testAll --console=plain` disables color for copying or saving output.
+- `./gradlew test integrationTest benchmark` runs the three nonvisual tasks
+  without opening a game window. Individual tasks retain their normal caching.
+  For headless CI use the build command below.
 
 ## Individual checks and CI
 

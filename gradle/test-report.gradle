@@ -1,0 +1,144 @@
+// Report fresh testAll results without changing the individual tasks or CI.
+// Referenced by build.gradle.
+// Uses Gradle test events and the desktop capture manifest.
+import org.gradle.internal.logging.text.StyledTextOutput.Style
+import org.gradle.internal.logging.text.StyledTextOutputFactory
+
+def phases = [test: 'Unit tests', integrationTest: 'Integration tests', benchmark: 'Benchmarks', visualTest: 'Visual captures']
+def verbose = project.hasProperty('verbose')
+// Let Gradle measure visible columns when it redraws live progress.
+def out = services.get(StyledTextOutputFactory).create('coach.tests')
+def styled = { style -> out.withStyle(System.getenv().containsKey('NO_COLOR') ? Style.Normal : style) }
+def status = { failed, skipped ->
+    if (failed) styled(Style.Failure).text('FAIL')
+    else if (skipped) styled(Style.Info).text('SKIP')
+    else styled(Style.Success).text('PASS')
+}
+def rows = [:]
+def failures = []
+def started = System.nanoTime()
+def seconds = { start -> String.format(Locale.ROOT, '%.1f s', (System.nanoTime() - start) / 1e9) }
+def record = { id, start, passed, failed, skipped ->
+    rows[id] = String.format('  %-20s %7d %7d %8d %10s', phases[id], passed, failed, skipped, seconds(start))
+}
+
+def allChecks = tasks.register('testAll') {
+    group = 'verification'
+    description = 'Run fresh unit, integration, benchmark and desktop visual checks'
+    dependsOn phases.keySet()
+    doLast {
+        styled(Style.Header).println('\nMindustry Coach - Test Summary')
+        logger.lifecycle('  Category              Passed  Failed  Skipped   Duration')
+        phases.each { id, label ->
+            if (!rows[id]) failures << "$label did not run"
+            logger.lifecycle(rows[id] ?: "  $label  INCOMPLETE")
+        }
+        logger.lifecycle("  Total duration: ${seconds(started)}")
+        logger.lifecycle('  Reports: build/reports/tests/   Captures: build/visual/')
+        if (failures) {
+            failures.each { styled(Style.Failure).println("  FAIL  $it") }
+            throw new GradleException('Incomplete or failed checks. See the summary above.')
+        }
+        styled(Style.Success).println('All executed checks passed.')
+    }
+}
+
+def reportTests = { task, start ->
+    // Defer assertion failures until the summary so independent suites still run.
+    task.ignoreFailures = true
+    task.outputs.upToDateWhen { false }
+    task.testLogging.events = []
+    task.testLogging.showStandardStreams = verbose
+    def previousGroup
+    boolean reportedFailure = false
+    if (task.name == 'benchmark' && !verbose) {
+        task.onOutput { descriptor, event ->
+            if (event.message.trim()) logger.lifecycle(event.message.stripTrailing())
+        }
+    }
+    task.beforeSuite { descriptor ->
+        if (descriptor.className && task.name != 'benchmark') {
+            def group = descriptor.className.contains('.') ? descriptor.className.tokenize('.')[-2] : 'tests'
+            if (group == 'mod') group = 'general'
+            if (group != previousGroup) {
+                styled(Style.Header).println('  ' + (group == 'ui' ? 'UI' : group.capitalize()))
+                previousGroup = group
+            }
+        }
+    }
+    task.afterTest { descriptor, result ->
+        def label = descriptor.name
+        if (label.endsWith(']'))
+            label = label.tokenize('(').first() + ' ' + descriptor.displayName
+        def name = "${descriptor.className.tokenize('.').last()} > $label"
+        if (verbose || result.failedTestCount || result.skippedTestCount) {
+            out.text('    ')
+            status(result.failedTestCount, result.skippedTestCount)
+            out.println("  $name")
+        }
+        if (result.failedTestCount) {
+            reportedFailure = true
+            failures << name
+            result.exceptions.each { error ->
+                def at = error.stackTrace.find { it.className == descriptor.className }
+                logger.lifecycle("      $error" + (at ? " ($at.fileName:$at.lineNumber)" : ''))
+            }
+        }
+    }
+    task.afterSuite { descriptor, result ->
+        if (!descriptor.parent) {
+            record(task.name, start(), result.successfulTestCount, result.failedTestCount, result.skippedTestCount)
+            if (result.testCount == result.skippedTestCount || (result.failedTestCount && !reportedFailure))
+                failures << "${task.name} did not complete successfully"
+        } else if (descriptor.className && descriptor.parent.className != descriptor.className && task.name != 'benchmark') {
+            def name = descriptor.className.tokenize('.').last().replaceFirst(/Test$/, '').replaceAll(/([a-z])([A-Z])/, '$1 $2')
+            out.text(String.format('    %-26s %3d   ', name, result.testCount))
+            status(result.failedTestCount, result.skippedTestCount)
+            styled(Style.Description).println(String.format('   %6d ms', result.endTime - result.startTime))
+        }
+    }
+}
+
+def reportVisuals = { task, start ->
+    def grid = task.expected.findAll { it != 'Built.png' }.collect { it - '.png' }.collect { it.split('-', 2) }
+    def modes = grid.collect { it[1] }.unique()
+    def cell = { name -> status(task.missing.contains(name), false) }
+    logger.lifecycle(('  Overlay      ' + modes.collect { it.padRight(18) }.join('')).stripTrailing())
+    grid.collect { it[0] }.unique().each { style ->
+        out.text('  ' + style.padRight(13))
+        modes.eachWithIndex { mode, index ->
+            if (index) out.text(' ' * 14)
+            cell("${style}-${mode}.png".toString())
+        }
+        out.println()
+    }
+    if (task.expected) {
+        out.text('  Built        ')
+        cell('Built.png')
+        out.println()
+    }
+    if (task.verified) logger.lifecycle("  $task.captureCount captures verified at $task.resolution")
+    if (!task.verified) failures << 'Desktop capture failed. See build/visual/game.log'
+    record(task.name, start, task.captureCount, task.verified ? 0 : Math.max(1, task.missing.size()), 0)
+}
+
+phases.keySet().eachWithIndex { id, i ->
+    tasks.named(id) { mustRunAfter(phases.keySet().take(i)) }
+}
+
+// Match the resolved graph so abbreviated and fully qualified task names work.
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.hasTask(allChecks.get())) return
+    phases.keySet().eachWithIndex { id, i ->
+        def task = tasks.named(id).get()
+        long start
+        task.doFirst {
+            start = System.nanoTime()
+            styled(Style.Header).println("[${i + 1}/${phases.size()}] ${phases[id]}")
+            if (id == 'test' || id == 'integrationTest')
+                logger.lifecycle('    Suite                    Tests   Result     Time')
+        }
+        if (task instanceof Test) reportTests(task, { start })
+        else task.doLast { reportVisuals(task, start) }
+    }
+}

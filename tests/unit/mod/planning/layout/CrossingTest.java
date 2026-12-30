@@ -6,6 +6,8 @@
  */
 package mod.planning.layout;
 
+import org.junit.jupiter.api.Test;
+
 /** Isolated routing regressions. Use the same classpath as CapacityTest. */
 public final class CrossingTest {
     private static LayoutGrid corridor() {
@@ -22,8 +24,8 @@ public final class CrossingTest {
         return g;
     }
 
-    @org.junit.jupiter.api.Test
-    void separatesChannelsAndMarksBridgeEndpoints() {
+    @Test
+    void usesOnlyTheCorrectJunctionChannel() {
         LayoutGrid g = corridor();
         g.axis[18] = 1;
         g.junction[18] = true;
@@ -33,14 +35,18 @@ public final class CrossingTest {
         g.axis[18] = g.width;
         if (new LayoutSearch(g).solve(1).coverage != 0)
             throw new AssertionError("wrong junction channel");
-        g = corridor();
+    }
+
+    @Test
+    void marksBothBridgeEndpoints() {
+        var g = corridor();
         g.free[18] = false;
         g.bridgeRange = 4;
         g.bridgeFree[17] = g.bridgeFree[19] = true;
         g.hasSpans = true;
         g.spans[17 * 4] = 19;
         g.spans[19 * 4 + 2] = 17;
-        r = new LayoutSearch(g).solve(1);
+        var r = new LayoutSearch(g).solve(1);
         if (r.coverage != 1 || r.bridgeCount != 2
                 || r.links.stream().noneMatch(a -> a[0] == 5 && a[2] == 7 && a[5] == 1)
                 || r.links.stream().noneMatch(a -> a[0] == 7 && a[5] == 3))

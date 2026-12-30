@@ -145,6 +145,7 @@ test {
         if (category == 'benchmark') {
             outputs.upToDateWhen { false }
             testLogging.showStandardStreams = true
+            systemProperty 'coach.verbose', project.hasProperty('verbose')
         }
     }
 }
@@ -157,17 +158,21 @@ def visualPlugin = tasks.register("visualPlugin", Jar) {
     from "tests/visual/mod.hjson"
 }
 
-def visualTest = tasks.register("visualTest", Exec) {
+tasks.register("visualTest", Exec) {
     group = "verification"
     description = "Capture all settings combinations in desktop Mindustry"
     dependsOn jar, visualPlugin
     timeout = Duration.ofMinutes(3)
     def profile = layout.buildDirectory.dir("visual").get().asFile
+    def output = new ByteArrayOutputStream()
+    standardOutput = errorOutput = output
+    ignoreExitValue = true
     workingDir profile
     environment "MINDUSTRY_DATA_DIR", profile.absolutePath
     environment "APPDATA", profile.absolutePath
     commandLine new File(System.getProperty("java.home"),"bin/java"), "-jar", desktop.absolutePath
     doFirst {
+        logger.lifecycle("  Opening desktop Mindustry $mindustryVersion in an isolated profile...")
         project.delete(profile)
         copy {
             from jar.archiveFile, visualPlugin.get().archiveFile
@@ -176,45 +181,21 @@ def visualTest = tasks.register("visualTest", Exec) {
         new File(profile, "preview-test").text = "isolated"
     }
     doLast {
-        ext.captureCount = fileTree(profile).matching { include "*.png" }.files.size()
-        if (!new File(profile, "verified").exists() || captureCount != 21)
-            throw new GradleException("Incomplete preview captures")
+        new File(profile, "game.log").bytes = output.toByteArray()
+        if (project.hasProperty('verbose')) logger.lifecycle(output.toString())
+        def manifest = new File(profile, "expected.txt")
+        def expected = manifest.isFile() ? manifest.readLines('UTF-8') : []
+        def captures = fileTree(profile).matching { include "*.png" }.files*.name
+        ext.missing = expected - captures
+        ext.expected = expected
+        ext.captureCount = expected.size() - missing.size()
+        def marker = new File(profile, "verified")
+        ext.resolution = marker.isFile() ? marker.text : null
+        ext.verified = executionResult.get().exitValue == 0 && resolution &&
+                expected.contains("Built.png") && expected.size() > 1 && missing.empty && captures.size() == expected.size()
+        if (!verified && !gradle.taskGraph.hasTask(tasks.named("testAll").get()))
+            throw new GradleException("Incomplete preview captures. See build/visual/game.log")
     }
 }
 
-// Use this invocation's results only. Standalone tasks keep their normal caching.
-def suites = [test: 'Unit tests', integrationTest: 'Integration tests', benchmark: 'Benchmarks']
-def results = [:]
-def started = System.nanoTime()
-def testAll = tasks.register('testAll') {
-    group = 'verification'
-    description = 'Run fresh unit, integration, benchmark and desktop visual checks'
-    dependsOn suites.keySet(), visualTest
-    doLast {
-        def captures = visualTest.get().ext
-        if (!results.keySet().containsAll(suites.keySet()) || !captures.has('captureCount'))
-            throw new GradleException('Incomplete testAll run. Run without task exclusions.')
-        logger.lifecycle('\nMindustry Coach - Test Summary')
-        suites.each { id, label ->
-            def result = results[id]
-            def verb = id == 'benchmark' ? 'completed' : 'passed'
-            def skipped = result.skippedTestCount ? ", ${result.skippedTestCount} skipped" : ''
-            logger.lifecycle(String.format('  %-20s %d %s%s', label, result.successfulTestCount, verb, skipped))
-        }
-        logger.lifecycle(String.format('  %-20s %d captured', 'Visual captures', captures.captureCount))
-        logger.lifecycle(String.format('  %-20s %.1f s', 'Total duration', (System.nanoTime() - started) / 1e9))
-        logger.lifecycle('All checks passed.')
-    }
-}
-
-gradle.taskGraph.whenReady { graph ->
-    if (!graph.hasTask(testAll.get())) return
-    suites.keySet().each { id ->
-        tasks.named(id, Test).get().with {
-            outputs.upToDateWhen { false }
-            afterSuite { descriptor, result ->
-                if (!descriptor.parent) results[id] = result
-            }
-        }
-    }
-}
+apply from: 'gradle/test-report.gradle'

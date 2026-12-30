@@ -6,6 +6,7 @@
  */
 package mod.mining;
 
+import org.junit.jupiter.api.Test;
 import java.util.*;
 import arc.math.geom.Point2;
 import static mod.mining.SegmentSlide.*;
@@ -18,8 +19,8 @@ public class SegmentSlideTest {
             throw new AssertionError();
     }
 
-    @org.junit.jupiter.api.Test
-    void preservesGrabAcrossRotationsAndReflections() {
+    @Test
+    void nestedObstaclesRespectGrabPosition() {
         // Four tiles flush with the obstruction move both sides. The
         // immediately adjacent turn tiles each belong to just one side.
         for (int d = 0; d < 4; d++)
@@ -43,6 +44,14 @@ public class SegmentSlideTest {
                                 50 + col * uy + offset * Math.abs(ux))));
                     }
                 }
+            }
+    }
+
+    @Test
+    void turnTilesMoveOnlyTheirOwnSide() {
+        for (int d = 0; d < 4; d++)
+            for (int s : new int[] { 1, -1 }) {
+                int ux = dx[d], uy = dy[d];
                 for (int gap = 0; gap <= 4; gap++) {
                     int clearance = gap;
                     var split = new SegmentSlide(50, 50, ux, uy, 19, 6 * s, p -> {
@@ -61,6 +70,10 @@ public class SegmentSlideTest {
                     }
                 }
             }
+    }
+
+    @Test
+    void rotatedAndReflectedSweepsReplayDeterministically() {
         Random r = new Random(405);
         int accepted = 0;
         for (int n = 0; n < 2000; n++) {

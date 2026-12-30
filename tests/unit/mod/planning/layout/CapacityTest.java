@@ -6,6 +6,9 @@
  */
 package mod.planning.layout;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import java.util.Arrays;
 
 /** Exercise the final routing pass without starting a game. */
@@ -35,16 +38,14 @@ public final class CapacityTest {
         return Arrays.deepToString(layout.links.toArray());
     }
 
-    @org.junit.jupiter.api.Test
-    void respectsAvailablePortCapacity() {
-        check(2, 0, 1);
-        check(3, 0, 2);
-        check(4, 0, 2);
-        check(2, 2, 0);
-        check(2, 1, 1);
-        check(1, 0.5f, 1);
-        if (!check(4, 0, 2).equals(check(4, 0, 2)))
-            throw new AssertionError("unstable");
-        System.out.println("Capacity tests passed");
+    @ParameterizedTest(name = "{0} sources, {1} spare capacity, {2} new ports")
+    @CsvSource({ "2,0,1", "3,0,2", "4,0,2", "2,2,0", "2,1,1", "1,0.5,1" })
+    void respectsAvailablePortCapacity(int sources, float spare, int ports) {
+        check(sources, spare, ports);
+    }
+
+    @Test
+    void repeatsTheSamePortLayout() {
+        org.junit.jupiter.api.Assertions.assertEquals(check(4, 0, 2), check(4, 0, 2));
     }
 }
