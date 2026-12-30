@@ -1,7 +1,7 @@
 /*
  * Reconsider routes when neighbouring operations compete for the same space.
  *
- * Referenced by CollectorNetworkSearch, PlanCoordinator, MiningModules.
+ * Referenced by MiningReplan, PlanCoordinator, MiningModules.
  * Uses LayoutGrid, LayoutResult, PlanCoordinator.
  */
 package mod.planning.layout;
@@ -47,9 +47,7 @@ public final class RouteCoordination {
         return coordinator.protectFixed(retry);
     }
 
-    // Ordered by production conflicts, construction effort, then parallel
-    // alignment.
-    // FIFO ties preserve caller direction order without relying on heap stability.
+    // FIFO ties preserve direction order for equal conflict, cost and alignment scores.
     private static final class Path implements Comparable<Path> {
         final int cell, conflicts, effort, parallel, order, distance;
 

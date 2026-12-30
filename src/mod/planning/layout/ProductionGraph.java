@@ -1,7 +1,7 @@
 /*
  * Partition validated links into collection and delivery with explicit handoffs.
  *
- * Referenced by CollectorNetworkSearch, MiningLayout, CollectorRouting.
+ * Referenced by RouteCompaction, MiningLayout, CollectorRouting.
  * Uses LayoutGrid, LayoutResult, RouteQuality.
  */
 package mod.planning.layout;
@@ -28,7 +28,6 @@ public final class ProductionGraph {
         this.delivery = delivery;
     }
 
-    // A delivery route may collect several feeders.
     private volatile Set<Link> collectionEnds;
 
     public Set<Link> collectionEnds() {
@@ -47,8 +46,7 @@ public final class ProductionGraph {
         return collectionEnds = Collections.unmodifiableSet(ends);
     }
 
-    // Propagate the last measured rate upstream within each uninterrupted
-    // stream. Merges and producer contacts start a new stream at their tile.
+    // Merges and producer contacts start new rate segments.
     Map<Link, Float> displayRates(Map<Link, Float> raw) {
         return displayRates(raw, Double.NaN);
     }
@@ -68,8 +66,7 @@ public final class ProductionGraph {
                     boundaries.add(target);
             }
         Map<Link, Float> result = new IdentityHashMap<>(raw);
-        // Builder inserts links in topological order, but the collection /
-        // delivery partition can separate them. Walk backwards from each end.
+        // Splitting collection from delivery can break topological order.
         Set<Link> interior = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Link e : raw.keySet()) {
             long at = key(e.x, e.y);
@@ -84,13 +81,11 @@ public final class ProductionGraph {
             if (!interior.contains(end))
                 for (Link e = end; e != null; e = previous.get(key(e.x, e.y)))
                     result.put(e, raw.get(end));
-        // A finite window can drain inventory accumulated during warmup.
-        // Bound sustained exports by production, preserving the measured split.
+        // Warm-up inventory can temporarily push delivery above production.
         double supply = 0, exported = 0;
         for (var producer : producers)
             supply += producer.supply;
-        // The simulation counts actual sink arrivals. Spare splitters can also
-        // look like endpoints even when their side discharge feeds another port.
+        // A side discharge into another port can look like a terminal.
         if (Double.isFinite(received))
             exported = received;
         else
@@ -327,8 +322,7 @@ public final class ProductionGraph {
         return count;
     }
 
-    // A move can remove the last outlet. Never leave a stale contact for the
-    // simulator to dereference. Preserve the order of surviving pickup faces.
+    // Pickup order affects the simulation even after an outlet is removed.
     public ProductionGraph withPickups(List<Link> run, LayoutGrid grid) {
         Map<Producer, Producer> changed = new IdentityHashMap<>();
         var tiles = pickupTiles(collection);
@@ -439,10 +433,9 @@ public final class ProductionGraph {
             Set<Integer> tails = new HashSet<>();
             for (int end : ends) {
                 if (!sources.containsKey(end))
-                    continue; // existing infrastructure repair
+                    continue;
                 int p = end;
                 while (!collecting.contains(p) && previous.containsKey(p)) {
-                    // A chain must stay connected through its receiving block.
                     if (links.get(p).kind == 3)
                         break;
                     tails.add(p);

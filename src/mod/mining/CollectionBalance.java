@@ -12,9 +12,6 @@ import mod.planning.layout.*;
 import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
 
-/**
- * Try short crossfeeds between independent collectors. Keep both exits usable.
- */
 final class CollectionBalance {
     private static final int RANGE = 10;
     private final MiningSite site;
@@ -156,7 +153,7 @@ final class CollectionBalance {
                 proposals.add(path);
             }
         }
-        // Try the smallest changes first and keep discovery order for equal lengths.
+        // Discovery order breaks ties between equally short edits.
         proposals.sort(Comparator.comparingInt(List::size));
         var variants = new ArrayList<MiningLayout>();
         var tried = new HashSet<Integer>();

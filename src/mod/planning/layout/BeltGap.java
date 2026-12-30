@@ -12,10 +12,6 @@ import mindustry.content.Blocks;
 import mindustry.game.Team;
 import mindustry.world.Build;
 
-/**
- * Recognize a clear straight gap between an unused segment and a compatible
- * core line.
- */
 final class BeltGap {
     static void allowStub(LayoutGrid g, int q, int end, int direction) {
         g.installedPath[q] = g.free[q] = true;
@@ -40,8 +36,7 @@ final class BeltGap {
                     break;
                 end += d;
             }
-            // A feedless stub can be extended around a corner. Retain the
-            // existing direction up to the open end even without a straight suffix.
+            // An open stub keeps its direction even when the extension turns.
             for (int q = p; q > 0 && q < g.size && (g.installedPath[q] || g.junction[q]); q -= d) {
                 var t = Vars.world.build(g.x(q), g.y(q));
                 if (t == null || t.team != team || t.block != Blocks.conveyor || !t.enabled || t.rotation != b.rotation
@@ -74,7 +69,6 @@ final class BeltGap {
     }
 
     private static boolean unsafe(LayoutGrid g, int tile, int upstream) {
-        // A deferred repair must not run through a future producer.
         for (int offset : g.cells) {
             int anchor = tile - offset;
             if (anchor >= 0 && g.score[anchor] > 0 && g.candidates.contains(anchor))

@@ -31,7 +31,6 @@ public final class RouteIndex<T> {
     public BiConsumer<LayoutGrid, LayoutResult> discover(T source, int reach, Comparator<T> order,
             BiConsumer<LayoutGrid, T> visit) {
         return (g, route) -> {
-            // Many links can touch one neighbor. Visit it once in the caller's tie order.
             Set<T> encountered = new TreeSet<>(order);
             for (int[] link : route.links)
                 for (int y = Math.max(0, link[1] - reach); y <= Math.min(height - 1, link[1] + reach); y++)

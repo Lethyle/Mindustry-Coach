@@ -30,9 +30,7 @@ final class RouteCompaction {
         }
     }
 
-    // Shift plain runs toward the producer.
-    // Stop a free delivery tail at its first usable entrance. Never move a
-    // pickup, split a merge or change an installed or explicitly pinned link.
+    // Pickups, merges and pinned links bound each movable run.
     static void compact(LayoutGrid g, LayoutResult r) {
         if (r.links.isEmpty() || !g.retained.isEmpty()
                 || r.links.stream().anyMatch(a -> g.installedPath[(a[1] - g.bottom) * g.width + a[0] - g.left]))
@@ -45,8 +43,7 @@ final class RouteCompaction {
             new RouteCompaction(g).pairLanes(r);
     }
 
-    // A collector that comes back alongside itself can skip the intervening run.
-    // Preserve every merge and pickup, then validate the entire replacement graph.
+    // A returning collector can bypass a loop if every merge and pickup survives.
     private static void trimExcursions(LayoutGrid g, LayoutResult r) {
         var quality = new RouteQuality(g);
         var rim = RouteCoordination.producerRim(g, r);
@@ -58,8 +55,8 @@ final class RouteCompaction {
         }
         for (var start : new ArrayList<>(r.links)) {
             int p = quality.pos(start[0], start[1]);
-            if (links.get(p) != start || start[4] != 0 || start[5] != 0 || g.requiredTarget[p] != 0
-                    || g.axis[p] != 0 || g.protectedTiles[p] || g.target[p])
+            if (links.get(p) != start || start[4] != 0 || start[5] != 0 || g.requiredTarget[p] != 0 || g.axis[p] != 0
+                    || g.protectedTiles[p] || g.target[p])
                 continue;
             int first = quality.pos(start[2], start[3]);
             boolean nearby = false;
@@ -98,8 +95,7 @@ final class RouteCompaction {
         }
     }
 
-    // Keep both ends of each plain delivery fixed. Prefer longer shared
-    // corridors only when the replacement needs exactly the same belts.
+    // Parallel delivery lanes must preserve both endpoints and belt count.
     private void pairLanes(LayoutResult r) {
         var builder = new ProductionGraph.Builder(g);
         if (!quality.assess(r, builder))
@@ -143,7 +139,6 @@ final class RouteCompaction {
                         gain++;
                     path.add(new int[] { g.x(u), g.y(u), g.x(v), g.y(v), 0, 0 });
                 }
-                // Improving alignment alone does not justify adding extra belts.
                 if (gain > 0 && path.size() == run.size()) {
                     Collections.reverse(path);
                     var trial = new LayoutResult();
@@ -172,8 +167,7 @@ final class RouteCompaction {
         return g.axis[u] != 0 || g.requiredTarget[u] != 0 || g.junction[u] || g.target[u];
     }
 
-    // Stop a single incoming span at the first clear landing. Keep the
-    // old receiver as a belt so its downstream route and turn stay intact.
+    // Keeping the old receiver as a belt preserves the downstream turn.
     private static void shortenLandings(LayoutGrid g, LayoutResult r) {
         var quality = new RouteQuality(g);
         var receivers = new HashMap<Integer, Integer>();
@@ -244,9 +238,7 @@ final class RouteCompaction {
         var observer = new ProductionGraph.Builder(g);
         if (!quality.assess(r, observer))
             return;
-        // A slide can expose another corner earlier in construction order.
-        // Distance bands let a run cross a gap one row at a time. Every
-        // accepted slide strictly reduces total distance in this bounded area.
+        // Each slide reduces total distance but can expose an earlier corner.
         byte[] proximity = new byte[g.width * g.height];
         for (int p = occupied.nextSetBit(0); p >= 0; p = occupied.nextSetBit(p + 1)) {
             for (int dx = -3; dx <= 3; dx++)
@@ -264,8 +256,7 @@ final class RouteCompaction {
                 if (!links.containsKey(p) || a[5] != 0 || g.installedPath[p] || g.requiredTarget[p] != 0
                         || g.axis[p] != 0 || g.destination[q])
                     continue;
-                // Move a straight section as one transaction. Intermediate corners
-                // need not touch a drill if the final slide gains a pickup.
+                // Only the final position needs to gain a pickup.
                 int shift = p - q, along = 0;
                 var section = new ArrayList<int[]>();
                 for (int u = q;; u += along) {
@@ -308,8 +299,7 @@ final class RouteCompaction {
             }
         } while (moved);
         quality.assess(r, new ProductionGraph.Builder(g));
-        // Re-root a tree at an earlier entrance. Reverse the run up to
-        // its last merge, keeping all feeders, then drop the unused tail.
+        // Reversing the run up to the last merge preserves its feeders.
         for (var start : new ArrayList<>(r.links)) {
             int p = quality.pos(start[0], start[1]);
             if (start[4] != 0 || !RouteCoordination.entrance(g, p) || !r.links.contains(start))
@@ -350,8 +340,7 @@ final class RouteCompaction {
                 break;
             }
         }
-        // Compare an unrestricted delivery from the same pickup tree. A
-        // shorter approach must preserve accessible ports and adjacent sites.
+        // A shorter approach must preserve port and neighbour access.
         if (r.links.stream().noneMatch(a -> a[4] == 1) || g.hasResidual)
             return;
         var measured = new ProductionGraph.Builder(g);

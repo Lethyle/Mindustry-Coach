@@ -74,8 +74,7 @@ final class RouteNeighbors {
     }
 
     BiConsumer<LayoutGrid, LayoutResult> forSite(OreVein source, Drill preferred) {
-        // Editor drafts refer to the previous snapshot. Resolve identity
-        // before neighbor discovery, otherwise a deposit can reserve itself.
+        // Resolve the previous draft first so a deposit cannot reserve itself.
         OreVein canonical = sitesByKey.getOrDefault(source.key(), source);
         var plans = independentPlans.computeIfAbsent(preferred, ignored -> new HashMap<>());
         int reach = preferred.size;
@@ -84,8 +83,7 @@ final class RouteNeighbors {
             if (tool != null)
                 reach = Math.max(reach, tool.size);
         }
-        // Discovery radius only. A drill can extend size-1 tiles beyond its ore and
-        // feed one more.
+        // A drill can extend size - 1 tiles past its ore and feed one tile farther.
         return index.discover(canonical, reach, Comparator.comparingInt(v -> v.tiles.get(0)), (g, other) -> {
             reserveDeposit(g, other, map.width);
             if (protection.apply(other) == Protection.RESOURCE)
@@ -112,8 +110,7 @@ final class RouteNeighbors {
                     }
                 }
             }
-            // The upstream network can be essential even outside the drill rim.
-            // Delivery beyond the handoff remains free to move.
+            // Upstream collection may extend beyond the drill rim.
             for (var link : peer.graph().collection)
                 mark(g, link.x, link.y, false);
             for (int[] a : peer.links) {

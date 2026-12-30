@@ -22,7 +22,6 @@ public final class FlowEstimate {
         return t;
     });
 
-    // One extra isolated replay at a time, sharing the existing preview worker.
     public static <T> Future<T> background(Callable<T> work) {
         return worker.submit(work);
     }

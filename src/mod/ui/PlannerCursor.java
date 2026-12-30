@@ -28,8 +28,7 @@ final class PlannerCursor {
         if (hover == miningCursor || Vars.mobile)
             return;
         var arrow = arc.Graphics.Cursor.SystemCursor.arrow;
-        // DesktopInput requests either the arrow or the drill each tick. Make
-        // both resolve to the same hardware cursor for this hover only.
+        // DesktopInput can request either native cursor on each tick.
         if (hover) {
             if (pickaxe == null)
                 pickaxe = createPickaxe();

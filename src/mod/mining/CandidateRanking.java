@@ -35,9 +35,10 @@ final class CandidateRanking {
                 reasons.put(candidate, "dominated by " + (generated.indexOf(better) + 1));
                 continue;
             }
-            var similar = kept.stream().filter(a -> a.reserved.equals(candidate.reserved)
-                    && MiningVariants.similar(a, candidate) && a.cost <= candidate.cost
-                    && a.measuredDelivery >= candidate.measuredDelivery - .025f).findFirst().orElse(null);
+            var similar = kept.stream()
+                    .filter(a -> a.reserved.equals(candidate.reserved) && MiningVariants.similar(a, candidate)
+                            && a.cost <= candidate.cost && a.measuredDelivery >= candidate.measuredDelivery - .025f)
+                    .findFirst().orElse(null);
             if (similar != null)
                 reasons.put(candidate, "similar to " + (generated.indexOf(similar) + 1));
             else if (kept.size() >= MiningVariants.LIMIT)
@@ -51,11 +52,10 @@ final class CandidateRanking {
                 "id,strategy,beforeCompaction,links,coverage,cost,delivery,stalled,blockedPorts,decision\n");
         int id = 0;
         for (var m : generated)
-            report.append(++id).append(',').append(m.strategy.replace(',', ' ')).append(',')
-                    .append(m.beforeCompaction).append(',').append(m.links.size()).append(',').append(m.coverage)
-                    .append(',').append(m.cost).append(',').append(m.measuredDelivery).append(',').append(m.stalled)
-                    .append(',').append(m.blockedPorts).append(',')
-                    .append(reasons.getOrDefault(m, "no device delivery gain"))
+            report.append(++id).append(',').append(m.strategy.replace(',', ' ')).append(',').append(m.beforeCompaction)
+                    .append(',').append(m.links.size()).append(',').append(m.coverage).append(',').append(m.cost)
+                    .append(',').append(m.measuredDelivery).append(',').append(m.stalled).append(',')
+                    .append(m.blockedPorts).append(',').append(reasons.getOrDefault(m, "no device delivery gain"))
                     .append('\n');
         String csv = report.toString();
         for (var m : kept)

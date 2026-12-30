@@ -1,7 +1,7 @@
 /*
  * Reshape short runs around feeders using physical neighbours across both build stages.
  *
- * Referenced by ConveyorEdit and EditCommit.
+ * Referenced by ConveyorEdit, BridgeMove, HandoffRoute.
  * Uses ProductionGraph and ConveyorEdit.
  */
 package mod.mining;
@@ -65,8 +65,7 @@ final class BeltSplice {
         return true;
     }
 
-    // The drag specifies a line. Only the excursion containing the grip, between
-    // the nearest two intersections with that line, can be replaced.
+    // Replace only the excursion between the two intersections nearest the grip.
     private boolean trimBend(int cursor) {
         Link grab = edit.grab();
         if (edit.output() || key(grab) == cursor)
@@ -136,7 +135,6 @@ final class BeltSplice {
         return true;
     }
 
-    // Reroot an ordinary feeder at the requested tile.
     private boolean shortcut(Link pick, boolean allowExtension) {
         if (!edit.output() || pick == edit.origin || !plain(pick) || !edit.incoming.containsKey(key(pick)))
             return false;
@@ -150,7 +148,6 @@ final class BeltSplice {
         if (!plain(e) || edit.edges.values().stream().noneMatch(a -> next(a) == key(edit.origin) && !feed.contains(a)))
             return false;
 
-        // Look for a straight, shorter rejoin.
         var tail = new LinkedHashSet<Link>();
         Link join = edit.edges.get(next(e));
         while (plain(join) && !port(join) && !feed.contains(join) && join != edit.origin) {
@@ -217,8 +214,7 @@ final class BeltSplice {
         return edit.edges.get(cursor);
     }
 
-    // Reverse the pickup row into the requested merge and bypass the
-    // return leg only if no other inlet or device needs those tiles.
+    // The return leg may still carry other inputs.
     private boolean collapseReturn(Link pick) {
         if (!plain(pick) || !edit.incoming.containsKey(key(pick)))
             return false;
@@ -273,7 +269,6 @@ final class BeltSplice {
         return true;
     }
 
-    // Flip a two-edge elbow into the other free tile of its square.
     private boolean corner(Link a, int dest) {
         Link b = edit.edges.get(next(a));
         if (edit.output() || port(a) || !plain(b) || port(b) || edit.fixed.contains(key(b))
@@ -287,7 +282,6 @@ final class BeltSplice {
         return true;
     }
 
-    // Push a U-shaped detour onto an existing pickup.
     private boolean joinParallel(Link origin, int offset) {
         Link lane = edit.edges.get(key(origin) + offset);
         int step = next(origin) - key(origin);
@@ -338,7 +332,6 @@ final class BeltSplice {
         return true;
     }
 
-    // Collapse a rectangular detour onto its returning feeder.
     private boolean fold(Link origin, int dest) {
         var inlet = edit.edges.get(dest);
         if (!plain(inlet) || port(inlet) || edit.output())
@@ -440,7 +433,6 @@ final class BeltSplice {
         return true;
     }
 
-    // Slide onto a parallel pickup row.
     private boolean share(Link origin, int offset) {
         Link head = origin;
         int step = next(origin) - key(origin);

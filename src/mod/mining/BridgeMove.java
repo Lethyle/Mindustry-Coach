@@ -157,8 +157,7 @@ final class BridgeMove {
         return new int[] { Point2.x(p), Point2.y(p), Point2.x(q), Point2.y(q), 0, kind };
     }
 
-    // Only reconnect the two short stubs. The receiver cannot discharge
-    // towards its sender and the sender cannot accept from the span side.
+    // Neither endpoint can face back into the span.
     private boolean route(BeltSplice patch, int start, int goal, int forbiddenFirst, int forbiddenLast, int kind) {
         if (start == goal || kind == 0 && !clear(start, false))
             return false;

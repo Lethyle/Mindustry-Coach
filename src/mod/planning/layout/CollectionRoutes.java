@@ -67,8 +67,6 @@ public final class CollectionRoutes {
             }
     }
 
-    // A capacity group shares one exit. Prefer the closest available port to its
-    // first producer.
     int singleExit = -1;
 
     int nearestExit(int source, boolean[] occupied, boolean[] reserved) {
@@ -95,8 +93,7 @@ public final class CollectionRoutes {
         connect(occupied, reserved, range, protect, installedOnly, null, 0);
     }
 
-    // Once every possible contact is settled, later flood layers cannot change
-    // its parent or create a span used by any of these producers.
+    // Later flood layers cannot change a settled contact.
     private boolean settled(int[] sources, int count, boolean[] occupied, boolean[] reserved) {
         for (int i = 0; i < count; i++)
             for (int offset : site.rim) {
@@ -159,8 +156,7 @@ public final class CollectionRoutes {
                             continue;
                         if (range == 1 && !site.allows(q, d))
                             continue;
-                        // Equal-depth parents are settled before their children. Prefer
-                        // the parent along the drill boundary without lengthening the route.
+                        // At equal depth prefer a parent along the drill boundary.
                         if (preferRim && range == 1 && next[q] > 0 && depth[q] == depth[p] + 1 && depth[q] > 1
                                 && site.requiredTarget[q] == 0 && !receiver[next[q]] && site.axis[q] == 0
                                 && besideProducer(p, occupied) && !besideProducer(next[q], occupied))
@@ -181,8 +177,7 @@ public final class CollectionRoutes {
             if (range != 1 || installedOnly || !site.hasSpans && !jumpOccupied)
                 break;
             int previous = tail;
-            // Reached tiles and receivers only accumulate. A failed span
-            // cannot become legal later, and a successful receiver is spent.
+            // Occupied tiles only accumulate, so a failed span cannot become legal later.
             for (int index = spanStart; index < previous; index++) {
                 int p = queue[index];
                 if (reuse(p) || receiver[p] || receiver[next[p]] || hasReceiverInput(p) || !site.bridgeFree[p]

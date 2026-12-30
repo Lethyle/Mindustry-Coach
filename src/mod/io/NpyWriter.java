@@ -34,7 +34,6 @@ public final class NpyWriter {
             fos.write(new byte[] { (byte) 0x93, 'N', 'U', 'M', 'P', 'Y' });
             fos.write((byte) 1);
             fos.write((byte) 0);
-            // header length little-endian uint16
             fos.write((byte) (headerLen & 0xFF));
             fos.write((byte) ((headerLen >> 8) & 0xFF));
             fos.write(headerBytes);

@@ -20,7 +20,7 @@ final class EditCommit {
         var m = edit.draft.copy();
         m.handEdited = true;
         m.strategy = edit.branch ? "Branch" : "Rerouted";
-        // Insertion order determine smerge priority.
+        // Insertion order determines merge priority.
         if (!edit.boundary.isEmpty()) {
             if (!relocate(edit, m, new LinkedHashSet<>(edit.boundary), edit.boundary))
                 return null;
@@ -255,7 +255,6 @@ final class EditCommit {
         return rebuild(m);
     }
 
-    /** Delete only an explicitly added leaf. Keep the parent and sibling routes. */
     public static MiningLayout removeBranch(MiningLayout base, int x, int y) {
         int terminal = pack(x, y);
         if (base.devices.containsKey(terminal) && base.describe != null)

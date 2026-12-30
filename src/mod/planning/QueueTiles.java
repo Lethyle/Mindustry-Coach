@@ -52,8 +52,7 @@ public final class QueueTiles {
         return tiles.containsKey(pos);
     }
 
-    // A future belt has one outgoing face. A drill can dump from any
-    // edge, so protect neighbouring routes from its other mineable drops.
+    // Drills can dump unwanted items from any edge.
     public static boolean emits(int x, int y, int tx, int ty, mindustry.type.Item desired) {
         var p = tiles.get(Point2.pack(x, y));
         if (p == null)
@@ -85,8 +84,7 @@ public final class QueueTiles {
         return null;
     }
 
-    // Apply after transport capture so installed belt reuse cannot reopen
-    // a tile that is about to be replaced. Pending belts have no spare flow.
+    // Queue reservations override installed belt reuse.
     public static void reserve(LayoutGrid grid) {
         if (tiles.size == 0)
             return;

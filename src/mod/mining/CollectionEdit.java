@@ -2,7 +2,7 @@
  * Move handoffs by reusing or reversing existing feeds before rerouting the inlet.
  *
  * Referenced by ConveyorEdit.
- * Uses ConveyorEdit, MiningLayout, ProductionGraph.
+ * Uses ConveyorEdit, ProductionGraph.
  */
 package mod.mining;
 
@@ -156,8 +156,7 @@ final class CollectionEdit {
         return false;
     }
 
-    // Translate the first delivery leg with the merge. Extend the next
-    // straight back to meet it, leaving the rest of the delivery intact.
+    // Moving the merge changes only the first two delivery legs.
     private List<int[]> translatedOutlet(Link pick) {
         int dx = pick.tx - pick.x, dy = pick.ty - pick.y;
         for (Link e : edit.redirected)
@@ -266,8 +265,7 @@ final class CollectionEdit {
         return true;
     }
 
-    // When dragging a corner output backwards along its discharge axis, slide
-    // its single feeder and keep the original downstream run intact.
+    // A backward drag moves the feeder but keeps the downstream run.
     boolean slideInlet(Delivery dest) {
         Link feed = edit.incoming.get(key(edit.origin));
         if (feed == null || edit.fixed.contains(key(feed)) || edit.rim.contains(key(feed))

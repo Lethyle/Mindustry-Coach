@@ -8,15 +8,10 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/**
- * Replay geometric search slices only. Every routing decision stays with the
- * current optimizer.
- */
 final class CoverageMemo {
     private static final int chunk = 2048;
     private static final Map<List<?>, List<Slice>> cache = new LinkedHashMap<>(16, .75f, true);
-    // Reverse indices depend on ordered candidate geometry alone. Reuse across
-    // bridge settings, loss bounds and the independent lane seed workspace.
+    // Reverse indices depend only on ordered candidate geometry.
     private static final Map<List<?>, int[][]> indices = new LinkedHashMap<>(16, .75f, true);
 
     static int[][] footprints(LayoutGrid g) {
@@ -71,8 +66,7 @@ final class CoverageMemo {
     }
 
     CoverageMemo(LayoutGrid g) {
-        // Only these masks affect geometric feasibility. Bridge-enabled searches use
-        // different target ordering and may accept enclosed lanes.
+        // Bridge searches can accept enclosed lanes and use a different target order.
         if (!g.fixed.isEmpty() || g.size > 16384 || !g.requireRoute) {
             key = null;
             return;
@@ -122,8 +116,7 @@ final class CoverageMemo {
 
     private boolean compute(DrillCoverageSearch s) {
         if (cursor != 0) {
-            // New routing constraints can request more than the cached prefix.
-            // Reconstruct the exact traversal state once before extending it.
+            // Extending a cached prefix requires restoring the traversal state.
             s.restore(new int[0]);
             s.nodes = 0;
             s.misses = s.initialLoss;

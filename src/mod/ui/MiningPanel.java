@@ -25,7 +25,6 @@ final class MiningPanel {
     private arc.scene.Element footerButton;
 
     float dividerY(float edge) {
-        // Use the laid-out button so fractional scale rounding is mirrored.
         float bottom = footerButton.parent.y + footerButton.y;
         return Math.round(bottom + footerButton.getHeight() + (bottom - edge));
     }
@@ -217,7 +216,6 @@ final class MiningPanel {
         body.setScrollingDisabled(true, false);
         body.setOverscroll(false, false);
         panel.row();
-        // Case actions remain available after closing the trace viewer.
         if (hud.renderer.debug.paired())
             panel.table(hud.renderer.debug::pairControls).height(46).padTop(6).padBottom(6).growX().row();
         // Reserve the row here. The frame paints across the clipped margins.

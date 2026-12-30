@@ -103,7 +103,6 @@ final class FlowNetwork {
         return edge == null ? tile : edge;
     }
 
-    // Keep single-resource storage compact. Only mixed inventories need bins.
     class Stock {
         int[] bins;
         int cursor;
@@ -172,8 +171,7 @@ final class FlowNetwork {
         Seq<Building> proximity = new Seq<>();
 
         boolean timer(int i, float delay) {
-            // New buildings in an established world can fire immediately.
-            // Anchor subsequent intervals to their first actual update.
+            // In an established world the first update can trigger an immediate transfer.
             if (last[i] != 0 && now - last[i] < delay)
                 return false;
             last[i] = now;
@@ -288,7 +286,6 @@ final class FlowNetwork {
         }
 
         public void incrementDump(int prox) {
-            // A transfer can leave the sender with no adjacent buildings.
             if (prox != 0) {
                 cdump = ((cdump + 1) % prox);
             }
@@ -333,8 +330,7 @@ final class FlowNetwork {
             float nextMax = aligned && nextc.minitem < itemSpace ? 1f - (itemSpace - nextc.minitem) : 1f;
             float moved = speed * edelta();
 
-            // Three ordered slots. A successful transfer frees the lead position
-            // immediately, so the following slot can advance this tick.
+            // A transfer frees the leading slot within the same tick.
             if (len == 3)
                 y2 = move(2, y2, 0, nextMax, moved);
             if (len >= 2)
@@ -358,7 +354,6 @@ final class FlowNetwork {
         }
 
         public boolean pass(Item item) {
-            // Belt orientation is fixed. Space and side-entry priority change every tick.
             if (nextc != null) {
                 if ((!aligned && !lateral) || !nextc.space(aligned))
                     return false;
@@ -535,8 +530,7 @@ final class FlowNetwork {
         float speed;
         ItemBuffer buffer;
         Tile receiver;
-        // Incoming faces become active on the sender's first update, preserving
-        // construction order even though the topology is known in advance.
+        // Incoming faces activate on the sender's first update, in construction order.
         boolean registered;
 
         void bind() {
@@ -628,7 +622,6 @@ final class FlowNetwork {
                         Item item = all.get(BufferItem.item(l));
                         Building dest = nearby(i);
 
-                        // skip blocks that don't want the item, keep waiting until they do
                         if (item == null || dest == null || !dest.acceptItem(this, item) || dest.team != team) {
                             continue;
                         }

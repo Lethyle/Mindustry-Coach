@@ -16,7 +16,6 @@ import mindustry.world.blocks.distribution.ItemBridge.ItemBridgeBuild;
 import mod.planning.PlanStep;
 import mod.planning.PlanStep.State;
 
-/** Standard conveyor and bridge policy shared by all item producers. */
 public final class ItemRoutes {
     private ItemRoutes() {
     }

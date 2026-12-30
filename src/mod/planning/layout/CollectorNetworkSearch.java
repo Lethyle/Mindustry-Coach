@@ -2,16 +2,12 @@
  * Compare collector trees for fixed drill footprints and check that usable access survives.
  *
  * Referenced by MiningPlanner, LayoutFixture, LayoutSearch.
- * Uses RouteCompaction, RouteQuality, ProductionGraph.
+ * Uses RouteCompaction, RouteQuality.
  */
 package mod.planning.layout;
 
 import java.util.*;
 
-/**
- * Compare independently rebuilt collector trees for the same production
- * footprints.
- */
 public final class CollectorNetworkSearch {
     private final LayoutGrid g;
     private final RouteQuality quality;
@@ -38,8 +34,7 @@ public final class CollectorNetworkSearch {
                 accessibleBefore.set(p);
     }
 
-    // A free port needs an ordinary approach from outside the planning window.
-    // Other ports cannot serve as its entrance. Ignore pre-existing isolation.
+    // A free port needs an outside approach independent of other ports.
     boolean accessible(int port) {
         reachable.clear();
         int tail = 1;
@@ -70,7 +65,6 @@ public final class CollectorNetworkSearch {
         n.coverage = r.coverage;
         n.placements.addAll(r.placements);
         n.sacrificed = g.size;
-        // Follow each local sender to its receiver, including any intermediate relays.
         BitSet keep = new BitSet();
         for (int[] a : r.links)
             if (a[5] == 1 && (preserve || contact.get(pos(a[0], a[1]))))
@@ -97,8 +91,6 @@ public final class CollectorNetworkSearch {
         return n;
     }
 
-    // Shift an endpoint along its original span, or join an existing receiving
-    // endpoint.
     private List<int[]> changes(LayoutResult plan) {
         List<int[]> shifts = new ArrayList<>();
         BitSet taken = new BitSet();
@@ -140,8 +132,7 @@ public final class CollectorNetworkSearch {
                         shifts.add(new int[] { from, to, q, join ? 1 : 0 });
                 }
             }
-        // Try a perpendicular relay where the terminal would otherwise block
-        // a local side feed. Keep ordinary moves first for deterministic ties.
+        // A perpendicular relay can leave room for a side feed.
         List<int[]> relays = new ArrayList<>();
         for (int[] move : shifts) {
             if (move[3] != 0)
@@ -162,8 +153,7 @@ public final class CollectorNetworkSearch {
         return all;
     }
 
-    // A sender sitting inside a span can collect locally, then forward
-    // into the same terminal. Rebuild the other collectors from scratch.
+    // A sender inside a span can also collect local items.
     private List<LayoutResult> chains(LayoutResult original) {
         List<LayoutResult> result = new ArrayList<>();
         for (int[] a : original.links) {
@@ -202,9 +192,7 @@ public final class CollectorNetworkSearch {
         return result;
     }
 
-    // Fold a terminal onto an existing collector alongside its output run.
-    // Keep the downstream tree intact and use the former belt as a relay
-    // so the side feed remains legal. Try each earlier rejoin point.
+    // The former belt becomes a relay for the side feed.
     private LayoutResult fold(LayoutResult base, int[] move) {
         if (move.length != 5)
             return null;
@@ -321,8 +309,7 @@ public final class CollectorNetworkSearch {
         for (int p = accessibleBefore.nextSetBit(0); p >= 0; p = accessibleBefore.nextSetBit(p + 1))
             if (!used.get(p) && !accessible(p))
                 lost++;
-        // Crossing a line costs one replacement. Do not trade an arbitrary
-        // number of new tiles for a single avoided crossing.
+        // Crossing a belt costs one replacement.
         return new int[] { r.ports, ore, lost, remote, built + cross + r.streams, cross };
     }
 
@@ -341,8 +328,7 @@ public final class CollectorNetworkSearch {
         int[] cost = costs(best);
         List<int[]> moves = changes(original);
         List<LayoutResult> chains = chains(original);
-        // Bridge alternatives can change their seed between trials. Only
-        // collapse duplicate orders for ordinary runs with no bridges.
+        // Identical orders can still yield different bridge seeds.
         int orders = original.bridgeCount == 0 ? CapacityRouter.distinctOrders(g, original) : 31;
         int regular = 20 + moves.size() * 2;
         for (int trial = 0; trial < regular + chains.size() * 4; trial++) {

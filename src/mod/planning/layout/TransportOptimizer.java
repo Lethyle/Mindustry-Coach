@@ -8,7 +8,6 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/** Compare compact collection, reuse and independent capacity partitions. */
 final class TransportOptimizer {
     private final LayoutGrid g;
     private final CollectionRoutes routes;
@@ -79,15 +78,13 @@ final class TransportOptimizer {
                 routes.reuseDemand = 0;
             }
             partition(pack, base, n, n, false);
-            // Equal-length paths may change drill contacts and capacity. Compete
-            // against the original forest, preserving its feasible placement.
+            // Equal-length routes can differ in drill contacts and capacity.
             if (n > 1 && best != null && best.coverage <= coverage && !g.hasResidual) {
                 routes.preferRim = true;
                 partition(pack, base, n, n, false);
                 routes.preferRim = false;
             }
-            // A failed packing may have chosen the wrong parent at a tied fork.
-            // Rebuild its forest without consuming the ordinary partition budget.
+            // A tied fork can hide a feasible packing.
             if (n > 1 && !g.hasResidual && repairTrials < 4
                     && (best == null || best.coverage < coverage || best.overload > .00001f)) {
                 repairTrials++;
@@ -97,8 +94,7 @@ final class TransportOptimizer {
                 routes.reverseSweep = false;
             }
             if (g.hasResidual && (best == null || best.overload > .00001f || best.ports > 0)) {
-                // Seed the search only from trunks with room for the whole group.
-                // This leaves an independent corridor available around busy lines.
+                // Trunks without room for the whole group stay available for independent routes.
                 routes.requiredCapacity = demand;
                 routes.jumpOccupied = true;
                 partition(pack, base, n, n, false);
@@ -109,7 +105,6 @@ final class TransportOptimizer {
         if (n > 1 && (split || best == null || best.overload > 0.00001f)) {
             partitions(pack, base, n, demand, split);
             if (split && (best == null || best.overload > 0.00001f || best.hasCrossing)) {
-                // Keep the same placement budget when comparing the other sweep axis.
                 int previous = attempts;
                 columns(n);
                 partitions(pack, base, n, demand, true);
@@ -122,8 +117,6 @@ final class TransportOptimizer {
             }
         }
         if (split && g.hasResidual && (best == null || best.overload > .00001f)) {
-            // Peel off the producers closest to an existing line before reserving the main
-            // route.
             float spare = 0;
             for (float f : g.residual)
                 spare = Math.max(spare, f);
@@ -163,7 +156,6 @@ final class TransportOptimizer {
 
             build(pack, base, n, cut, reverse, true);
             routes.singleExit = -1;
-            // Avoid repeating the entire flood when the single-exit plan already fits.
             if (best != null && best.coverage >= base.coverage && best.overload <= .00001f
                     && best.ports <= minimumLines)
                 return;
@@ -193,7 +185,7 @@ final class TransportOptimizer {
                     return;
             }
             CollectionRoutes tree = routes;
-            // Cut positions change the collected producers, not the initial reverse paths.
+            // Cuts change the producers collected along the same reverse paths.
             if (!routes.reverseSweep && !routes.preferRim && start == 0 && !consolidate && routes.reuseDemand == 0
                     && routes.requiredCapacity == 0) {
                 if (first == null) {
@@ -321,8 +313,7 @@ final class TransportOptimizer {
                 cut++;
             }
             partition(pack, base, n, cut, reverse != 0);
-            // Shift the boundary by one source either way. A single
-            // producer with only one legal outlet can pin an entire branch.
+            // One producer with a single legal outlet can pin a branch.
             if (cut > 1)
                 partition(pack, base, n, cut - 1, reverse != 0);
             if (cut + 1 < n)
@@ -342,7 +333,6 @@ final class TransportOptimizer {
                     full++;
                 }
                 if (g.hasResidual && full < n && demand - sum > 0) {
-                    // Give the remainder a chance to join an installed delivery line.
                     remainder = demand - sum;
                     build(pack, base, n, full, reverse != 0, true);
                     routes.singleExit = -1;

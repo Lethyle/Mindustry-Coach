@@ -7,7 +7,6 @@ package mod.planning;
 
 import java.util.*;
 
-/** Request-local inclusive timers. No timing is used for search decisions. */
 public final class PlanTiming {
     private static final ThreadLocal<PlanTiming> active = new ThreadLocal<>();
     private final Map<String, long[]> totals = new LinkedHashMap<>();

@@ -62,8 +62,6 @@ final class SegmentSlide {
                 for (int p = col; p <= col + depth; p++) {
                     int q = p - stride;
                     if ((cell[p] == OPEN || cell[p] == ALONG) && cell[q] != ACROSS && cost[q] < INF) {
-                        // Favour the requested row. A short detour can still beat
-                        // replacing a long stretch with protective junctions.
                         cost[p] = cost[q] + 8L * (col + depth - p) + (cell[p] == ALONG ? 3 : 0);
                         parent[p] = q;
                     }
@@ -95,8 +93,7 @@ final class SegmentSlide {
         return path;
     }
 
-    // Each longitudinal edge crosses at a single depth. Clip inactive runs
-    // at each contact before considering deeper splits under the same press.
+    // Each edge crosses the strip at one depth.
     private void selectStretch(List<Integer> path, int grab) {
         int[] heights = new int[length];
         for (int i = 1; i < path.size(); i++) {
@@ -104,8 +101,7 @@ final class SegmentSlide {
             if (path.get(i) == p + stride)
                 heights[p / stride] = p % stride;
         }
-        // Compare every split to mouse-down, never to the last frame. A long drag
-        // may cross several contact depths between two consecutive mouse events.
+        // Pointer events can skip contact depths. Measure each split from the initial press.
         boolean changed = false;
         levels: for (int level = 0; level < depth; level++) {
             int first = -1, last = -1;
@@ -127,7 +123,6 @@ final class SegmentSlide {
             }
             if (first < 0)
                 break;
-            // Never flatten through a wall or turn on a directional tile.
             for (int i = 0; i < length; i++) {
                 if (i >= first && i < last || heights[i] <= level)
                     continue;
@@ -170,8 +165,7 @@ final class SegmentSlide {
         }
     }
 
-    // Only the one-tile buffer beside a producer can be reclaimed. Never
-    // wrap back around a physical obstacle, or turn on a junction.
+    // Only the one-tile buffer beside a producer can be reclaimed.
     private void recover(List<Integer> path, int side) {
         for (int i = 1; i + 1 < path.size(); i++) {
             int p = path.get(i), back = p + side;

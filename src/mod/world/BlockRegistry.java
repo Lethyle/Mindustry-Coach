@@ -29,12 +29,9 @@ public final class BlockRegistry {
             "vibrant-crystal-cluster", "large-crystal-cluster", "crystal-blocks", "crystal-orbs" };
     static final Set<String> terrainWalls = new HashSet<>();
 
-    // factory sizes
     static final Map<String, Integer> hardcodedFactorySizes = new HashMap<>();
 
-    // Block lookups
     final Map<Block, Integer> factoryIndexMap = new HashMap<>();
-    // core size mapping: block name -> tile area
     static final Map<String, Integer> coreSizeMap = new HashMap<>();
     static {
         for (String s : terrainWallsBase) {
@@ -60,7 +57,6 @@ public final class BlockRegistry {
         hardcodedFactorySizes.put("pulverizer", 1);
         hardcodedFactorySizes.put("coal-centrifuge", 2);
 
-        // core sizes (side length). normalization uses size*size to get tile area
         coreSizeMap.put("core-shard", 3);
         coreSizeMap.put("core-foundation", 4);
         coreSizeMap.put("core-nucleus", 5);
@@ -77,13 +73,10 @@ public final class BlockRegistry {
             if (item != null)
                 drops.put(item, i + 1);
         }
-        // Build a mapping from Block -> canonical factory index (0-based)
-        // name -> index map for quick lookup
         Map<String, Integer> nameToIndex = new HashMap<>();
         for (int i = 0; i < canonicalFactoryList.length; i++)
             nameToIndex.put(canonicalFactoryList[i], i);
 
-        // iterate all registered blocks and map matching names
         for (Block b : Vars.content.blocks()) {
             if (b == null || b.name == null)
                 continue;

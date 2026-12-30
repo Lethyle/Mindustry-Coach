@@ -40,29 +40,36 @@ final class PlanDebug {
         var block = Vars.control.input.block;
         if (interactions.size() >= 192)
             interactions.removeFirst();
-        interactions.addLast((System.nanoTime() - started) / 1000000 + "\t" + event + "\t" + outcome + "\t" + x + ","
-                + y + "\t" + tx + "," + ty + "\t" + Core.camera.position.x + "," + Core.camera.position.y + ","
-                + Core.camera.width + "\t" + mode.get() + "\t" + Core.input.ctrl() + "\t" + Core.input.shift() + "\t"
-                + Core.input.alt() + "\t" + (block == null ? "-" : block.name) + "\t" + kind(Core.scene.hit(x, y, true))
-                + "\t" + kind(Core.scene.getKeyboardFocus()) + "\t" + kind(Core.scene.getScrollFocus()) + "\t"
-                + Core.scene.hasDialog() + "\t" + HeatmapGenerator.awaitingPlan() + "\t"
-                + HeatmapGenerator.changeVersion() + "\t" + layout.key() + "\t" + (layout.options.indexOf(layout) + 1)
-                + "/" + layout.options.size() + "\t"
-                + (edit == null ? "-"
-                        : (edit.branch ? "branch"
-                                : edit.endpoint ? "endpoint"
-                                        : edit.output() ? "output" : edit.slide ? "slide" : "reroute")
-                                + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x + ","
-                                + edit.origin.y + " " + edit.result() + " length=" + edit.path().size()
-                                + " merge=" + edit.joining()
-                                + ("up".equals(event) ? " segment=" + edit.highlight().stream()
-                                        .map(e -> e.x + "," + e.y).collect(java.util.stream.Collectors.joining(";"))
-                                        : "")
-                                + (edit.target() == null ? ""
-                                        : " target=" + edit.target().x + "," + edit.target().y + " rotation="
-                                                + edit.target().rotation)
-                                + ("up".equals(event) ? " route=" + java.util.Arrays.deepToString(edit.path().toArray())
-                                        : "")));
+        interactions
+                .addLast(
+                        (System.nanoTime() - started) / 1000000 + "\t" + event + "\t" + outcome + "\t" + x + "," + y
+                                + "\t" + tx + "," + ty + "\t" + Core.camera.position.x + "," + Core.camera.position.y
+                                + "," + Core.camera.width + "\t" + mode.get() + "\t" + Core.input.ctrl() + "\t"
+                                + Core.input.shift() + "\t" + Core.input.alt() + "\t"
+                                + (block == null ? "-" : block.name) + "\t" + kind(Core.scene.hit(x, y, true)) + "\t"
+                                + kind(Core.scene.getKeyboardFocus()) + "\t" + kind(Core.scene.getScrollFocus()) + "\t"
+                                + Core.scene.hasDialog() + "\t" + HeatmapGenerator.awaitingPlan() + "\t"
+                                + HeatmapGenerator.changeVersion() + "\t" + layout.key() + "\t"
+                                + (layout.options.indexOf(layout) + 1) + "/" + layout.options.size() + "\t"
+                                + (edit == null ? "-"
+                                        : (edit.branch ? "branch"
+                                                : edit.endpoint ? "endpoint"
+                                                        : edit.output() ? "output" : edit.slide ? "slide" : "reroute")
+                                                + " " + edit.pressed.x + "," + edit.pressed.y + " via " + edit.origin.x
+                                                + "," + edit.origin.y + " " + edit.result() + " length="
+                                                + edit.path().size() + " merge=" + edit.joining()
+                                                + ("up".equals(event) ? " segment="
+                                                        + edit.highlight().stream().map(e -> e.x + "," + e.y)
+                                                                .collect(java.util.stream.Collectors.joining(";"))
+                                                        : "")
+                                                + (edit.target() == null
+                                                        ? ""
+                                                        : " target=" + edit.target().x + "," + edit.target().y
+                                                                + " rotation=" + edit.target().rotation)
+                                                + ("up".equals(event)
+                                                        ? " route="
+                                                                + java.util.Arrays.deepToString(edit.path().toArray())
+                                                        : "")));
     }
 
     String history() {
@@ -239,7 +246,6 @@ final class PlanDebug {
     }
 
     void toggleButton(Table row, arc.scene.ui.ImageButton.ImageButtonStyle style) {
-        // The font drawable always paints at its native glyph size.
         var wrench = new arc.scene.style.TextureRegionDrawable(mindustry.gen.Icon.wrench.getRegion());
         row.button(wrench, style, 22, this::open).size(40).checked(b -> active()).disabled(b -> busy)
                 .tooltip(active() ? "Close diagnostics"

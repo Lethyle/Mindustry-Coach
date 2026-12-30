@@ -8,10 +8,6 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/**
- * Compare independent core approaches without publishing dependencies between
- * plans.
- */
 final class PlanCoordinator {
     private final LayoutGrid g;
     private final boolean[] avoid, occupied;
@@ -130,8 +126,6 @@ final class PlanCoordinator {
         return false;
     }
 
-    // Only replace the terminal belt run. Preserve every producer contact, merge
-    // and bridge.
     LayoutResult reroute() {
 
         LayoutResult best = null;
@@ -224,8 +218,7 @@ final class PlanCoordinator {
                 copy.free[p] = copy.bridgeFree[p] = false;
                 copy.residual[p] = 0;
             }
-        // This repair accepts only the original footprint. Searching its subsets
-        // wastes delivery solves and can discard a valid repair for a different pack.
+        // Only the original footprint qualifies for this repair.
         copy.candidates.clear();
         for (int[] a : plan.placements) {
             int p = pos(a[0] + g.offset, a[1] + g.offset);
@@ -255,8 +248,7 @@ final class PlanCoordinator {
         return Long.MAX_VALUE;
     }
 
-    // A speculative neighbor does not justify both extra work and more
-    // replacements of real belts. Keep this option for explicit joint planning.
+    // Only explicit joint planning can justify replacing extra belts for a neighbouring site.
     private long replacements(LayoutResult r) {
         return r.links.stream().filter(a -> a[5] == 2 && !g.existingJunctions.get(src(a))).count();
     }

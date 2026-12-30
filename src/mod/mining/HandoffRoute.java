@@ -2,7 +2,7 @@
  * Insert a collection waypoint into a physical run without anchoring it to the old marker.
  *
  * Referenced by CollectionEdit.
- * Uses ConveyorEdit, EditRoutingWindow and BeltSplice.
+ * Uses ConveyorEdit, BeltSplice.
  */
 package mod.mining;
 
@@ -26,14 +26,12 @@ final class HandoffRoute {
             if (end != edit.handoff)
                 pinned.add(key(end));
         edit.base.forks.values().forEach(pinned::addAll);
-        // Follow a unique ordinary feeder through a bridge merge. Do not
-        // choose arbitrarily between two independent upstream branches.
+        // A bridge merge with multiple feeders has no unique upstream path.
         var feeds = new HashMap<Integer, Link>();
         var multiple = new HashSet<Integer>();
         var destinations = new HashSet<Integer>();
         for (var e : edit.edges.values()) {
-            // edit.fixed also includes the marker itself. Only actual extra
-            // inputs constrain the splice, including bridge receivers.
+            // The marker itself is in edit.fixed. Only additional inputs constrain the splice.
             if (!destinations.add(next(e)))
                 merges.add(next(e));
             if (plain(e) && feeds.put(next(e), e) != null)
@@ -66,9 +64,7 @@ final class HandoffRoute {
         }
     }
 
-    // Prefer reconnecting near the cursor and preserving the downstream
-    // tail. Start at the last physical feed, so dragging toward a distant
-    // switchback can straighten the approach rather than add another loop.
+    // Starting at the last feed lets a switchback straighten without adding a loop.
     private void cuts(PriorityQueue<Cut> candidates, int cursor) {
         int start = 0, pickup = 0;
         for (int i = 0; i < run.size(); i++) {
@@ -89,8 +85,7 @@ final class HandoffRoute {
             return edit.reject("protected-anchor");
         var candidates = new PriorityQueue<Cut>(
                 Comparator.comparingInt((Cut c) -> c.cost).thenComparingInt(c -> c.start).thenComparingInt(c -> c.end));
-        // The waypoint needs two distinct neighbours, even if an existing
-        // belt becomes a junction. Avoid searching every cut for a dead end.
+        // Even a waypoint on a junction needs two distinct neighbours.
         int exits = 0;
         for (int d = 0; d < 4; d++) {
             int p = near(cursor, d);
@@ -100,8 +95,7 @@ final class HandoffRoute {
         if (exits < 2)
             return edit.reject("waypoint-unreachable");
         cuts(candidates, cursor);
-        // The physical route, not the marker, determines which old tiles are free.
-        // Leave the gesture's occupied set untouched for subsequent on-belt moves.
+        // On-belt moves reuse the original occupied set.
         while (!candidates.isEmpty()) {
             Cut c = candidates.remove();
             Link a = run.get(c.start), b = run.get(c.end);

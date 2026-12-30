@@ -15,16 +15,14 @@ final class DestinationPicker {
         var tile = Vars.world.tileWorld(pt.x, pt.y);
         if (tile == null)
             return null;
-        // Segment and waypoint drags need the exact tile, even over a building.
-        // Only destination gestures may project the pointer onto a receiving face.
+        // Only destination drags snap to a building face.
         if (!snap)
             return new mod.planning.Delivery(null, tile.x, tile.y, 0);
         var b = tile.build;
         int u = tile.x, v = tile.y, dir = rotation;
         if (b != null) {
             float dx = (pt.x - b.x) / Vars.tilesize, dy = (pt.y - b.y) / Vars.tilesize;
-            // A centre hit leaves the approach open. Near an edge, reserve the belt
-            // outside that face and point it back into the building.
+            // A centre hit leaves the approach open. An edge hit fixes the receiving face.
             float radius = Math.max(Math.abs(dx), Math.abs(dy));
             if (radius < Math.min(.5f, b.block.size * .2f))
                 dir = -1;
@@ -51,7 +49,6 @@ final class DestinationPicker {
         return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 2 : 0) : (dy > 0 ? 3 : 1);
     }
 
-    // Direction buttons and pointer rotation must resolve the same receiver.
     static mod.planning.Delivery facing(int u, int v, int dir) {
         var b = dir < 0 ? null
                 : Vars.world.build(u + arc.math.geom.Geometry.d4x(dir), v + arc.math.geom.Geometry.d4y(dir));

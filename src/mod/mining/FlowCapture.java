@@ -18,8 +18,7 @@ import static mod.mining.FlowNetwork.pos;
 final class FlowCapture {
     static mindustry.gen.Building receiver(MiningLayout layout, int x, int y) {
         var b = target(layout, x, y);
-        return b != null && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource))
-                ? b
+        return b != null && mod.planning.Delivery.accepts(b.block, MiningDemand.item(layout.graph().resource)) ? b
                 : null;
     }
 
@@ -33,8 +32,7 @@ final class FlowCapture {
         return layout.assigned(x, y) ? b : null;
     }
 
-    // Snapshot on the game thread. Assume accepting cores, normal power,
-    // no boosters and no traffic from outside this operation.
+    // Capture live state on the game thread.
     static FlowNetwork capture(MiningLayout layout) {
         return capture(layout, null);
     }
@@ -83,9 +81,7 @@ final class FlowCapture {
                     if (forecast != null)
                         sink.receiver = forecast.capture(core, item);
                 } else if (b == belt) {
-                    // The destination is outside this network. Only this belt may feed it.
-                    // An empty waypoint is a dead end. Let the physical belt fill
-                    // so backpressure also reaches any shared upstream splitter.
+                    // An open endpoint backs up through its upstream splitters.
                     s.demand = core != null;
                     if (forecast != null && core != null)
                         s.receiver = forecast.capture(core, item);
@@ -95,7 +91,6 @@ final class FlowCapture {
                 s.link = pos(out.x, out.y);
             specs.add(s);
         }
-        // A closed network still fills and backs up even when it has no external sink.
         specs.addAll(sinks.values());
         var network = new FlowNetwork(mindustry.Vars.content.items().copy(), specs.toArray(new Spec[0]));
         network.forecast = forecast;

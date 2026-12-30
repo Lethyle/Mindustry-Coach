@@ -46,7 +46,7 @@ public final class ConveyorEdit {
     final boolean local;
     Link first, last;
     Link handoff, mergedAt;
-    // A diamond on plain belt is a build-stage marker, not a physical anchor.
+    // The diamond marks a construction stage. The belt underneath can still move.
     ProductionGraph.Output crossed;
     Delivery target;
     private EditRoutingWindow window;
@@ -84,14 +84,12 @@ public final class ConveyorEdit {
             return Collections.singletonList(start);
         if (start.kind != 0 || base.devices.containsKey(center))
             return Collections.singletonList(start);
-        // Routing fixes merges as reconnection points. At the grip itself every
-        // physical inlet belongs to the highlight, including side feeds.
+        // At a merge, the highlight includes every inlet even though the route stays anchored.
         var run = new LinkedHashSet<Link>();
         run.add(start);
         boolean dragging = sliding() && target != null && !path.isEmpty() && !unchanged();
         for (int d = 0; d < 4; d++) {
             var end = highlightArm(run, start, d);
-            // Hover stops at the first bend.
             if (dragging && end != start && !fixed.contains(center) && (d % 2 == 1) == (origin.x == origin.tx)) {
                 highlightArm(run, end, (d + 1) % 4);
                 highlightArm(run, end, (d + 3) % 4);
@@ -159,8 +157,7 @@ public final class ConveyorEdit {
         if (layout.describe == null || !layout.editable())
             return null;
         int pos = pack(x, y);
-        // The handoff can already be built or queued. Extension starts in
-        // front of it and keeps its output face and construction step intact.
+        // A queued or built handoff fixes the first tile and its output face.
         if (!branch && layout.reserved.contains(pos))
             for (var output : layout.graph().outputs) {
                 var exit = output.exit;
@@ -277,12 +274,10 @@ public final class ConveyorEdit {
 
     private void splice() {
         var graph = draft.graph();
-        // Preserve remote pickups when dragging a different section. An
-        // explicit grab on the producer row allows moving that row away.
+        // Only a direct drag on the pickup row can move it away from its producer.
         boolean belt = !branch && !endpoint && handoff == null && !base.deliveryOnly;
         boolean movePickup = !endpoint && handoff == null && rim.contains(key(origin));
-        // Limit the splice to the uninterrupted run. Preserve all merge points,
-        // bridge ends, outlet identities and the downstream anchor.
+        // Merges, bridge ends and output contacts bound the splice.
         for (int i = 0; i < edges.size() && !fixed.contains(key(first))
                 && (movePickup || !rim.contains(key(first))); i++) {
             var prev = incoming.get(key(first));
@@ -373,7 +368,6 @@ public final class ConveyorEdit {
                 return false;
             for (int d = 0; d < 4; d++) {
                 int neighbor = near(p, d);
-                // A built handoff is the intended feed into the first new tile.
                 if ((!extending || p != next(origin) || neighbor != key(origin))
                         && TransportNetwork.emits(Vars.world.build(neighbor), x, y, null))
                     return false;
@@ -417,8 +411,7 @@ public final class ConveyorEdit {
             cx += Integer.compare(x, cx);
             cy += Integer.compare(y, cy);
             int q = pack(cx, cy);
-            // Shortening a connector can immediately retrace the previous tile. Cancel
-            // that step, but reject longer loops through earlier parts of the route.
+            // Only an immediate reversal can be cancelled without introducing a loop.
             if (tiles.size() > 1 && tiles.get(tiles.size() - 2) == q)
                 tiles.remove(tiles.size() - 1);
             else if (tiles.contains(q))
@@ -429,8 +422,7 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Only expand across unbuilt isolation junctions on this same straight.
-    // A real crossing, merge or device always stays anchored.
+    // Only unbuilt isolation junctions on this straight can move.
     private void includeIsolation() {
         if (local || !sliding() || restricted)
             return;
@@ -470,8 +462,7 @@ public final class ConveyorEdit {
                 || TransportNetwork.emits(Vars.world.build(from), Point2.x(pos), Point2.y(pos), null);
     }
 
-    // Classify a blocked tile separately from the empty safety buffer around
-    // a producer. Only the latter can be reclaimed after passing the producer.
+    // The safety buffer becomes available past the producer. Occupied tiles stay blocked.
     int slideCell(int pos, boolean vertical, boolean allowJunction) {
         if (segments.slideFree(pos))
             return SegmentSlide.OPEN;
@@ -490,8 +481,7 @@ public final class ConveyorEdit {
         if (!allowJunction || !Build.validPlace(Blocks.junction, team, x, y, 0))
             return SegmentSlide.CLEARANCE;
 
-        // A junction can accept a producer's item if there is ANY building
-        // opposite it, even one that will never consume the item.
+        // A junction accepts items if the opposite tile has a building, even one that rejects them.
         for (int d = 0; d < 4; d++) {
             if (!emitsInto(pos, d))
                 continue;
@@ -505,8 +495,7 @@ public final class ConveyorEdit {
 
     final Set<Integer> junctions = new HashSet<>(), retained = new HashSet<>();
 
-    // Splice from the nearest eligible part of the old line. Keep the opposite
-    // end intact and forbid doubling back through the retained portion.
+    // The new approach cannot retrace the retained section.
     List<Integer> reconnect(EditRoutingWindow w, int cursor, boolean reverse, boolean building) {
         var order = new ArrayList<>(replaced);
         if (reverse)
@@ -576,8 +565,7 @@ public final class ConveyorEdit {
                 bottom = Math.max(0, Math.min(y, Math.min(ey, dest.y)) - margin);
         int right = Math.min(Vars.world.width() - 1, Math.max(x, Math.max(ex, dest.x)) + margin),
                 top = Math.min(Vars.world.height() - 1, Math.max(y, Math.max(ey, dest.y)) + margin);
-        // Snap window dimensions to a tile grid so adjacent pointer events reuse
-        // buffers.
+        // Tile-aligned bounds let nearby pointer events reuse the same buffers.
         left = left / 16 * 16;
         bottom = bottom / 16 * 16;
         right = Math.min(Vars.world.width() - 1, right | 15);
@@ -589,8 +577,6 @@ public final class ConveyorEdit {
         return window;
     }
 
-    // An outlet can rejoin the first downstream tile when a full translation is
-    // blocked.
     private boolean repairOutlet(Link pick) {
         if (!BeltSplice.extendOutlet(this, pick) && !(slide && !restricted && target.building == null
                 && !base.deliveryOnly && collection.relabel(pick, true)))
@@ -602,8 +588,7 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Reserving an outlet before finding the approach can force the last belt
-    // to turn back on itself. Probe the approach without a reserved face.
+    // Reserving the outlet too early can force a U-turn on the last belt.
     public int approachDirection(Delivery ground) {
         int cursor = pack(ground.x, ground.y);
         var w = routingWindow(ground, first.x, first.y, ground.x, ground.y);
@@ -675,7 +660,6 @@ public final class ConveyorEdit {
         if (version == mod.HeatmapGenerator.changeVersion()) {
             if (Objects.equals(dest, target))
                 return !path.isEmpty();
-            // An axial move can fold a return corner into a merge on an occupied tile.
             if (base.reverseDrag == null && sliding() && !path.isEmpty() && patch == null && target != null
                     && dest != null && !edges.containsKey(pack(dest.x, dest.y)) && target.building == null
                     && dest.building == null && target.rotation == dest.rotation
@@ -685,8 +669,7 @@ public final class ConveyorEdit {
                 return !path.isEmpty();
             }
         }
-        // A preview can fail after selecting crossings or redirecting pickups. Clear
-        // all candidate-specific state before trying another target in this gesture.
+        // Failed previews can leave provisional crossings and pickups behind.
         joined = false;
         researchHint = null;
         patch = null;
@@ -722,8 +705,7 @@ public final class ConveyorEdit {
         boolean moving = endpoint || branch;
         if (handoff != null && !restricted && dest.building == null && !edges.containsKey(cursor))
             return collection.detour(cursor);
-        // Dragging the return corner onto the merge can collapse a loop
-        // even when the cursor stays on the outgoing belt's axis.
+        // An axial drag can still collapse a loop at a merge.
         if (BeltSplice.tryMove(this, cursor))
             return true;
         if (sliding() && (origin.x == origin.tx ? dest.x == origin.x : dest.y == origin.y))
@@ -781,8 +763,7 @@ public final class ConveyorEdit {
             return true;
         int x = Point2.x(from), y = Point2.y(from), ex = moving ? dest.x : Point2.x(end),
                 ey = moving ? dest.y : Point2.y(end);
-        // Slides are bounded by the swept strip. Only free routing needs the wider
-        // search window and its per-target forbidden tiles.
+        // Only free routing needs space beyond the swept strip.
         var w = shifting ? null : routingWindow(dest, x, y, ex, ey);
         if (extending && !free(from))
             return reject("occupied-waypoint");
@@ -797,8 +778,7 @@ public final class ConveyorEdit {
             int forward = pack(dest.tx(), dest.ty());
             if (forward == from || occupied.contains(forward) || rim.contains(forward))
                 return reject("blocked-discharge");
-            // Reserve the discharge tile before pathfinding. Otherwise the route could
-            // consume its own output space on the way to the new endpoint.
+            // The approach must leave the discharge tile free.
             w.forbidden.add(forward);
         }
         List<Integer> tiles;
@@ -855,8 +835,7 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Preview bounds include unchanged tiles on the translated straight and exclude
-    // shared tails.
+    // Preview bounds include retained tiles on the straight but exclude shared tails.
     private boolean selectPreviewRun(List<int[]> result) {
         int low = 0, high = result.size();
         while (low < high && sameLink(result.get(low)))
@@ -873,7 +852,6 @@ public final class ConveyorEdit {
                 low--;
             }
         }
-        // The first retained corner has a new incoming face.
         if (high > 0 && high < result.size()) {
             int[] prev = result.get(high - 1);
             while (high < result.size()) {
@@ -895,7 +873,6 @@ public final class ConveyorEdit {
         if (endpoint && dest.rotation >= 0 && !Blocks.junction.unlockedNowHost()
                 && Blocks.junction.environmentBuildable() && !Blocks.junction.isBanned()
                 && tiles.size() > Math.abs(x - ex) + Math.abs(y - ey) + 2) {
-            // Compare short orthogonal alternatives only after a legal route is ready.
             for (boolean horizontal : new boolean[] { true, false }) {
                 List<Integer> candidate = new ArrayList<>();
                 candidate.add(from);
@@ -925,8 +902,7 @@ public final class ConveyorEdit {
         }
     }
 
-    // A crossing requires two straight channels. Segment slides have already
-    // checked their crossings while joining the displaced run to its anchors.
+    // Slides validate crossings when reconnecting the anchors.
     boolean validateDevices(List<Integer> tiles, int from, boolean shifting, EditRoutingWindow w) {
         if (branch) {
             for (int i = 2; i < tiles.size(); i++)
@@ -955,7 +931,6 @@ public final class ConveyorEdit {
 
     private List<Integer> throughWaypoint(EditRoutingWindow w, int from, int cursor, int end) {
         List<Integer> tiles;
-        // Try both leg orders. Never revisit a tile or fold back at the waypoint.
         tiles = null;
         if (handoff != null && first == origin) {
             w.forbidden.add(from);

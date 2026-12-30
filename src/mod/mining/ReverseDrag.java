@@ -17,8 +17,7 @@ final class ReverseDrag {
     private final boolean output, vertical;
 
     private ReverseDrag(ConveyorEdit edit, int target) {
-        // A single detached snapshot bounds undo state without retaining a chain of
-        // gestures.
+        // A detached snapshot avoids retaining earlier gestures.
         before = edit.base.copy();
         before.cost = edit.base.cost;
         revision = mod.HeatmapGenerator.changeVersion();
@@ -47,8 +46,7 @@ final class ReverseDrag {
         int target = pack(x, y);
         if (target == key(edit.grab()))
             return;
-        // A blocked slide may stop short or split around an obstacle.
-        // Never attach a reverse gesture to an unrelated belt at the cursor.
+        // A blocked slide can leave an unrelated belt under the cursor.
         if (edit.output() ? result.graph().collectionEnds().stream().anyMatch(e -> key(e) == target)
                 : edit.path().stream().anyMatch(a -> pack(a[0], a[1]) == target && a[5] == 0
                         && (a[0] == a[2]) == (edit.origin.x == edit.origin.tx)))
@@ -76,7 +74,6 @@ final class ReverseDrag {
         if (changes.isEmpty()) {
             if (!output)
                 return null;
-            // Pure boundary moves have no changed arrows. Show the restored outlet.
             var e = edit.edges.get(from);
             if (e == null)
                 return null;

@@ -35,8 +35,7 @@ public class GameGUI implements InputProcessor {
             this::cancelBelt);
     private mod.planning.layout.ProductionGraph.Link tappedOutput;
 
-    // Toolbar drags use pointer capture because the gameplay input lock also
-    // suspends camera follow.
+    // The gameplay input lock also suspends camera follow.
     private final arc.func.Boolp editingLock = () -> renderer.gesture != null && !branches.open() && root != null
             && !Vars.state.isMenu() && !mod.TileDetection.pvp();
     private mindustry.input.InputHandler lockedInput;
@@ -97,7 +96,6 @@ public class GameGUI implements InputProcessor {
         renderer.debug.close();
         browser.showOverlay();
         if (anchor != null) {
-            // Recover a clipped toolbar only on explicit request.
             var player = Core.camera.project(Vars.player.x, Vars.player.y);
             float sw = Core.scene.getWidth(), sh = Core.scene.getHeight();
             float x = Mathf.clamp(player.x, toolbar.getWidth() / 2, sw - toolbar.getWidth() / 2);
@@ -233,8 +231,7 @@ public class GameGUI implements InputProcessor {
             @Override
             public void draw(float x, float y, float width, float height) {
                 float right = x + Math.round(width), top = y + height;
-                // The native diagonal continues through the four divider rows.
-                // Start at its last pixel and maintain the same 45-degree slope.
+                // The divider continues the native 45-degree bevel.
                 float edge = Math.round(Scl.scl(4f));
                 float cut = Math.round(Scl.scl(9f)), inset = cut + Math.round(Scl.scl(6f));
                 float inner = right - edge, join = top - (inset - edge);
@@ -423,8 +420,6 @@ public class GameGUI implements InputProcessor {
 
     @Override
     public boolean touchDown(int x, int y, int pointer, KeyCode button) {
-        // Diagnostics distinguish missed plan hits from presses passed to native
-        // controls.
         boolean handled = press(x, y, pointer, button);
         String result = handled ? "handled"
                 : !available() ? "ui-busy"
@@ -443,7 +438,6 @@ public class GameGUI implements InputProcessor {
             cancelBelt();
             return true;
         }
-        // Destination selection takes precedence over the underlying belt.
         if (aiming)
             return pressDestination(x, y, button);
         var layout = HeatmapGenerator.layout;
@@ -647,8 +641,7 @@ public class GameGUI implements InputProcessor {
                     java.util.Collections.singleton(arc.math.geom.Point2.pack(e.x, e.y)));
     }
 
-    // Tile changes elsewhere must not discard a drag. Rebuild clearance from
-    // the live world, but never carry an edit across a change of draft.
+    // World changes invalidate clearance. A different draft invalidates the gesture.
     private mod.mining.MiningLayout hoverLayout;
     private mod.mining.ConveyorEdit hoverEdit;
     private long hoverVersion;
@@ -720,8 +713,7 @@ public class GameGUI implements InputProcessor {
                 + (renderer.debug.active() ? 8 : 0) + (renderer.debug.paired() ? 16 : 0) + (showPlan ? 32 : 0)
                 + (showOverlay ? 64 : 0);
         var rates = layout.evaluation == null ? null : layout.evaluation.displayed;
-        // Building changes update remaining counts. Replacing the widget under
-        // the cursor restarts its tooltip on every construction event.
+        // Replacing the widget on each build event restarts its tooltip.
         boolean rebuild = last != layout || rates != lastRates || mode != state;
         if (!rebuild && version != HeatmapGenerator.changeVersion()) {
             version = HeatmapGenerator.changeVersion();
@@ -742,7 +734,6 @@ public class GameGUI implements InputProcessor {
                 toolbar.pack();
             }
         }
-        // A shared reversible timeline keeps a mid-animation toggle continuous.
         slide = Mathf.approach(slide, expanded ? 1 : 0, Time.delta / 13f);
         float fraction = Interp.smoother.apply(slide);
         panel.visible = slide > 0 && h >= 170 + (renderer.debug.paired() ? MiningPanel.caseRowHeight : 0);

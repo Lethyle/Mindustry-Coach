@@ -13,8 +13,7 @@ import mod.planning.layout.ProductionGraph.Link;
 import static mod.mining.FlowNetwork.pos;
 
 final class FlowMeasurement {
-    // Cache completed measurements only. Node order affects drill discharge and
-    // merge priority. Keep exact ordered inputs and remap counts to each graph.
+    // Node order affects drill discharge and merge priority.
     private static final Map<java.nio.IntBuffer, float[]> recent = Collections
             .synchronizedMap(new LinkedHashMap<java.nio.IntBuffer, float[]>(128, .75f, true) {
                 protected boolean removeEldestEntry(Map.Entry<java.nio.IntBuffer, float[]> entry) {
@@ -77,8 +76,7 @@ final class FlowMeasurement {
     }
 
     private static boolean steady(int a, int b) {
-        // A transition between zero and positive flow breaks steady state regardless of
-        // tolerance.
+        // Starting or stopping a belt always breaks steady state.
         return Math.abs(a - b) <= 2 && (a == 0) == (b == 0);
     }
 
@@ -96,15 +94,13 @@ final class FlowMeasurement {
         for (int window = 0; window < 6; window++) {
             network.resetCounts();
             network.advance(3600);
-            // Constant aggregate output can hide alternating stalls on separate
-            // branches. Require both the receiver and each node to settle.
+            // A steady total can hide alternating stalls on separate branches.
             boolean stable = window > 0 && steady(network.received, priorReceived);
             for (int i = 0; i < nodes.length; i++) {
                 int a = nodes[i].count, b = previous[i];
                 if (!steady(a, b))
                     stable = false;
             }
-            // Two 3,600-tick windows at 60 ticks per second.
             delivered = (priorReceived + network.received) / 120f;
             priorReceived = network.received;
             if (stable || window == 5)

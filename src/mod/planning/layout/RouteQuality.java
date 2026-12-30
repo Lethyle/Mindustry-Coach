@@ -51,8 +51,7 @@ final class RouteQuality {
                 || next[q] != 0 && kind[q] != 2 && kind[q] != 3 && senderAccepts(g, next[q] - q, outward);
     }
 
-    // A receiving endpoint only accepts its linked sender. Redirect a blocked
-    // branch to a nearby legal collector before giving up on the packing.
+    // A receiving endpoint only accepts its linked sender.
     private boolean repair(LayoutResult r, int[] a, int p) {
         int[] dirs = { 1, g.width, -1, -g.width };
         for (int d : dirs) {
@@ -133,7 +132,6 @@ final class RouteQuality {
                     return reject("Overlapping or duplicate tile");
                 next[p] = q;
                 kind[p] = a[5];
-                // Optional explicit handoff after extending a local collector.
                 if (graph != null && a.length > 6 && a[6] == 1)
                     graph.collecting.add(p);
             }
@@ -237,8 +235,7 @@ final class RouteQuality {
                 if (graph != null)
                     graph.link(p, q, kind[p], flow, cap, rate[p], next[q] != 0);
                 overload += rate[p] - flow;
-                // Side entry requires more free space than rear entry. Treat
-                // contention as a ranking signal, never reserve belt capacity.
+                // Side entry needs more space than rear entry. Contention affects ranking only.
                 if (kind[p] == 0 && side[p] > 0 && rate[p] > 0 && cap > 0) {
                     float utilization = flow / cap;
 

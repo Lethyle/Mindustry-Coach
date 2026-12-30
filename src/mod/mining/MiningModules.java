@@ -85,7 +85,6 @@ final class MiningModules {
                             layout.vein = local;
                             layout.destination = q.delivery;
                             layout.snapshot = map;
-                            // Each orientation has a different discovered neighborhood.
                             layout.input = LayoutFixture.read(new java.io.ByteArrayInputStream(
                                     new LayoutFixture(g, result.coverage).encode())).grid;
                             layout.input.belt = g.belt;

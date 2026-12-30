@@ -12,8 +12,7 @@ import java.util.Deque;
 import java.util.List;
 
 final class OreVeinDetector {
-    // A selected overlay owns the connected sand floor at its boundary.
-    // Use the same eight neighbors as deposit discovery, including diagonals.
+    // Sand ownership follows the same eight neighbours as deposit discovery.
     static java.util.Set<OreVein> underlyingSand(OreVein selected, List<OreVein> deposits, int width, int height,
             byte[] floors) {
         if (floors == null || selected.sand())
@@ -56,7 +55,6 @@ final class OreVeinDetector {
                 continue;
             if (visited[pos])
                 continue;
-            // BFS
             OreVein v = new OreVein();
             v.oreType = oreType;
             Deque<Integer> q = new ArrayDeque<>();

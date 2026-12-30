@@ -2,7 +2,7 @@
  * Extend straight runs over redundant corners and reconnect valid displaced paths.
  *
  * Referenced by ConveyorEdit.
- * Uses SegmentSlide, ConveyorEdit, PlacementRules.
+ * Uses SegmentSlide, ConveyorEdit.
  */
 package mod.mining;
 
@@ -27,15 +27,13 @@ final class SegmentEdit {
         return edit.free(pos, edit.handoff == null);
     }
 
-    // Absorb a neighbouring parallel run only once its connecting leg
-    // has shrunk to zero. Stop at a reversal or an untouched outer bend.
+    // Parallel runs join only after the connecting leg disappears.
     private Link extend(Link edge, boolean upstream, boolean vertical, int target) {
         Link result = edge, outer = edge;
         int start = vertical ? edge.x : edge.y;
         int sign = Integer.signum(target - start);
         int limit = Math.abs(target - start), furthest = 0;
-        // A short reverse step at the core can lead back into the same
-        // staircase. Look past it, but never cross a return leg or a merge.
+        // A short reversal near the core can lead back into the same staircase.
         Link e = edge;
         for (int i = 0; i < edit.replaced.size(); i++) {
             e = upstream ? edit.incoming.get(key(e)) : edit.edges.get(next(e));
@@ -54,7 +52,6 @@ final class SegmentEdit {
                 result = e;
             }
         }
-        // A connector facing away from the cursor can extend directly.
         int anchor = upstream ? (vertical ? edit.first.x : edit.first.y) : (vertical ? edit.last.tx : edit.last.ty);
         int other = vertical ? outer.x : outer.y;
         return (anchor - other) * sign < 0 && (other - start) * sign < 0 ? outer : result;
@@ -116,8 +113,7 @@ final class SegmentEdit {
         return shifted == null ? null : joinSlide(a, b, shifted, allowJunction);
     }
 
-    // Both the rigid translation and the obstacle-aware route splice into
-    // the same anchors. Collapse overlapping return legs before validation.
+    // Both slide modes share the same anchors.
     private List<Integer> joinSlide(Link a, Link b, List<Integer> shifted, boolean allowJunction) {
         boolean vertical = a.x == a.tx;
         List<Integer> tiles = new ArrayList<>();
@@ -165,8 +161,7 @@ final class SegmentEdit {
                 return null;
             protection.add(p);
         }
-        // Publish protection only after the entire splice passes. A rejected candidate
-        // must not leak its junctions into the next attempt in the same gesture.
+        // Rejected splices must not reserve junctions for later attempts.
         edit.junctions.addAll(protection);
         return tiles;
     }

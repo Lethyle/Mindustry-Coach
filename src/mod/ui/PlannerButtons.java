@@ -25,8 +25,8 @@ final class PlannerButtons {
             arc.graphics.g2d.Draw.color(grey, grey, grey, alpha);
             for (int i = 0; i < 16; i += 2) {
                 int j = (i + 2) % 16;
-                arc.graphics.g2d.Fill.quad(outer[i], outer[i + 1], outer[j], outer[j + 1],
-                        inner[j], inner[j + 1], inner[i], inner[i + 1]);
+                arc.graphics.g2d.Fill.quad(outer[i], outer[i + 1], outer[j], outer[j + 1], inner[j], inner[j + 1],
+                        inner[i], inner[i + 1]);
             }
             arc.graphics.g2d.Draw.color(color);
         }
@@ -36,7 +36,6 @@ final class PlannerButtons {
         }
     };
 
-    // Copy native styles once, leaving foreground and hover feedback untouched.
     private static arc.scene.style.Drawable soften(arc.scene.style.Drawable background) {
         var tint = new arc.graphics.Color(1f, 1f, 1f, .8f);
         if (background instanceof arc.scene.style.NinePatchDrawable patch)

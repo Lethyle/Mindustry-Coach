@@ -14,10 +14,6 @@ import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.blocks.ConstructBlock.ConstructBuild;
 
-/**
- * An anchored footprint and optional configuration requirements, evaluated on
- * the game thread.
- */
 public final class PlanStep {
     public enum State {
         OPEN, DONE, CONFLICT, QUEUED

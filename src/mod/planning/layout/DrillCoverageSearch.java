@@ -26,7 +26,6 @@ final class DrillCoverageSearch {
     private final int[][] covering;
     private final int[] conflicts, remaining;
 
-    // Replay only exposes the same chosen footprints and occupancy to routing.
     void restore(int[] placement) {
         Arrays.fill(taken, false);
         count = 0;
@@ -34,7 +33,6 @@ final class DrillCoverageSearch {
             place(p);
     }
 
-    // A footprint is legal exactly when no occupied or omitted cell intersects it.
     private void block(int cell, int delta) {
         for (int p : covering[cell]) {
             int before = conflicts[p];
@@ -106,12 +104,10 @@ final class DrillCoverageSearch {
         return true;
     }
 
-    // When dense packings trap the interior, leave one belt lane per
-    // double row of drills. Try every offset on each axis deterministically.
+    // Each pair of drill rows shares a service lane.
     void laneSeed(int axis, int phase, TransportOptimizer optimizer) {
         if (finished)
             return;
-        // The fallback reuses this workspace for each independent seed.
         if (!g.fixed.isEmpty())
             throw new IllegalStateException("Lane seeds require an empty site");
         count = 0;
@@ -157,14 +153,12 @@ final class DrillCoverageSearch {
     private int[] reached, workQueue;
     private int stamp;
 
-    // A free rim cell can be a sealed pocket. Flood from the outside of
-    // the drill cluster and from any existing sinks inside it.
+    // A free rim tile can be inside a sealed pocket.
     private boolean openLanes() {
         return openLanes(false);
     }
 
-    // Row seeds must keep their service lanes open even when later routing
-    // can bridge a gap. Exact search can still explore enclosed collectors.
+    // Row seeds require open lanes even when exact search allows enclosed collectors.
     private boolean openLanes(boolean rowSeed) {
         if ((!rowSeed && g.bridgeRange > 0) || !g.requireRoute)
             return true;
@@ -246,8 +240,7 @@ final class DrillCoverageSearch {
             int p = chosen[i];
             if (g.connected[p])
                 continue;
-            // Backtracking can free an old outlet. A cached witness stays valid
-            // exactly while its tile is free, even across sibling branches.
+            // A cached outlet is valid across sibling branches while its tile is free.
             if (witness[p] != 0 && !taken[witness[p]])
                 continue;
             boolean found = false;
@@ -341,8 +334,7 @@ final class DrillCoverageSearch {
                 }
                 if (p != 0) {
                     place(p);
-                    // Inspect provisional occupancy before changing the reverse index.
-                    // Failed moves need no conflict propagation or later undo.
+                    // Checking provisional occupancy first avoids undoing index changes on failure.
                     String failure = !accessible() ? "inaccessible"
                             : !outletBudget(loss[depth]) ? "outletBound"
                                     : count % 4 == 0 && !openLanes() ? "closedBranch" : null;

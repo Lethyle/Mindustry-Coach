@@ -19,7 +19,6 @@ import mod.planning.layout.*;
 import mindustry.Vars;
 import mindustry.world.blocks.distribution.ItemBridge.ItemBridgeBuild;
 
-/** Capture game objects on the main thread. The writer only uses snapshots. */
 public final class PlanningCase {
     public final MiningLayout plan;
     public final LayoutTrace trace = new LayoutTrace();
@@ -45,7 +44,6 @@ public final class PlanningCase {
         if (result != null && layout.destination != null && !layout.destination.finish(result.links))
             result = null;
         matches = result != null && LayoutTrace.same(result, layout.drills, layout.links);
-        // Show exact selected build subset.
         trace.published(layout.drills, layout.links, layout.coverage);
     }
 

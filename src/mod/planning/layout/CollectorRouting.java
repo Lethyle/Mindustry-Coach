@@ -1,7 +1,7 @@
 /*
  * Connect validated collectors to spare capacity and route independent outputs.
  *
- * Referenced by MiningPlanner, CollectorNetworkSearch, MiningLayout.
+ * Referenced by MiningReplan, RouteCompaction, MiningLayout.
  * Uses LayoutResult, ProductionGraph, LayoutGrid.
  */
 package mod.planning.layout;
@@ -10,10 +10,6 @@ import java.util.*;
 import java.util.function.IntPredicate;
 import mod.planning.layout.ProductionGraph.Link;
 
-/**
- * Keep validated collectors, then join spare lines and route each independent
- * exit.
- */
 public final class CollectorRouting {
     private final LayoutGrid g;
     private final int[] delta, prev;
@@ -57,7 +53,6 @@ public final class CollectorRouting {
         return end;
     }
 
-    // Only the local silhouette matters. A stepped edge can expose many exits.
     private boolean exposed(int p, int dir) {
         int d = delta[dir], q = p + d;
         if ((!open(q) && !g.destination[q]) || g.requiredTarget[p] != 0 && g.requiredTarget[p] != q)
@@ -79,8 +74,7 @@ public final class CollectorRouting {
         }
         occupied.or(footprint);
         if (direction >= 0 && !locked) {
-            // Project the outermost drill on each scan line, including its
-            // two corners. An empty lane can only use an adjacent face.
+            // Only the outermost drill on each scan line can expose a usable face.
             int step = delta[direction];
             int[] edge = new int[direction % 2 == 0 ? g.height : g.width];
             for (int p = footprint.nextSetBit(0); p >= 0; p = footprint.nextSetBit(p + 1)) {
@@ -93,8 +87,7 @@ public final class CollectorRouting {
                 int p = edge[i];
                 if (p == 0)
                     continue;
-                // A perpendicular bundle needs room for one bend per lane.
-                // Never wrap across the sentinel or turn behind another row.
+                // Each lane needs room for its own bend.
                 for (int sign : new int[] { -1, 1 }) {
                     for (int lane = 0; lane <= count; lane++) {
                         int row = i + sign * lane;
@@ -127,8 +120,6 @@ public final class CollectorRouting {
                     result.bridgesOnOre++;
             }
         }
-        // A belt on the face can end at its first merge just beyond the
-        // corner. Only extend along actual connected collection cells.
         if (direction >= 0 && !locked) {
             for (Link exit : exits) {
                 int p = pos(exit.x, exit.y);
@@ -150,8 +141,7 @@ public final class CollectorRouting {
         for (int i = 0; i < count; i++) {
             Link a = exits.get(i);
             int p = pos(a.x, a.y);
-            // Merge beyond the last pickup. Its only free neighbor may be
-            // the tile it must discharge into, especially in paired rows.
+            // The last pickup may need its only free neighbour for discharge.
             int q = pos(a.tx, a.ty);
             if (extendMerge && q >= 0 && open(q)) {
                 connect(p, q, false);

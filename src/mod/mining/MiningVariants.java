@@ -83,8 +83,7 @@ final class MiningVariants {
             choice.options = options;
     }
 
-    // Explore a lane beside an installed straight run. Close the gap only in
-    // this private trial. Never change belt direction, capacity or connectivity.
+    // Closing the gap in a trial leaves installed belt capacity and direction unchanged.
     private static boolean besideBelts(LayoutGrid g) {
         BitSet gap = new BitSet();
         for (int p = 0; p < g.size; p++) {
@@ -116,7 +115,6 @@ final class MiningVariants {
         return !gap.isEmpty();
     }
 
-    // Change the collector or its approach while keeping every producer fixed.
     static MiningLayout routes(MiningLayout chosen, MiningLayout seed, LayoutGrid site,
             Function<LayoutGrid, MiningLayout> solve) {
         List<MiningLayout> choices = new ArrayList<>();

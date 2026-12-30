@@ -28,8 +28,7 @@ final class CollectorFold {
         }
         LayoutResult best = r;
         int trials = 0;
-        // A belt turning back parallel to its neighbour suggests a collector
-        // returning to a merge. Try moving that merge to the end of the run.
+        // A returning collector can merge at the end of the parallel run.
         outer: for (var a : r.links) {
             int end = quality.pos(a[0], a[1]), step = quality.pos(a[2], a[3]) - end;
             if (a[5] != 0 || Math.abs(step) != 1 && Math.abs(step) != g.width)
@@ -63,8 +62,7 @@ final class CollectorFold {
                         remove.set(p + side);
                     length = i;
                 }
-                // Keep ordinary feeder edits intact. Only rebuild a return lane
-                // anchored at a bridge receiver feeding straight into the strip.
+                // Only a return lane fed directly by a bridge receiver can be rebuilt here.
                 var receiver = edges.get(end + (length + 1) * step);
                 if (receiver == null || receiver[5] != 3
                         || quality.pos(receiver[2], receiver[3]) != end + length * step)

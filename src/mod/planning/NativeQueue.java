@@ -1,7 +1,7 @@
 /*
  * Append accepted steps to Mindustry once and leave subsequent queue control to the player.
  *
- * Referenced by PlanBrowser, FlowNetwork.
+ * Referenced by PlanBrowser, FlowCapture.
  * Uses PlanStep, BuildPlan, PlanProgress.
  */
 package mod.planning;
@@ -11,7 +11,6 @@ import mindustry.Vars;
 import arc.math.geom.Rect;
 import mindustry.world.Build;
 
-/** One-shot append. Never manage a player's queue after submission. */
 public final class NativeQueue {
     public static void constructionOrder(List<PlanStep> steps) {
         // Stable sorting keeps the planner's order within each construction role.

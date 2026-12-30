@@ -244,7 +244,6 @@ public final class PlanPreparation {
                     return;
             }
         }
-        // No more work until the world or the inspected plan changes.
         idle = true;
     }
 

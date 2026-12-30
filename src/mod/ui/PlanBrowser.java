@@ -22,8 +22,7 @@ final class PlanBrowser {
     }
 
     void showOverlay() {
-        // An explicit switch to planning gives the wheel back to camera zoom.
-        // Leave construction orders and schematic selections untouched.
+        // Planning releases the scroll wheel for camera zoom.
         Vars.control.input.block = null;
         renderer.requestPreview();
     }

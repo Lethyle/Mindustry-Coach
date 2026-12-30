@@ -8,7 +8,6 @@ package mod.ui;
 import java.util.HashMap;
 import mindustry.Vars;
 
-/** Suppress repeated notices while their original toast is still visible. */
 public final class PlannerNotice {
     private static final HashMap<String, Long> until = new HashMap<>();
 

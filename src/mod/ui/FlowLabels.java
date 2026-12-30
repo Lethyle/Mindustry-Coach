@@ -1,7 +1,7 @@
 /*
  * Choose label anchors on the plan and project rates at the current camera scale.
  *
- * Referenced by PlacementRenderer, PlanDetails, GameGUI.
+ * Referenced by PlacementRenderer, PlanDetails, MiningPanel.
  * Uses MiningLayout, BuildPlan, OverlaySettings.
  */
 package mod.ui;
@@ -180,8 +180,7 @@ final class FlowLabels {
             }
             labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));
         }
-        // Short outlets already have a mandatory terminal reading. Suppress only
-        // identical values on the same uninterrupted leg.
+        // Short outlets already have a terminal reading.
         var readings = new HashMap<Integer, String>();
         for (var label : labels)
             if (ends.contains(label.edge))
@@ -199,8 +198,7 @@ final class FlowLabels {
             }
             return false;
         });
-        // A terminal selects its own leg up to the nearest splitter. The
-        // collection diamond still owns the whole tree for group operations.
+        // A terminal selects one leg. The collection diamond selects the whole tree.
         var feeds = new HashMap<Integer, List<Link>>();
         for (var edge : edges.values())
             if (!layout.forks.containsKey(key(edge)) && owners.containsKey(key(edge)))
@@ -214,7 +212,6 @@ final class FlowLabels {
                     pending.addAll(feeds.getOrDefault(key(edge), Collections.emptyList()));
             }
         }
-        // Resolve competing labels in the same order even when graph iteration changes.
         labels.sort(Comparator.comparingInt((Label a) -> ends.contains(a.edge) ? -2 : a.priority)
                 .thenComparingInt(a -> key(a.edge)));
     }
@@ -265,7 +262,7 @@ final class FlowLabels {
                 }
             boolean vertical = !screen && (inlet == null ? e.x == e.tx : inlet.x == e.x);
             if (screen) {
-                // Project only the anchor. All subsequent sizing and collisions use pixels.
+                // Only the anchor is in world coordinates. Label bounds use pixels.
                 var anchor = Core.camera.project(x, y);
                 x = anchor.x;
                 y = anchor.y;

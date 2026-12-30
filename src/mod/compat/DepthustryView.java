@@ -1,5 +1,5 @@
 /*
- * Compatibility with Depthdustry (https://github.com/alexban01/Depthustry)
+ * Compatibility with Depthustry (https://github.com/alexban01/Depthustry)
  * Keep plan geometry near the terrain and defer perspective labels to the HUD.
  *
  * Referenced by PlacementRenderer, OverlaySettings.

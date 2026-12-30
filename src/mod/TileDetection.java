@@ -21,7 +21,6 @@ import mod.io.*;
 import mod.ui.GameGUI;
 import mod.world.*;
 
-/** Mindustry entry point and scan pipeline. */
 public class TileDetection extends Mod {
     private WorldScanner scanner;
     private final mod.planning.PlanningQueue planning = new mod.planning.PlanningQueue();

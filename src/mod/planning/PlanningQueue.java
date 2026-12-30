@@ -11,10 +11,6 @@ import java.util.concurrent.*;
 import mod.HeatmapGenerator;
 import mod.world.WorldSnapshot;
 
-/**
- * One running search and one replaceable follow-up, independent of scanner and
- * file I/O.
- */
 public final class PlanningQueue {
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "Coach-Planner");
@@ -66,7 +62,7 @@ public final class PlanningQueue {
 
     public void request(WorldSnapshot map) {
         if (running != null) {
-            // Coalesce scans during a solve. Only the newest snapshot needs another pass.
+            // Only the latest snapshot needs another pass.
             pending = map;
             return;
         }
@@ -95,8 +91,6 @@ public final class PlanningQueue {
         });
     }
 
-    // Only a new search requires private bytes. Cached plan checks never copy the
-    // map.
     private WorldSnapshot copyForSearch(WorldSnapshot map, long token) throws Exception {
         WorldSnapshot cached = shared;
         if (cached != null)

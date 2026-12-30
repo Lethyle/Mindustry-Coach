@@ -36,8 +36,7 @@ final class RefinementPool {
                 .removeIf(r -> r == best || r.coverage != best.coverage || r.placements.size() != best.placements.size()
                         || Math.abs(best.overload - r.overload) > .00001f || best.ports != r.ports
                         || best.sacrificed != r.sacrificed || r.penalty > best.penalty + 3f);
-        // Keep the strongest challenger even on large maps. Extra trials use
-        // geometry alone so frame rate and worker completion cannot change the cap.
+        // Geometry sets the trial budget independently of worker timing.
         int work = best.links.size() * Math.max(1, best.placements.size());
         int limit = work <= 600 ? 3 : work <= 1500 ? 2 : 1;
         var chosen = new ArrayList<Set<Long>>();

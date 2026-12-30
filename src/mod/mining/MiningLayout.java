@@ -8,7 +8,6 @@ package mod.mining;
 
 import java.util.*;
 
-/** A suggestion, never a request to modify the player's queue. */
 public final class MiningLayout {
     public final List<int[]> drills = new ArrayList<>();
     // x, y, next x, next y, terminal flag, bridge flag. Terminals discharge into

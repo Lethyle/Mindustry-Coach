@@ -12,9 +12,6 @@ import mindustry.gen.Building;
 import mindustry.world.blocks.storage.CoreBlock;
 import mod.planning.*;
 
-/**
- * Translates this mining strategy's output into ordinary construction steps.
- */
 final class MiningPlanAdapter {
     static List<PlanStep> steps(MiningLayout layout, mindustry.world.Block belt) {
         List<PlanStep> steps = new ArrayList<>();
@@ -54,16 +51,14 @@ final class MiningPlanAdapter {
             for (int i = 0; i < s.block.size; i++, start += width)
                 planned.set(start, start + s.block.size);
         }
-        // The belt owns the discharge coordinate. Construction can change its receiver
-        // without changing the route or the splitter configuration.
+        // A new building can change the receiver without changing the route.
         BitSet outlets = new BitSet();
         if (layout.handEdited)
             for (int[] link : layout.links)
                 if (link[4] != 0 && layout.terminals.containsKey(arc.math.geom.Point2.pack(link[0], link[1])))
                     outlets.set(link[2] + width * link[3]);
         var unchanged = site.context.watch(planned, layout.handEdited, outlets);
-        // A detour should expire when the obstacle that forced it disappears,
-        // even if the obstacle was outside the deposit.
+        // Obstacles outside the deposit can also force a detour.
         int[] obstacles = site.obstacles.stream().mapToInt(Integer::intValue).toArray();
         long junctions = layout.links.stream().filter(p -> p[5] == 2).count();
         String summary = "[accent]" + site.resource + "[]   [yellow]" + layout.drills.size() + " "

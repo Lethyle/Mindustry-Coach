@@ -44,7 +44,6 @@ public final class TransportNetwork {
 
     private final Set<Integer> occupied = new HashSet<>();
 
-    // A junction continues straight through its independent channel.
     private static Building forward(Building b) {
         Building to = b.front();
         while (to != null && to.team == b.team && to.block instanceof mindustry.world.blocks.distribution.Junction)
@@ -155,8 +154,7 @@ public final class TransportNetwork {
                 if (b.team == team && accepts(b, d) && (b instanceof CoreBuild || next.containsKey(b.pos())))
                     outputs.add(b);
             outputs.sort(Comparator.comparingInt(Building::pos));
-            // A router can send the same item to several branches. Identify all
-            // possible feeds separately from the single-path capacity estimate.
+            // A router has multiple possible feeds even when capacity follows a single path.
             queue.addAll(outputs);
             while (!queue.isEmpty()) {
                 Building b = queue.remove();
@@ -169,8 +167,7 @@ public final class TransportNetwork {
             }
             float remaining = 60f * d.dominantItems
                     / ((mindustry.world.blocks.production.Drill) d.block).getDrillTime(item);
-            // Divide each producer among live outlets and redistribute only the
-            // unaccepted remainder. A shared suffix sees every upstream allocation.
+            // A shared suffix carries allocations from every upstream producer.
             float requested = remaining;
             visits = 0;
             remaining = allocate(outputs, remaining);
@@ -204,8 +201,7 @@ public final class TransportNetwork {
         return Math.max(0, amount);
     }
 
-    // Follow straight runs iteratively. Only branch at actual splitters.
-    // Mark splitters on this path so router loops cannot recirculate supply.
+    // Path-local splitter marks prevent recirculation through router loops.
     private int visits;
     private final Set<Integer> visiting = new HashSet<>();
 
@@ -251,8 +247,7 @@ public final class TransportNetwork {
             }
             return true;
         }
-        // A junction only forwards the opposite input. Walking a straight
-        // run avoids treating its idle channel as a potential side producer.
+        // A junction forwards only the opposite input.
         if (b.block instanceof mindustry.world.blocks.distribution.Junction) {
             int dx = b.tileX() - x, dy = b.tileY() - y;
             if (Math.abs(dx) + Math.abs(dy) != 1)

@@ -8,10 +8,6 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/**
- * Route the winning packing once. Each branch reserves capacity through its
- * entire suffix.
- */
 final class CapacityRouter {
     private final LayoutGrid g;
     private final int[] next, prev, queue, dirs;
@@ -64,8 +60,7 @@ final class CapacityRouter {
             }));
     }
 
-    // Different sort keys can produce identical source sequences, especially
-    // with one or two drills. Rebuilding then explores exactly the same paths.
+    // Different sort keys can produce the same routing order.
     static int distinctOrders(LayoutGrid grid, LayoutResult layout) {
         var sources = new ArrayList<Integer>();
         for (int[] xy : layout.placements) {
@@ -132,13 +127,11 @@ final class CapacityRouter {
         for (int p : sources)
             demand += g.unitRate * g.score[p];
         int exits = (int) Math.ceil((demand - .00001f) / g.beltRate);
-        // Preserve the actual bridge pair. Route from the receiving side
-        // before collecting the other producers onto the same trunk.
+        // Collection starts at the receiver of the existing bridge pair.
         for (int[] a : receivers) {
             independent = rebuild && exits-- > 0;
             int start = (a[3] - g.bottom) * g.width + a[2] - g.left;
             if (rebuild && a[2] == a[0] && a[3] == a[1]) {
-                // A moved receiver has no assigned exit yet.
                 boolean routed = false;
                 for (int i = 0; i < 4; i++) {
                     int delta = dirs[(turn + i) % 4], q = start + delta;

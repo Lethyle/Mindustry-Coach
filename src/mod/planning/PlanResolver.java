@@ -9,9 +9,6 @@ package mod.planning;
 import java.util.concurrent.*;
 import java.util.function.Function;
 
-/**
- * One instance per planner. Choose reuse or a new search on the scanner worker.
- */
 public final class PlanResolver<T> {
     private final Function<T, BuildPlan> describe;
     private final PlanProgress progress = new PlanProgress();

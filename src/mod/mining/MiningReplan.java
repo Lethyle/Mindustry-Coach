@@ -84,8 +84,8 @@ final class MiningReplan {
                     : q.target == null ? base : base.copy());
         if (all && q.target == null)
             for (var other : current.options)
-                if (other != current && Objects.equals(other.destination, q.delivery)
-                        && other.editable() && other.exports() == count)
+                if (other != current && Objects.equals(other.destination, q.delivery) && other.editable()
+                        && other.exports() == count)
                     options.add(other.copy());
         byte[] fixture = locked || q.modular ? null : new LayoutFixture(site, vein.tiles.size()).encodeLocal();
         List<ProductionGraph> retained = new ArrayList<>();
@@ -138,8 +138,7 @@ final class MiningReplan {
         return finish(options, current, q, all);
     }
 
-    // A crossfeed can relocate the unused socket. Compare the same
-    // output slots, independent of their final placement.
+    // Crossfeeds can move spare sockets. Output slots remain stable.
     private static BitSet disconnected(MiningLayout layout) {
         var result = new BitSet();
         var outputs = layout.graph().outputs;

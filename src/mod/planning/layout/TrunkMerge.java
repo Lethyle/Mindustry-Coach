@@ -8,9 +8,6 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/**
- * Shorten parallel tails by turning a planned belt into the neighboring stream.
- */
 final class TrunkMerge {
     private final LayoutGrid g;
     private final RouteQuality quality;
@@ -38,7 +35,6 @@ final class TrunkMerge {
         dirs = new int[] { 1, g.width, -1, -g.width };
     }
 
-    // Memoize the removable suffix once per tile in the validated acyclic graph.
     private int removable(int q) {
         int top = 0;
         while (length[q] < 0 && edges[q] != null && inputs[q] == 1 && !contact[q] && !g.installedPath[q]
@@ -91,8 +87,6 @@ final class TrunkMerge {
                     // A receiving bridge can dump sideways, except toward an incoming link.
                     if (a[5] == 3 && incomingSide(r, p, d))
                         continue;
-                    // Stop at the first obstruction or when a cross-link would cost as much as the
-                    // tail.
                     for (int step = 1; step <= (a[5] == 3 ? 1 : len); step++) {
                         int t = p + d * step;
                         if (edges[t] == null && g.residual[t] > 0 && g.installedPath[t]

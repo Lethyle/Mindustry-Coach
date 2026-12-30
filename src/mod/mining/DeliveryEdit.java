@@ -1,7 +1,7 @@
 /*
  * Adjust delivery runs without rebuilding independent drill pickups.
  *
- * Referenced by MiningPlanner.
+ * Referenced by MiningReplan.
  * Uses MiningLayout, LayoutResult, RouteCoordination.
  */
 package mod.mining;
@@ -12,7 +12,6 @@ import mod.planning.layout.*;
 import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
 
-/** Edit downstream runs without rebuilding or merging independent pickups. */
 final class DeliveryEdit {
     final MiningLayout source, draft;
     final ProductionGraph graph;
@@ -183,7 +182,6 @@ final class DeliveryEdit {
                 }
             } else {
                 results.add(build(off, assigned, source, specific));
-                // Compare each possible single disconnection on equal terms.
                 if (!specific && needed == 1 && assigned.isEmpty())
                     for (int id : order)
                         if (!off.contains(id) && canPark(id)) {
@@ -327,8 +325,7 @@ final class DeliveryEdit {
         m.input = site;
         m.complete = full;
         m.assignments = Collections.unmodifiableMap(new LinkedHashMap<>(assigned));
-        // A balanced draft can have different port coordinates from its reconnect
-        // snapshot.
+        // Rebalancing can move ports between disconnection and restore.
         var reserved = new LinkedHashSet<Integer>();
         for (int id : off)
             reserved.add(collection == draft ? currentId(id) : id);

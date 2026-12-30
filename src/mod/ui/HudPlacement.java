@@ -1,7 +1,7 @@
 /*
  * Track the hammer in screen space and the released toolbar in world space.
  *
- * Referenced by GameGUI, MiningPanel.
+ * Referenced by GameGUI.
  * Uses Arc input events and the native Mindustry HUD.
  */
 package mod.ui;
@@ -20,8 +20,7 @@ final class HudPlacement {
     private boolean draggingToolbar;
     private float dragCenterX, dragCenterY;
 
-    // Arc retains touch focus for dragging but independently hit-tests hover.
-    // Intercept those hits above the HUD only after crossing the drag threshold.
+    // Arc still hit-tests hover while a widget has touch focus.
     private final Table dragShield = new Table();
 
     void endToolbarDrag() {
@@ -47,7 +46,6 @@ final class HudPlacement {
                 startY = event.stageY;
                 originX = control.x + control.getWidth() / 2;
                 originY = control.y + control.getHeight() / 2;
-                // Keep the grab point still even before the first drag event.
                 holdingToolbar = true;
                 dragCenterX = originX;
                 dragCenterY = originY;
@@ -112,15 +110,13 @@ final class HudPlacement {
                     statusBottom = corner.y;
             }
         }
-        // Fractional UI scales can leave one empty pixel beneath the status
-        // table. Align to its actual edge unless a lower HUD row needs room.
+        // Fractional UI scaling can leave a one-pixel gap below the status table.
         if (statusBottom < height && statusBottom - ceiling <= 1f)
             ceiling = statusBottom;
         return Math.max(0, ceiling);
     }
 
-    // While held, follow the pointer in stage coordinates. On release the world
-    // anchor takes over, so camera motion keeps the toolbar beside its plan.
+    // The toolbar follows the pointer in stage coordinates until release, then uses its world anchor.
     void positionToolbar(Table toolbar, float sw, float sh) {
         if (toolbar.visible) {
             var pt = Core.camera.project(worldX, worldY);

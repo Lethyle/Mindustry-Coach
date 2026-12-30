@@ -8,7 +8,6 @@ package mod.planning.layout;
 
 import java.util.*;
 
-/** Coordinate deterministic placement enumeration and transport evaluation. */
 public final class LayoutSearch {
     public static final int ordinaryLimit = 160;
     private final LayoutGrid site;
@@ -99,8 +98,7 @@ public final class LayoutSearch {
         return result;
     }
 
-    // Optimistic flood: ignore direction, capacity, drill footprints and
-    // bridge obstacles. Failure proves that even one producer cannot connect.
+    // Failure without directional or capacity constraints rules out every route.
     private boolean possibleOutlet() {
         if (site.hasResidual || !site.fixed.isEmpty())
             return true;
@@ -143,8 +141,7 @@ public final class LayoutSearch {
         return false;
     }
 
-    // A nearby handoff can bias every route seed toward the same bottleneck.
-    // Keep occupied cells and directional constraints, suppress only handoffs.
+    // Nearby handoffs can bias every seed toward the same bottleneck.
     private LayoutResult independent(int total, LayoutResult current) {
         LayoutGrid copy;
         try {
@@ -236,8 +233,7 @@ public final class LayoutSearch {
                 if (optimizer.best != null
                         && (optimizer.attempts >= 48 || search.misses > total - optimizer.best.coverage))
                     break;
-                // A route finder cannot prove global infeasibility. Bound failed
-                // route attempts separately from the geometric search.
+                // A routing failure cannot prove geometric infeasibility.
                 if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192) || leaves >= 400
                         || site.bridgeRange == 0 && search.nodes >= 150000)
                     break;
@@ -280,7 +276,6 @@ public final class LayoutSearch {
                     for (LayoutFixture peer : peers) {
                         LayoutResult other = peer.independent(site.cancelled);
                         LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
-                        // Rerouting must preserve all compatible corridors.
                         for (int i = 0; proposal != result && i < plans.size(); i++) {
                             var previous = peers.get(i).grid;
                             var prior = plans.get(i);
@@ -336,7 +331,6 @@ public final class LayoutSearch {
             site.trace.winner(result, "Branch merging");
         result = new CollectorNetworkSearch(site).improve(result);
         result = CollectorFold.reduce(site, result);
-        // Use the same approach search after a neighbor becomes real infrastructure.
         if (result.ports == 1 && !result.links.isEmpty()) {
             LayoutResult direct = new PlanCoordinator(site, result, site, new LayoutResult()).reroute();
             if (direct != null && direct.penalty < result.penalty && direct.links.size() <= result.links.size()) {

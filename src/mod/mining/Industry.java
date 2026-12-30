@@ -31,8 +31,7 @@ final class Industry {
     boolean partial, turrets;
     final List<Grid> grids = new ArrayList<>();
 
-    // Unrelated loads and generator output are sampled once per replay.
-    // Replayed consumers draw from the same battery as their demand changes.
+    // Unrelated loads and generators stay fixed while simulated consumers share the battery.
     static final class Grid {
         float generation, external, stored, capacity, previous;
         final List<Process> generators = new ArrayList<>();
@@ -105,8 +104,7 @@ final class Industry {
                 || a.block instanceof Junction) && items(b) || a.block.outputsLiquid && b.block.hasLiquids;
     }
 
-    // Only the monitor retains live buildings. The replay references content
-    // definitions and copies of mutable state.
+    // Only the monitor holds live buildings.
     static List<Building> discover(Collection<Building> roots) {
         var list = new ArrayList<Building>();
         var seen = new HashSet<Building>();

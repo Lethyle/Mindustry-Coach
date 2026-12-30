@@ -2,7 +2,7 @@
  * Present outlet direction, device and sorter choices for the active belt gesture.
  *
  * Referenced by GameGUI.
- * Uses PlannerButtons, PlacementRenderer, Delivery.
+ * Uses PlannerButtons, PlacementRenderer.
  */
 package mod.ui;
 

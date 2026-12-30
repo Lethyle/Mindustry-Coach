@@ -17,9 +17,6 @@ import mindustry.world.Build;
 import mindustry.world.blocks.distribution.Conveyor;
 import mindustry.world.blocks.distribution.Junction;
 
-/**
- * Game-thread dry runs only. Never submit the preview to the player's queue.
- */
 public final class PlacementRules {
     private static Seq<BuildPlan> line(mindustry.world.Block belt, int x, int y, int dx, int dy, int count) {
         Seq<BuildPlan> plans = new Seq<>();
@@ -48,8 +45,7 @@ public final class PlacementRules {
     }
 
     static void capture(LayoutGrid g, Team team, Item item) {
-        // A retained collection is part of this operation. Only its exact
-        // installed edges may feed the next cell without a protective junction.
+        // Only matching installed edges can feed the retained collector without a junction.
         boolean cross = Blocks.junction.unlockedNowHost() && !Blocks.junction.isBanned();
         int[] dirs = { 1, g.width, -1, -g.width };
         for (int y = 1; y < g.height - 1; y++)

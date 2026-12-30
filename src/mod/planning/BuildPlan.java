@@ -37,8 +37,7 @@ public final class BuildPlan {
         for (var step : steps)
             if (!(step.block instanceof mindustry.world.blocks.production.Drill))
                 routes.add(step);
-        // The native queue owns the drills. Never resubmit a cancelled drill,
-        // but reject a route if another building has taken its footprint.
+        // Cancelled drills stay cancelled. A replacement building invalidates the route.
         var producers = drillsOnly();
         return new BuildPlan(routes, () -> {
             for (var drill : producers.steps)
@@ -48,7 +47,6 @@ public final class BuildPlan {
         });
     }
 
-    /** Keep native ordering, bridge configuration and snapshot validation. */
     public BuildPlan collectionOnly(mod.planning.layout.ProductionGraph graph) {
         Set<Long> local = new HashSet<>();
         for (var link : graph.collection)

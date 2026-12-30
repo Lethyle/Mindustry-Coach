@@ -31,8 +31,7 @@ final class DestinationFlow {
                 && mod.planning.Delivery.accepts(target.block, MiningDemand.item(layout.graph().resource));
     }
 
-    // Trace ownership for pin/disconnect actions only. A shared physical
-    // discharge is counted once even when several collection nodes reach it.
+    // Several collection nodes can share one physical discharge.
     static Collection<DestinationFlow> groups(MiningLayout layout) {
         var graph = layout.graph();
         var edges = new HashMap<Integer, Link>();

@@ -2,7 +2,7 @@
  * Configure a planned splitter or move it along its conveyor line.
  *
  * Referenced by ConveyorEdit.
- * Uses BranchDevices, EditRoutingWindow, EditCommit, ProductionGraph.
+ * Uses BranchDevices, EditCommit, ProductionGraph.
  */
 package mod.mining;
 
@@ -98,7 +98,6 @@ final class BranchEdit {
             return false;
 
         var preview = new ArrayList<int[]>();
-        // Draw both changed block cells.
         preview.add(step(old, next(from)));
         preview.add(step(cursor, next(to)));
         var used = new HashSet<Integer>();

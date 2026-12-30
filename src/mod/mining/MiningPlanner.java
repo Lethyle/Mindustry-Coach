@@ -58,8 +58,7 @@ public final class MiningPlanner {
         mod.planning.PlanTiming.begin();
         MiningLayout answer = null;
         try {
-            // An empty delivery draft is intentional after queuing collection alone.
-            // Keep its sockets available while the native queue builds the collectors.
+            // An empty delivery draft keeps the queued collectors available for extension.
             if (reusable && prior.deliveryOnly && prior.plan.steps.isEmpty()
                     && PlanRecovery.onGameThread(() -> new mod.planning.PlanProgress().fits(prior.plan)))
                 return prior;
@@ -103,7 +102,6 @@ public final class MiningPlanner {
         }
     }
 
-    // Request rules and producer positions share one game-thread snapshot.
     private static final class Inputs {
         final MiningDemand demand = new MiningDemand();
         final boolean beltAvailable;
@@ -170,7 +168,6 @@ public final class MiningPlanner {
         for (OreVein v : veins)
             approach.put(v, destinations.closest(v.tiles));
         veins.sort(Comparator.comparingInt(v -> destinations.distance(approach.get(v))));
-        // Pair nearby independent resources before filtering for the visible entry.
         List<OreVein> nearby = new ArrayList<>(veins);
         boolean explicit = query != null && query.target != null;
         if (query != null) {
@@ -194,8 +191,7 @@ public final class MiningPlanner {
         if (query != null && (!inputs.beltAvailable || query.delivery != null && !PlanRecovery
                 .onGameThread(() -> query.delivery.valid(MiningDemand.item(veins.get(0).oreType), query.belt))))
             return new MiningLayout("Destination or conveyor unavailable");
-        // Speculative production only. Existing buildings and network capacity
-        // always come from the unmodified snapshot.
+        // Only production is speculative. Capacity comes from the original snapshot.
         Set<OreVein> underlying = explicit && protection == null
                 ? OreVeinDetector.underlyingSand(veins.get(0), deposits, w, h, map.floorDrops)
                 : Collections.emptySet();
@@ -229,7 +225,6 @@ public final class MiningPlanner {
             MiningLayout module = MiningModules.plan(map, veins.get(0), query,
                     query.queued == null ? drill : query.queued.drill, destinations, blocked, cores, ore, demand,
                     routes);
-            // Preserve explicit lane counts and previously queued paired rows.
             if (module.plan != null || query.lanes > 1 || query.queued != null && query.queued.lanes > 0
                     || veins.get(0).tiles.size() > 2 * LayoutSearch.ordinaryLimit)
                 return MiningReplan.expand(module, query, map, blocked, cores, ore, destinations, routes, demand);
@@ -286,7 +281,6 @@ public final class MiningPlanner {
                 }
             }
         }
-        // Recover compatible existing producers before considering empty sites.
         Map<OreVein, List<Drill>> started = live && !sameVein
                 ? PlanRecovery.started(inputs.producers, veins, v -> v.tiles, Drill.class, drill)
                 : Collections.emptyMap();

@@ -71,7 +71,6 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
                 protectedTiles[p] = ore[p] || resources[world] != 0;
                 free[p] = blocked[world] == 0;
             }
-        // Score once. The packing loop only reads the cached score.
         for (int y = 1; y + side < height; y++)
             for (int x = 1; x + side < width; x++) {
                 int p = y * width + x;

@@ -2,7 +2,7 @@
  * Build the floating controls and synchronize costs with the hovered construction subset.
  *
  * Referenced by GameGUI.
- * Uses MiningPanel, PlanDetails, PlannerButtons.
+ * Uses PlanDetails, PlannerButtons.
  */
 package mod.ui;
 
@@ -100,8 +100,7 @@ final class PlanToolbar {
     private void previewSubset(mod.mining.MiningLayout layout) {
         boolean enabled = hud.toolbar.visible && costBox != null && layout.plan != null && hud.renderer.visible()
                 && !hud.picking;
-        // Hover changes both the world preview and its price. Leaving either button
-        // restores the full estimate without changing the selected layout.
+        // Hover previews the cost of the selected build stage.
         boolean drills = enabled && drillsButton != null && drillsButton.isOver();
         boolean collect = enabled && collectionButton != null && collectionButton.isOver();
         if (hud.renderer.drillsOnly == drills && hud.renderer.collectionOnly == collect)
@@ -206,8 +205,7 @@ final class PlanToolbar {
         }).row();
     }
 
-    // The connected count can be below the number of exits required at full
-    // production. Keep the controls available for intentionally parked lines.
+    // Players can park outputs even when the remaining belts limit production.
     private void buildOutputControls(Table t, mod.mining.MiningLayout layout, int outputs, int minimum) {
         if (!layout.deliveryOnly && minimum > 0)
             t.table(row -> {
@@ -298,8 +296,7 @@ final class PlanToolbar {
         }).row();
     }
 
-    // A build event changes the remaining price, but rebuilding the table would
-    // restart any active tooltip. Keep the existing labels until a layout change.
+    // Updating labels in place keeps the active tooltip open.
     PlanDetails refresh(mod.mining.MiningLayout layout) {
         costs.clear();
         var summary = new PlanDetails(layout, costs);

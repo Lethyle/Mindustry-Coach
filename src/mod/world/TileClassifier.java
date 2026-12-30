@@ -24,7 +24,7 @@ final class TileClassifier {
         this.stats = stats;
     }
 
-    // Only the six active channels need writing. Reserved offsets stay zero.
+    // Reserved channel offsets stay zero.
     void write(Tile tile, byte[] data, int base) {
         Block block = tile.block();
         Block floor = tile.floor();

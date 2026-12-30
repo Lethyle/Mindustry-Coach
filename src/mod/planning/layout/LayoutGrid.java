@@ -56,7 +56,6 @@ public class LayoutGrid {
     public final List<LayoutFixture> additionalNeighbors = new ArrayList<>();
     public boolean requireRoute = true;
     public boolean requireBridge;
-    // Snapshot the constraints used by the final route pass for offline replay.
     public final java.util.BitSet footprint = new java.util.BitSet(), production = new java.util.BitSet(),
             corridor = new java.util.BitSet();
     public String interactions = "";

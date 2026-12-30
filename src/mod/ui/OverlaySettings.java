@@ -112,8 +112,7 @@ public final class OverlaySettings {
                 width = Math.min(s * .16f, Math.max(1, Math.round(width * scale)) / scale);
         }
         float inner = r - width * .5f, outer = Math.min(s * .5f, r + width * .5f);
-        // Each corner owns the join between two edges. Translucent previews
-        // need single coverage even where a straight run turns or branches.
+        // Overlapping translucent strokes darken corner joins.
         for (int i = 0; i < 4; i++) {
             int dx = arc.math.geom.Geometry.d4x(i), dy = arc.math.geom.Geometry.d4y(i);
             boolean open = (mask & (1 << i)) != 0;
@@ -121,7 +120,6 @@ public final class OverlaySettings {
             float end = open && !nextOpen ? s * .5f : outer;
             float next = nextOpen ? s * .5f : outer;
             float start = open ? inner : -inner;
-            // Two connected faces share an L-shaped inside corner.
             if (open && nextOpen) {
                 float half = s * .5f;
                 Fill.quad(x + dx * outer - dy * inner, y + dy * outer + dx * inner, x + dx * outer - dy * outer,

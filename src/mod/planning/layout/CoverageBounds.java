@@ -49,8 +49,7 @@ final class CoverageBounds {
             if (part.size() == 1)
                 continue;
             DrillCoverageSearch local = new DrillCoverageSearch(g, part.stream().mapToInt(Integer::intValue).toArray());
-            // Only completed loss levels count. Skipping an expensive bound
-            // merely leaves more work for the joint search.
+            // Only completed loss levels contribute to the bound.
             local.advance(8192);
             loss += local.misses;
         }

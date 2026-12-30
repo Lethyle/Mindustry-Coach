@@ -118,8 +118,7 @@ final class PlacementRenderer {
 
     private final arc.struct.IntIntMap previewFaces = new arc.struct.IntIntMap();
 
-    // Tile.relativeTo only resolves adjacent cells. Bridge spans share the same
-    // cardinal axes.
+    // Tile.relativeTo only handles adjacent tiles.
     private static int direction(int x, int y, int tx, int ty) {
         return mindustry.world.Tile.relativeTo(x, y, x + Integer.signum(tx - x), y + Integer.signum(ty - y));
     }
@@ -321,8 +320,7 @@ final class PlacementRenderer {
             previewTiles.clear();
             previewBridges.clear();
             if (preview != null && !preview.isEmpty()) {
-                // Both halves of a seam need the same live topology. Keep the
-                // original masks only for the faded, vacated tiles.
+                // Only vacated tiles use the original connection masks.
                 previewFaces.clear();
                 for (var step : plan.steps)
                     if (step.output != null && !step.output.span && !gesture.replaced(step.x, step.y))
