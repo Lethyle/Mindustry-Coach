@@ -170,6 +170,7 @@ final class FlowLabels {
     }
 
     void prepare(Network n) {
+        previewMode = -1;
         var incoming = new HashMap<Integer, Integer>();
         for (Link link : n.links)
             edges.put(key(link), link);
@@ -294,7 +295,42 @@ final class FlowLabels {
         draw(collectionOnly, screen, offsetX, offsetY, zoomRatio, null);
     }
 
+    private arc.struct.FloatSeq[] previewPages;
+    private float previewTile, previewX, previewY, previewWidth, previewHeight;
+    private int previewMode = -1;
+
     void drawPreview(float x, float y, float tile, Rect viewport) {
+        int mode = OverlaySettings.mode();
+        if (mode == 0) {
+            placed.clear();
+            previewMode = -1;
+            return;
+        }
+        // Preview links and the numeric atlas are fixed. Cache the final pixel-aligned
+        // quads.
+        if (previewMode == mode && previewTile == tile && previewX == x && previewY == y
+                && previewWidth == viewport.width && previewHeight == viewport.height) {
+            for (int i = 0; i < previewPages.length; i++) {
+                var page = previewPages[i];
+                if (page.size > 0)
+                    Draw.vert(digits.getRegions().get(i).texture, page.items, 0, page.size);
+            }
+            return;
+        }
+        if (cache == null)
+            prepareDigits();
+        if (previewPages == null) {
+            previewPages = new arc.struct.FloatSeq[digits.getRegions().size];
+            Arrays.setAll(previewPages, i -> new arc.struct.FloatSeq());
+        }
+        for (var page : previewPages)
+            page.clear();
+        previewMode = mode;
+        previewTile = tile;
+        previewX = x;
+        previewY = y;
+        previewWidth = viewport.width;
+        previewHeight = viewport.height;
         draw(false, false, x, y, tile / Vars.tilesize, viewport);
     }
 
@@ -484,6 +520,8 @@ final class FlowLabels {
                     vertices[j] = x + (vertical ? -dy : dx);
                     vertices[j + 1] = y + (vertical ? dx : dy);
                 }
+                if (preview)
+                    previewPages[page].addAll(vertices, 0, cache.getVertexCount(page));
             }
             cache.draw();
         }
