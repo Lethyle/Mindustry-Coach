@@ -2,18 +2,19 @@
  * Store player choices for overlay appearance and rate visibility.
  *
  * Referenced by PlacementRenderer, FlowLabels, GameGUI.
+ * Uses CovePreview, PlannerSprite.
  */
 package mod.ui;
 
 import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.g2d.*;
-import arc.scene.Element;
+
 import arc.scene.ui.Button;
 import arc.scene.ui.layout.Scl;
 import arc.util.Align;
 import mindustry.Vars;
-import mindustry.content.Blocks;
+
 import mindustry.gen.Icon;
 import mindustry.ui.*;
 import mindustry.ui.dialogs.SettingsMenuDialog.SettingsTable;
@@ -53,43 +54,79 @@ public final class OverlaySettings {
 
     static void install() {
         Vars.ui.settings.addCategory("Mindustry Coach", Icon.hammer, t -> {
+            CovePreview preview = new CovePreview();
+            Vars.ui.settings.hidden(preview::close);
             t.pref(new SettingsTable.Setting(STYLE) {
                 public void add(SettingsTable table) {
-                    table.table(cards -> {
-                        cards.add("[accent]Planning overlay").colspan(2).padBottom(10).row();
-                        float w = Math.min(236, (Core.graphics.getWidth() / Scl.scl() - 92) / 2);
-                        for (int i = 0; i < 4; i++) {
-                            int id = i;
-                            Button b = new Button(Styles.togglet);
-                            b.add(new Sample(i)).size(w, w * .48f).row();
-                            b.label(() -> style() == id ? "[accent]" + styles[id] : styles[id]).pad(5);
-                            b.clicked(() -> Core.settings.put(STYLE, styles[id]));
-                            b.update(() -> b.setChecked(style() == id));
-                            cards.add(b).pad(3);
-                            if (i % 2 == 1)
-                                cards.row();
-                        }
-                    }).row();
+                    table.table(layout -> {
+                        float aspect = CoveSimulation.aspect();
+                        float available = Core.graphics.getWidth() / Scl.scl() - 92;
+                        boolean stack = available < 740;
+                        float w = Math.min(stack ? available : available - 290,
+                                Math.max(420, (Core.graphics.getHeight() / Scl.scl() - 324) * aspect));
+                        layout.table(left -> {
+                            left.add(preview).size(w, w / aspect).pad(7).row();
+                            left.table(tabs -> {
+                                for (int i = 0; i < 2; i++) {
+                                    boolean built = i == 1;
+                                    var b = tabs
+                                            .button(built ? "Built" : "Plan", Styles.togglet, () -> preview.show(built))
+                                            .size(Math.min(w / 2 - 5, 145), 43).pad(3).get();
+                                    b.update(() -> b.setChecked(preview.built == built));
+                                }
+                            }).padTop(6);
+                        });
+                        if (stack)
+                            layout.row();
+                        layout.table(right -> {
+                            right.add("[accent]Planning overlay").padBottom(8).row();
+                            right.table(group -> {
+                                group.touchable = arc.scene.event.Touchable.enabled;
+                                group.update(() -> {
+                                    if (!group.hasMouse())
+                                        preview.hover = -1;
+                                });
+                                for (int i = 0; i < styles.length; i++) {
+                                    int id = i;
+                                    Button b = group.button(styles[i], Styles.togglet, () -> {
+                                        preview.show(false);
+                                        Core.settings.put(STYLE, styles[id]);
+                                    }).size(244, 43).pad(3).get();
+                                    b.hovered(() -> preview.hover = id);
+
+                                    b.update(() -> b.setChecked(style() == id));
+                                    group.row();
+                                }
+
+                            }).row();
+                            right.check("High contrast", contrast(), enabled -> {
+                                preview.show(false);
+                                Core.settings.put(CONTRAST, enabled);
+                            }).pad(10).row();
+                            right.add("[accent]Flow values").padTop(6).row();
+                            right.table(row -> {
+                                row.button(Icon.left, () -> {
+                                    preview.show(false);
+                                    cycle(-1);
+                                }).size(40);
+                                row.label(() -> modes[mode()]).width(172).labelAlign(Align.center);
+                                row.button(Icon.right, () -> {
+                                    preview.show(false);
+                                    cycle(1);
+                                }).size(40);
+                            }).pad(5).row();
+                            right.label(() -> "[lightgray]" + descriptions[mode()]).wrap().width(245)
+                                    .labelAlign(Align.center).height(54);
+                        }).padLeft(stack ? 0 : 24);
+                    }).padBottom(12).row();
                 }
             });
-            t.pref(new SettingsTable.Setting(CONTRAST) {
-                public void add(SettingsTable table) {
-                    table.check("High contrast", contrast(), enabled -> Core.settings.put(CONTRAST, enabled)).padTop(10)
-                            .row();
-                }
-            });
-            t.pref(new SettingsTable.Setting(FLOW) {
-                public void add(SettingsTable table) {
-                    table.add("[accent]Flow values").padTop(14).row();
-                    table.table(row -> {
-                        row.button(Icon.left, () -> cycle(-1)).size(42);
-                        row.label(() -> modes[mode()]).width(190).labelAlign(Align.center);
-                        row.button(Icon.right, () -> cycle(1)).size(42);
-                    }).pad(5).row();
-                    table.label(() -> "[lightgray]" + descriptions[mode()]).wrap().width(300).labelAlign(Align.center)
-                            .padBottom(12).row();
-                }
-            });
+            // Keep the native category reset aware of the controls in the shared layout.
+            for (String key : new String[] { CONTRAST, FLOW })
+                t.pref(new SettingsTable.Setting(key) {
+                    public void add(SettingsTable table) {
+                    }
+                });
         });
     }
 
@@ -192,43 +229,4 @@ public final class OverlaySettings {
         }
     }
 
-    private static final class Sample extends Element {
-        final int id;
-
-        Sample(int id) {
-            this.id = id;
-            touchable = arc.scene.event.Touchable.disabled;
-        }
-
-        public void draw() {
-            float s = width / 10;
-            for (int i = 0; i < 10; i++)
-                for (int j = 0; j < 5; j++) {
-                    Draw.color(Color.white, parentAlpha);
-                    Draw.rect((i < 5 ? Blocks.stone : Blocks.snow).region, x + (i + .5f) * s, y + (j + .5f) * s, s, s);
-                }
-            int m = mode();
-            for (int i = 1; i <= 8; i++) {
-                belt(i, 2, i == 4 ? 7 : 5, 0, s, i > 4, m > 0 && i == 7 ? "3.60" : m >= 2 && i == 2 ? "2.40" : null);
-                if (i <= 4)
-                    belt(i, 3, i == 4 ? 12 : 5, i == 4 ? 3 : 0, s, false, m >= 2 && i == 2 ? "1.20" : null);
-            }
-            Draw.reset();
-        }
-
-        void belt(int i, int j, int mask, int dir, float s, boolean delivery, String text) {
-            float a = x + (i + .5f) * s, b = y + (j + .5f) * s;
-            Color c = delivery ? Color.cyan : Color.valueOf("32cd9c");
-            if (id == 0) {
-                Draw.color(c, parentAlpha);
-                Lines.stroke(.07f * s);
-                line(a - s * .5f, b, a + (dir == 0 ? s * .5f : 0), b, s);
-                if (dir == 3)
-                    line(a, b, a, b - s * .5f, s);
-            } else
-                channel(id, a, b, s, mask, dir, c, parentAlpha, text == null && (id != 3 || i % 3 == 1));
-            if (text != null)
-                Fonts.outline.draw(text, a, b, Color.white, .65f, false, Align.center);
-        }
-    }
 }
