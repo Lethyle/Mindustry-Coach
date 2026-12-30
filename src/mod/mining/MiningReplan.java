@@ -87,7 +87,7 @@ final class MiningReplan {
                 if (other != current && Objects.equals(other.destination, q.delivery) && other.editable()
                         && other.exports() == count)
                     options.add(other.copy());
-        byte[] fixture = locked || q.modular ? null : new LayoutFixture(site, vein.tiles.size()).encodeLocal();
+        LayoutGrid baseline = locked || q.modular ? null : site.copyForSearch();
         List<ProductionGraph> retained = new ArrayList<>();
         retained.add(base.graph());
         if (!locked)
@@ -101,8 +101,8 @@ final class MiningReplan {
         for (int face : all ? (redirect ? new int[] { -1, 0, 1, 2, 3 } : new int[] { 0, 1, 2, 3 })
                 : new int[] { q.direction }) {
             List<ProductionGraph> seeds = new ArrayList<>(retained);
-            if (!locked && !q.modular) {
-                var local = LayoutFixture.read(new java.io.ByteArrayInputStream(fixture)).grid;
+            if (baseline != null) {
+                var local = baseline.copyForSearch();
                 local.belt = site.belt;
                 local.cancelled = site.cancelled;
                 var independent = new LayoutSearch(local).collect(vein.tiles.size(), face);

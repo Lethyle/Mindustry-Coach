@@ -201,17 +201,9 @@ final class PlanCoordinator {
 
     // If the conflict is inside a collector, rebuild on a private masked grid.
     private LayoutResult rebuild() {
-        LayoutGrid copy;
-        try {
-            copy = LayoutFixture
-                    .read(new java.io.ByteArrayInputStream(new LayoutFixture(g, plan.coverage).encode())).grid;
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
+        LayoutGrid copy = g.copyForSearch();
         copy.production.clear();
         copy.corridor.clear();
-        copy.neighbor = null;
-        copy.additionalNeighbors.clear();
         copy.cancelled = g.cancelled;
         for (int p = 0; p < g.size; p++)
             if ((avoid[p] || RouteCoordination.conflict(g, p) > 0) && !g.destination[p]) {
@@ -248,7 +240,8 @@ final class PlanCoordinator {
         return Long.MAX_VALUE;
     }
 
-    // Only explicit joint planning can justify replacing extra belts for a neighbouring site.
+    // Only explicit joint planning can justify replacing extra belts for a
+    // neighbouring site.
     private long replacements(LayoutResult r) {
         return r.links.stream().filter(a -> a[5] == 2 && !g.existingJunctions.get(src(a))).count();
     }

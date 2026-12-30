@@ -2,7 +2,7 @@
  * Generate and filter alternative layouts while retaining meaningful geometric differences.
  *
  * Referenced by MiningPlanner, MiningModules, RouteNeighbors.
- * Uses MiningLayout, LayoutGrid, LayoutFixture.
+ * Uses MiningLayout, LayoutGrid.
  */
 package mod.mining;
 
@@ -20,8 +20,8 @@ final class MiningVariants {
         Arrays.fill(g.spans, 0);
     }
 
-    private static LayoutGrid variant(LayoutGrid site, byte[] baseline) throws java.io.IOException {
-        LayoutGrid g = LayoutFixture.read(new java.io.ByteArrayInputStream(baseline)).grid;
+    private static LayoutGrid variant(LayoutGrid site) {
+        LayoutGrid g = site.copyForSearch();
         // Live editing also needs the selected block.
         g.belt = site.belt;
         g.neighbor = site.neighbor;
@@ -33,45 +33,38 @@ final class MiningVariants {
     static void collect(MiningLayout main, LayoutGrid site, Function<LayoutGrid, MiningLayout> solve) {
         List<MiningLayout> choices = new ArrayList<>();
         choices.add(main);
-        try {
-            byte[] baseline = new LayoutFixture(site, main.total).encodeLocal();
-            for (int i = 0; i < 5; i++) {
-                if (site.cancelled.getAsBoolean())
-                    throw new java.util.concurrent.CancellationException();
-                LayoutGrid g = variant(site, baseline);
-                String name;
-                if (i == 0) {
-                    if (site.requireBridge || main.bridgeCount == 0)
-                        continue;
-                    noBridges(g);
-                    name = "No new bridges";
-                } else if (i == 1) {
-                    if (!site.hasResidual)
-                        continue;
-                    for (int p = 0; p < g.size; p++)
-                        if (g.residual[p] > 0) {
-                            g.free[p] = g.bridgeFree[p] = false;
-                            g.residual[p] = 0;
-                        }
-                    g.hasResidual = false;
-                    name = "Independent route";
-                } else {
-                    int[] d = main.drills.get((i - 2) * main.drills.size() / 3);
-                    int p = (d[1] + g.offset - g.bottom) * g.width + d[0] + g.offset - g.left;
-                    if (g.fixed.contains(p) || !g.candidates.remove(Integer.valueOf(p)))
-                        continue;
-                    name = "Alternate layout";
-                }
-                MiningLayout alt = solve.apply(g);
-                if (alt.plan == null || alt.drills.isEmpty() || alt.links.isEmpty()
-                        || (g.bridgeRange == 0 && alt.bridgeCount > 0))
+        for (int i = 0; i < 5; i++) {
+            if (site.cancelled.getAsBoolean())
+                throw new java.util.concurrent.CancellationException();
+            if (i == 0 && (site.requireBridge || main.bridgeCount == 0) || i == 1 && !site.hasResidual)
+                continue;
+            LayoutGrid g = variant(site);
+            String name;
+            if (i == 0) {
+                noBridges(g);
+                name = "No new bridges";
+            } else if (i == 1) {
+                for (int p = 0; p < g.size; p++)
+                    if (g.residual[p] > 0) {
+                        g.free[p] = g.bridgeFree[p] = false;
+                        g.residual[p] = 0;
+                    }
+                g.hasResidual = false;
+                name = "Independent route";
+            } else {
+                int[] d = main.drills.get((i - 2) * main.drills.size() / 3);
+                int p = (d[1] + g.offset - g.bottom) * g.width + d[0] + g.offset - g.left;
+                if (g.fixed.contains(p) || !g.candidates.remove(Integer.valueOf(p)))
                     continue;
-
-                alt.strategy = name;
-                choices.add(alt);
+                name = "Alternate layout";
             }
-        } catch (java.io.IOException error) {
-            arc.util.Log.err(error);
+            MiningLayout alt = solve.apply(g);
+            if (alt.plan == null || alt.drills.isEmpty() || alt.links.isEmpty()
+                    || (g.bridgeRange == 0 && alt.bridgeCount > 0))
+                continue;
+
+            alt.strategy = name;
+            choices.add(alt);
         }
         choices.sort(Comparator.comparingDouble((MiningLayout m) -> m.overload > .00001f ? m.overload : 0)
                 .thenComparingInt(m -> -m.coverage));
@@ -122,36 +115,31 @@ final class MiningVariants {
         List<MiningLayout> choices = new ArrayList<>();
         if (seed != null && !seed.links.isEmpty())
             choices.add(seed);
-        try {
-            byte[] baseline = new LayoutFixture(site, chosen.total).encodeLocal();
-            for (int i = -1; i < 10; i++) {
-                if (site.cancelled.getAsBoolean())
-                    throw new java.util.concurrent.CancellationException();
-                LayoutGrid g = variant(site, baseline);
-                if (i == -1) {
-                    if (!besideBelts(g))
-                        continue;
-                } else if (i == 1) {
-                    if (site.requireBridge || g.bridgeRange == 0 || chosen.bridgeCount == 0)
-                        continue;
-                    noBridges(g);
-                } else if (i > 1) {
-                    if (chosen.links.isEmpty())
-                        break;
-                    int[] link = chosen.links.get((i - 2) * chosen.links.size() / 8);
-                    int p = (link[1] - g.bottom) * g.width + link[0] - g.left;
-                    if (p < 0 || p >= g.size || g.installedPath[p])
-                        continue;
-                    g.free[p] = g.bridgeFree[p] = false;
-                }
-                MiningLayout alt = solve.apply(g);
-                if (alt.plan == null || alt.links.isEmpty() || alt.coverage != chosen.coverage || alt.overload > .00001f
-                        || !sameDrills(chosen, alt))
+        for (int i = -1; i < 10; i++) {
+            if (site.cancelled.getAsBoolean())
+                throw new java.util.concurrent.CancellationException();
+            if (i == 1 && (site.requireBridge || site.bridgeRange == 0 || chosen.bridgeCount == 0))
+                continue;
+            if (i > 1 && chosen.links.isEmpty())
+                break;
+            LayoutGrid g = variant(site);
+            if (i == -1) {
+                if (!besideBelts(g))
                     continue;
-                choices.add(alt.transportPreview());
+            } else if (i == 1) {
+                noBridges(g);
+            } else if (i > 1) {
+                int[] link = chosen.links.get((i - 2) * chosen.links.size() / 8);
+                int p = (link[1] - g.bottom) * g.width + link[0] - g.left;
+                if (p < 0 || p >= g.size || g.installedPath[p])
+                    continue;
+                g.free[p] = g.bridgeFree[p] = false;
             }
-        } catch (java.io.IOException error) {
-            arc.util.Log.err(error);
+            MiningLayout alt = solve.apply(g);
+            if (alt.plan == null || alt.links.isEmpty() || alt.coverage != chosen.coverage || alt.overload > .00001f
+                    || !sameDrills(chosen, alt))
+                continue;
+            choices.add(alt.transportPreview());
         }
         if (choices.isEmpty()) {
             var empty = chosen.transportPreview();

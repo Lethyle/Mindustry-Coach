@@ -143,16 +143,9 @@ public final class LayoutSearch {
 
     // Nearby handoffs can bias every seed toward the same bottleneck.
     private LayoutResult independent(int total, LayoutResult current) {
-        LayoutGrid copy;
-        try {
-            copy = LayoutFixture.read(new java.io.ByteArrayInputStream(new LayoutFixture(site, total).encode())).grid;
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
+        LayoutGrid copy = site.copyForSearch();
         copy.production.clear();
         copy.corridor.clear();
-        copy.neighbor = null;
-        copy.additionalNeighbors.clear();
         copy.cancelled = site.cancelled;
         for (int p = 0; p < copy.size; p++)
             if (copy.residual[p] > 0) {

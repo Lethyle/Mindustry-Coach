@@ -17,6 +17,53 @@ import java.util.List;
 public class LayoutGrid {
     public final int left, bottom, width, height, size, side, offset;
 
+    // Copy resolved local inputs only. Each caller chooses its live callbacks and
+    // peer scope.
+    public LayoutGrid copyForSearch() {
+        LayoutGrid copy = new LayoutGrid(left, bottom, width, height, side, offset);
+        copy.bridgeRange = bridgeRange;
+        copy.unitRate = unitRate;
+        copy.beltRate = beltRate;
+        copy.hasResidual = hasResidual;
+        copy.hasSpans = hasSpans;
+        copy.localBridges = localBridges;
+        copy.requireRoute = requireRoute;
+        copy.requireBridge = requireBridge;
+        copy.interactions = interactions;
+        System.arraycopy(free, 0, copy.free, 0, free.length);
+        System.arraycopy(destination, 0, copy.destination, 0, destination.length);
+        System.arraycopy(protectedTiles, 0, copy.protectedTiles, 0, protectedTiles.length);
+        System.arraycopy(bridgeFree, 0, copy.bridgeFree, 0, bridgeFree.length);
+        System.arraycopy(installedPath, 0, copy.installedPath, 0, installedPath.length);
+        System.arraycopy(connected, 0, copy.connected, 0, connected.length);
+        System.arraycopy(target, 0, copy.target, 0, target.length);
+        System.arraycopy(junction, 0, copy.junction, 0, junction.length);
+        System.arraycopy(suffix, 0, copy.suffix, 0, suffix.length);
+        System.arraycopy(axis, 0, copy.axis, 0, axis.length);
+        System.arraycopy(spans, 0, copy.spans, 0, spans.length);
+        System.arraycopy(isolation, 0, copy.isolation, 0, isolation.length);
+        System.arraycopy(repair, 0, copy.repair, 0, repair.length);
+        System.arraycopy(requiredTarget, 0, copy.requiredTarget, 0, requiredTarget.length);
+        System.arraycopy(score, 0, copy.score, 0, score.length);
+        System.arraycopy(residual, 0, copy.residual, 0, residual.length);
+        copy.candidates.addAll(candidates);
+        copy.fixed.addAll(fixed);
+        copy.existingJunctions.or(existingJunctions);
+        copy.production.or(production);
+        copy.corridor.or(corridor);
+        copy.footprint.or(footprint);
+        return copy;
+    }
+
+    public LayoutGrid copyWithPeers() {
+        LayoutGrid copy = copyForSearch();
+        if (neighbor != null)
+            copy.neighbor = new LayoutFixture(neighbor.grid.copyForSearch(), neighbor.total);
+        for (LayoutFixture peer : additionalNeighbors)
+            copy.additionalNeighbors.add(new LayoutFixture(peer.grid.copyForSearch(), peer.total));
+        return copy;
+    }
+
     public boolean receiver(int p) {
         return footprint.isEmpty() ? destination[p] : footprint.get(p);
     }
