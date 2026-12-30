@@ -657,7 +657,7 @@ final class PlacementRenderer {
     }
 
     private void arrow(int x, int y, int tx, int ty, float s) {
-        float ux = Integer.signum(tx - x), uy = Integer.signum(ty - y);
+
         float start = junctions.contains(arc.math.geom.Point2.pack(x, y)) ? .5f : 0f;
         float end = junctions.contains(arc.math.geom.Point2.pack(tx, ty)) ? .5f : 0f;
         var layout = HeatmapGenerator.layout;
@@ -666,6 +666,12 @@ final class PlacementRenderer {
             start = port(layout, x, y, side, start);
             end = port(layout, tx, ty, (side + 2) & 3, end);
         }
+        legacyArrow(x, y, tx, ty, s, offsetX, offsetY, start, end);
+    }
+
+    static void legacyArrow(int x, int y, int tx, int ty, float s, float offsetX, float offsetY, float start,
+            float end) {
+        float ux = Integer.signum(tx - x), uy = Integer.signum(ty - y);
         float length = Math.abs(tx - x) + Math.abs(ty - y) - start - end;
         if (length <= 0)
             return;

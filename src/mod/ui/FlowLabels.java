@@ -1,7 +1,7 @@
 /*
  * Choose label anchors on the plan and project rates at the current camera scale.
  *
- * Referenced by PlacementRenderer, PlanDetails, MiningPanel.
+ * Referenced by CovePlan, PlacementRenderer, PlanDetails, MiningPanel.
  * Uses MiningLayout, BuildPlan, OverlaySettings.
  */
 package mod.ui;
@@ -25,14 +25,21 @@ final class FlowLabels {
     private final List<Label> labels = new ArrayList<>();
     private final List<Rect> used = new ArrayList<>();
     private final Map<Integer, Link> owners = new HashMap<>();
+    private final Map<Integer, Link> inlets = new HashMap<>();
+    private final Map<Link, String> placed = new HashMap<>();
+    private final Set<Integer> merges = new HashSet<>();
     private final Map<Integer, Link> edges = new HashMap<>();
     private final Map<Integer, Link> legs = new HashMap<>();
     private FontCache cache;
-    private Font digits;
+    private static Font digits;
 
     // A separate numeric atlas keeps label sampling independent of the HUD font and
     // UI scale.
     private void prepareDigits() {
+        if (digits != null) {
+            cache = new FontCache(digits, false);
+            return;
+        }
         var generator = new FreeTypeFontGenerator(Core.files.internal("fonts/font.woff"));
         try {
             var params = new FreeTypeFontGenerator.FreeTypeFontParameter();
@@ -74,6 +81,21 @@ final class FlowLabels {
         }
     }
 
+    private boolean repeated(Label candidate) {
+        Link cursor = candidate.edge;
+        for (int hop = 0; hop < 4; hop++) {
+            if (merges.contains(key(cursor)))
+                break;
+            Link before = inlets.get(key(cursor));
+            if (before == null || before.kind == Link.SPLITTER || before.kind == 1 || before.kind == 2)
+                break;
+            if (candidate.text.equals(placed.get(before)))
+                return true;
+            cursor = before;
+        }
+        return false;
+    }
+
     private static int key(Link e) {
         return Point2.pack(e.x, e.y);
     }
@@ -92,10 +114,52 @@ final class FlowLabels {
         return (value / 100) + "." + (value % 100 < 10 ? "0" : "") + value % 100;
     }
 
+    static final class Network {
+        final List<Link> links = new ArrayList<>(), exits = new ArrayList<>();
+        final Set<Link> delivery = new HashSet<>();
+        final Set<Integer> terminals = new HashSet<>(), open = new HashSet<>(), crossings = new HashSet<>();
+        Map<Integer, List<Integer>> forks = Collections.emptyMap();
+        Set<Integer> devices = new HashSet<>(), parked = Collections.emptySet();
+        Map<Link, Float> rates;
+        boolean simulated, hasConsumers;
+        java.util.function.Predicate<Link> connected = e -> true;
+    }
+
     void prepare(BuildPlan plan, PlanProgress progress, MiningLayout layout) {
+        clear(layout);
+        if (layout == null || !layout.editable())
+            return;
+        Network n = new Network();
+        var graph = layout.graph();
+        for (int i = 0; i < plan.steps.size(); i++) {
+            var step = plan.steps.get(i);
+            if (progress.state(i) == PlanStep.State.OPEN)
+                n.open.add(Point2.pack(step.x, step.y));
+        }
+        for (var a : layout.links)
+            if (a[4] != 0)
+                n.terminals.add(Point2.pack(a[0], a[1]));
+        n.links.addAll(graph.collection);
+        n.links.addAll(graph.delivery);
+        n.delivery.addAll(graph.delivery);
+        for (var output : graph.outputs)
+            n.exits.add(output.exit);
+        n.devices = layout.devices.keySet();
+        n.forks = layout.forks;
+        n.parked = layout.parkedLinks();
+        n.rates = layout.evaluation == null ? null : layout.evaluation.displayed;
+        n.simulated = layout.simulated();
+        n.hasConsumers = !layout.terminals.isEmpty();
+        n.connected = e -> layout.receiver(e.tx, e.ty) != null;
+        prepare(n);
+    }
+
+    private void clear(MiningLayout layout) {
         labels.clear();
         ends.clear();
         edges.clear();
+        inlets.clear();
+        merges.clear();
         owners.clear();
         legs.clear();
         if (owner != layout) {
@@ -103,29 +167,23 @@ final class FlowLabels {
             pinned.clear();
             owner = layout;
         }
-        if (layout == null || !layout.editable())
-            return;
-        var graph = layout.graph();
+    }
+
+    void prepare(Network n) {
         var incoming = new HashMap<Integer, Integer>();
-        var open = new HashSet<Integer>();
-        for (int i = 0; i < plan.steps.size(); i++) {
-            var step = plan.steps.get(i);
-            if (progress.state(i) == PlanStep.State.OPEN)
-                open.add(Point2.pack(step.x, step.y));
+        for (Link link : n.links)
+            edges.put(key(link), link);
+        var open = n.open;
+        var terminals = n.terminals;
+        var delivery = n.delivery;
+        var rates = n.rates;
+        for (var e : edges.values()) {
+            if (incoming.merge(next(e), 1, Integer::sum) > 1)
+                merges.add(next(e));
+            if (e.kind != 1)
+                inlets.putIfAbsent(next(e), e);
         }
-        for (var e : graph.collection)
-            edges.put(key(e), e);
-        var terminals = new HashSet<Integer>();
-        for (var a : layout.links)
-            if (a[4] != 0)
-                terminals.add(Point2.pack(a[0], a[1]));
-        var delivery = new HashSet<Link>(graph.delivery);
-        for (var e : graph.delivery)
-            edges.put(key(e), e);
-        for (var e : edges.values())
-            incoming.merge(next(e), 1, Integer::sum);
-        for (var output : graph.outputs) {
-            var exit = output.exit;
+        for (var exit : n.exits) {
             if (exit.kind < 0)
                 continue;
             var pending = new ArrayDeque<Link>();
@@ -137,48 +195,51 @@ final class FlowLabels {
                 var forward = edges.get(next(e));
                 if (forward != null)
                     pending.add(forward);
-                for (int fork : layout.forks.getOrDefault(key(e), Collections.emptyList()))
+                for (int fork : n.forks.getOrDefault(key(e), Collections.emptyList()))
                     if (edges.containsKey(fork))
                         pending.add(edges.get(fork));
             }
         }
         var outlets = new HashSet<Integer>();
-        layout.forks.values().forEach(outlets::addAll);
-        for (int p : layout.devices.keySet())
+        n.forks.values().forEach(outlets::addAll);
+        for (int p : n.devices)
             if (edges.containsKey(p))
                 outlets.add(next(edges.get(p)));
-        Set<Integer> parked = layout.parkedLinks();
+        Set<Integer> parked = n.parked;
         for (var e : edges.values()) {
             int k = key(e);
             boolean terminal = terminals.contains(k);
-            if (!terminal && !open.contains(k) || parked.contains(k) || layout.devices.containsKey(k))
+            if (!terminal && !open.contains(k) || parked.contains(k) || n.devices.contains(k))
                 continue;
             if (terminal)
                 ends.add(e);
-            int priority = layout.devices.containsKey(next(e)) || outlets.contains(k) ? 0
+            int priority = n.devices.contains(next(e)) || outlets.contains(k) ? 0
                     : owners.get(k) == e ? 0
                             : !edges.containsKey(next(e)) ? 1
-                                    : e.kind == 2 || incoming.getOrDefault(k, 0) > 1 ? 2
-                                            : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
-            var rates = layout.evaluation == null ? null : layout.evaluation.displayed;
+                                    : e.kind == 2 || e.kind == 3 || n.crossings.contains(k)
+                                            || incoming.getOrDefault(k, 0) > 1 ? 2
+                                                    : incoming.getOrDefault(next(e), 0) > 1 ? 3 : 4;
+
             float amount = rates == null ? e.flow : rates.getOrDefault(e, e.flow);
             if (!terminal && amount <= 0 && e.flow <= 0 && (rates == null || !rates.containsKey(e)))
                 continue;
-            if (!terminal && amount < .005f && e.flow > .1f && layout.terminals.isEmpty()) {
+            if (!terminal && amount < .005f && e.flow > .1f && !n.hasConsumers) {
                 // Mark the downstream end of a stalled run, not every tile.
                 Link next = edges.get(next(e));
                 if (rates != null && next != null && open.contains(key(next)) && next.flow > .1f
                         && rates.getOrDefault(next, next.flow) < .005f && owners.get(k) != e
                         && incoming.getOrDefault(k, 0) < 2)
                     continue;
-                priority = owners.get(k) != null && layout.terminals.isEmpty() ? -1 : 2;
+                priority = owners.get(k) != null ? -1 : 2;
             }
             if (terminal) {
                 priority = 1;
-                if ((rates == null || !rates.containsKey(e)) && layout.receiver(e.tx, e.ty) == null)
+                if ((rates == null || !rates.containsKey(e)) && !n.connected.test(e))
                     amount = 0;
             }
-            labels.add(new Label(e, reading(layout, e, amount), !delivery.contains(e), priority, new Rect()));
+            labels.add(new Label(e,
+                    n.simulated && rates != null && rates.containsKey(e) ? number(amount) : "~" + number(amount),
+                    !delivery.contains(e), priority, new Rect()));
         }
         // Short outlets already have a terminal reading.
         var readings = new HashMap<Integer, String>();
@@ -201,7 +262,7 @@ final class FlowLabels {
         // A terminal selects one leg. The collection diamond selects the whole tree.
         var feeds = new HashMap<Integer, List<Link>>();
         for (var edge : edges.values())
-            if (!layout.forks.containsKey(key(edge)) && owners.containsKey(key(edge)))
+            if (!n.forks.containsKey(key(edge)) && owners.containsKey(key(edge)))
                 feeds.computeIfAbsent(next(edge), k -> new ArrayList<>()).add(edge);
         for (var end : ends) {
             var pending = new ArrayDeque<Link>();
@@ -230,13 +291,28 @@ final class FlowLabels {
     }
 
     void draw(boolean collectionOnly, boolean screen, float offsetX, float offsetY, float zoomRatio) {
+        draw(collectionOnly, screen, offsetX, offsetY, zoomRatio, null);
+    }
+
+    void drawPreview(float x, float y, float tile, Rect viewport) {
+        draw(false, false, x, y, tile / Vars.tilesize, viewport);
+    }
+
+    private void draw(boolean collectionOnly, boolean screen, float offsetX, float offsetY, float zoomRatio,
+            Rect viewport) {
+        boolean preview = viewport != null;
+        float cx = preview ? viewport.x + viewport.width / 2 - offsetX : Core.camera.position.x,
+                cy = preview ? viewport.y + viewport.height / 2 - offsetY : Core.camera.position.y;
+        float halfW = preview ? viewport.width / 2 : Core.camera.width / 2,
+                halfH = preview ? viewport.height / 2 : Core.camera.height / 2;
         int mode = OverlaySettings.mode();
         if (mode == 0 || labels.isEmpty())
             return;
         if (cache == null)
             prepareDigits();
         used.clear();
-        float px = screen ? 1f : Core.camera.width / Core.graphics.getWidth(), tile = Vars.tilesize;
+        float px = screen || preview ? 1f : Core.camera.width / Core.graphics.getWidth(),
+                tile = preview ? Vars.tilesize * zoomRatio : Vars.tilesize;
         float span = screen ? tile * Core.graphics.getWidth() / Core.camera.width : tile;
         for (var edge : edges.values()) {
             if (!ends.contains(edge) && edge.kind == 0 && owners.get(key(edge)) != edge)
@@ -246,6 +322,7 @@ final class FlowLabels {
             used.add(new Rect().setCentered(center.x, center.y, span * .85f, span * .85f));
         }
         int markers = used.size();
+        placed.clear();
         for (var a : labels) {
             if (collectionOnly && !a.local)
                 continue;
@@ -261,6 +338,8 @@ final class FlowLabels {
                         break;
                     }
                 }
+            if (ends.contains(e) && inlet == null)
+                inlet = inlets.get(key(e));
             boolean vertical = !screen && (inlet == null ? e.x == e.tx : inlet.x == e.x);
             if (screen) {
                 // Only the anchor is in world coordinates. Label bounds use pixels.
@@ -272,6 +351,8 @@ final class FlowLabels {
             }
             if (mode == 1 && owners.get(key(e)) != e && a.priority != 1 && !ends.contains(e)
                     || mode == 2 && a.priority == 4 || mode == 3 && a.priority == 4 && !a.local)
+                continue;
+            if (a.priority >= 2 && repeated(a))
                 continue;
             var glyph = cache.setText(a.text, 0, 0);
             float scale = 14f * px / Math.max(1, glyph.height);
@@ -294,7 +375,7 @@ final class FlowLabels {
                     count++;
                 }
                 float along = dx == 0 ? h : w;
-                float preferred = Math.min((count + 1) * span, .88f * span + along) / 2;
+                float preferred = count == 0 ? 0 : Math.min((count + 1) * span, .88f * span + along) / 2;
                 float limit = Math.max(preferred, count * span);
                 if (screen && inlet != null) {
                     var upstream = Core.camera.project(inlet.x * tile, inlet.y * tile);
@@ -322,27 +403,44 @@ final class FlowLabels {
                 }
                 fits = true;
             }
-            int stepX = e.tx - e.x, stepY = e.ty - e.y;
-            var prev = edges.get(Point2.pack(e.x - stepX, e.y - stepY));
-            var after = edges.get(next(e));
-            boolean back = prev != null && next(prev) == key(e) && prev.kind == 0;
-            boolean forward = after != null && after.kind == 0 && after.tx - after.x == stepX
-                    && after.ty - after.y == stepY;
-            for (int i = 0; !fits && i < (screen ? 1 : 5); i++) {
-                float offset = (i % 2 == 0 ? -1 : 1) * ((i + 1) / 2) * .5f * tile;
-                if (i > 0 && (offset < 0 ? !back : !forward))
+            int stepX = Integer.signum(e.tx - e.x), stepY = Integer.signum(e.ty - e.y);
+            int back = 0, forward = 0;
+            if (!fits && !screen) {
+                // Search along one continuous run, stopping at turns, merges and devices.
+                Link cursor = e;
+                while (back < 3 && cursor.kind == 0 && !merges.contains(key(cursor))
+                        && owners.get(key(cursor)) != cursor) {
+                    Link prev = inlets.get(key(cursor));
+                    if (prev == null || prev.kind != 0 || prev.x != cursor.x - stepX || prev.y != cursor.y - stepY)
+                        break;
+                    back++;
+                    cursor = prev;
+                }
+                cursor = e;
+                while (forward < 3 && cursor.kind != 1 && cursor.tx == cursor.x + stepX
+                        && cursor.ty == cursor.y + stepY) {
+                    Link after = edges.get(next(cursor));
+                    if (after == null || after.kind != 0 || merges.contains(key(after))
+                            || owners.get(key(after)) == after || ends.contains(after))
+                        break;
+                    forward++;
+                    cursor = after;
+                }
+            }
+            for (int i = 0; !fits && i < (screen ? 1 : 13); i++) {
+                float offset = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * .5f * tile;
+                if (i > 0 && (offset < -back * tile || offset > forward * tile))
                     continue;
-                if (!overview && (offset - length / 2 < (back ? -1.5f : -.5f) * tile
-                        || offset + length / 2 > (forward ? 1.5f : .5f) * tile))
+                if (!overview
+                        && (offset - length / 2 < (-back - .5f) * tile || offset + length / 2 > (forward + .5f) * tile))
                     continue;
                 if (overview) {
                     box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
                     if (screen
                             ? box.x < 0 || box.y < 0 || box.x + w > Core.graphics.getWidth()
                                     || box.y + h > Core.graphics.getHeight()
-                            : Math.abs(box.x + w / 2 - Core.camera.position.x) + w / 2 > Core.camera.width / 2
-                                    || Math.abs(box.y + h / 2 - Core.camera.position.y) + h / 2 > Core.camera.height
-                                            / 2)
+                            : Math.abs(box.x + w / 2 - cx) + w / 2 > halfW
+                                    || Math.abs(box.y + h / 2 - cy) + h / 2 > halfH)
                         continue;
                 } else
                     box.setCentered(x + stepX * offset, y + stepY * offset, w, h);
@@ -361,10 +459,13 @@ final class FlowLabels {
             y = box.y + h / 2;
             box.grow(a.priority == 4 ? Math.max(50 * px, 5 * span) : 6 * px);
             used.add(box);
-            if (!screen && (Math.abs(x - Core.camera.position.x) > Core.camera.width / 2 + tile
-                    || Math.abs(y - Core.camera.position.y) > Core.camera.height / 2 + tile))
+            placed.put(e, a.text);
+            if (!screen && (Math.abs(x - cx) > halfW + tile || Math.abs(y - cy) > halfH + tile))
                 continue;
-            if (!screen && !mod.compat.DepthustryView.terrainStrokes()) {
+            if (preview) {
+                x = Math.round(x + offsetX);
+                y = Math.round(y + offsetY);
+            } else if (!screen && !mod.compat.DepthustryView.terrainStrokes()) {
                 var point = Core.camera.project(x * zoomRatio + offsetX, y * zoomRatio + offsetY);
                 var center = Core.camera.unproject(Math.round(point.x), Math.round(point.y));
                 x = center.x;
