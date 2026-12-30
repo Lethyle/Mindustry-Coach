@@ -476,11 +476,7 @@ final class PlacementRenderer {
                     }
                     if (step.block == mindustry.content.Blocks.junction) {
                         Draw.color(conflict ? Color.scarlet : selected ? Color.gold : Color.orange, alpha);
-                        Lines.square(x, y, s * .50f);
-                        Lines.stroke(OverlaySettings.stroke(s * .085f));
-                        Lines.line(x - s * .32f, y, x + s * .32f, y);
-                        Lines.line(x, y - s * .32f, x, y + s * .32f);
-                        Lines.stroke(OverlaySettings.stroke(s * .065f));
+                        PlannerSprite.junction.draw(x, y, s, 0, style);
                         continue;
                     }
                     if (device)

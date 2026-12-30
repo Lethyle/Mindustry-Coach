@@ -16,10 +16,11 @@ import arc.graphics.g2d.TextureRegion;
  * one tile unless scaled.
  */
 enum PlannerSprite {
-    router("router", true), overflow("overflow-gate", true), legacyGate("legacy-overflow-gate"),
-    underflow("underflow-gate", true), sorter("sorter", true), inverted("inverted-sorter", true), filter("filter"),
-    bridge("bridge", true), span("span", true), arrow("arrow", true), triangle("triangle"), destination("destination"),
-    collection("collection"), largeCollection("collection-large"), output("output");
+    junction("junction", true), router("router", true), overflow("overflow-gate", true),
+    legacyGate("legacy-overflow-gate"), underflow("underflow-gate", true), sorter("sorter", true),
+    inverted("inverted-sorter", true), filter("filter"), bridge("bridge", true), span("span", true),
+    arrow("arrow", true), triangle("triangle"), destination("destination"), collection("collection"),
+    largeCollection("collection-large"), output("output");
 
     private final TextureRegion standard, minimal, outline, minimalOutline;
 

@@ -28,7 +28,7 @@ final class CovePlan {
 
     CovePlan() {
         CoveSimulation sample = new CoveSimulation();
-        sample.flow.measure();
+        sample.measure();
         var n = new FlowLabels.Network();
         n.rates = new IdentityHashMap<>();
         n.forks = new HashMap<>();
@@ -99,10 +99,7 @@ final class CovePlan {
             if (c.block == junction) {
                 Draw.color(Color.orange, alpha);
 
-                Lines.square(x, y, s * .5f);
-                Lines.stroke(s * .085f);
-                Lines.line(x - .32f * s, y, x + .32f * s, y);
-                Lines.line(x, y - .32f * s, x, y + .32f * s);
+                PlannerSprite.junction.draw(x, y, s, 0, style);
                 continue;
             }
             if (style != 0) {
