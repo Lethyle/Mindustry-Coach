@@ -6,7 +6,7 @@ author: "Lethyle"
 
 main: "mod.TileDetection"
 
-description: "Select an ore vein with Ctrl+P. Compare drill layouts, preview delivery rates and drag belts to edit the route. Ctrl+drag to branch or Ctrl+click to choose a splitter. Queue the mine in stages or build the whole plan. Desktop beta, tested on Mindustry 160.9. Planner disabled in PvP."
+description: "Plan mines and edit conveyor routes before building. Press Ctrl+P to select a vein, compare drill layouts and check delivery rates. Drag conveyors to move them or Ctrl+drag to add a branch. Queue the full plan or build it in stages. Desktop only. Disabled in PvP."
 
 version: "0.1.6"
 
