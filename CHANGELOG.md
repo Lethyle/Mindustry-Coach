@@ -4,6 +4,12 @@ Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.j
 
 ## Unreleased
 
+- Preview the four overlay styles on a live mining scene in **Settings**. Switch between **Plan** and **Built** to watch the belts fill, or use the grouped controls reference to look up shortcuts.
+- Choose how often flow values appear and enable high contrast for busy terrain. Destination rates stay on the belt as you zoom.
+- Press **Backtick** to bring the floating toolbar to the cursor. Moving the camera no longer makes the toolbar shimmer.
+- Drag an isolated junction like a straight belt, or click it to restore a conveyor. Crossings stay protected.
+- Undo up to 50 manual edits. **Ctrl+Z** can also restore a layout after automatic replanning. Manually restoring the recommended layout brings back its alternatives.
+
 - The simulation now follows connected factories, storage, conveyors and unloaders. It accounts for basic liquid supplies, power grids and belts backing up when a building fills.
 - Branches can supply combustion and steam generators.
 - Plans supplying ammo turrets now have **Live**, **Idle** and **Peak** firing modes. The panel shows first delivery, refill time, sustained supply and changes in core delivery.
