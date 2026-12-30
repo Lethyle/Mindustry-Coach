@@ -250,7 +250,7 @@ final class CollectionEdit {
         var w = new EditRoutingWindow(edit, Math.min(x, anchor.x) - 2, Math.min(y, anchor.y) - 2,
                 Math.max(x, anchor.x) + 2, Math.max(y, anchor.y) + 2);
         w.forbidden.add(key(edit.origin));
-        var leg = edit.reconnect(w, key(pick), true, false);
+        var leg = w.reconnect(key(pick), true, false);
         if (leg != null)
             leg.add(key(anchor));
         else

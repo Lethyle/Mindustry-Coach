@@ -38,9 +38,9 @@ public final class ConveyorEdit {
     private final List<int[]> offset;
     public final boolean branch, endpoint, extending;
     private final long version = mod.HeatmapGenerator.changeVersion();
-    final Map<Integer, Link> edges = new HashMap<>(), incoming = new HashMap<>();
-    final Set<Integer> fixed = new HashSet<>(), rim = new HashSet<>(), occupied = new HashSet<>();
-    private final Set<Integer> producers = new HashSet<>();
+    final Map<Integer, Link> edges, incoming;
+    final Set<Integer> fixed = new HashSet<>(), occupied = new HashSet<>(), rim;
+    private final Set<Integer> producers;
     final Set<Link> replaced = new LinkedHashSet<>();
     private final Map<Integer, Boolean> clearance = new HashMap<>();
     final boolean local;
@@ -65,50 +65,14 @@ public final class ConveyorEdit {
         return EditFeedback.explanation(result(), restricted, branch);
     }
 
-    public String researchHint;
     public boolean slide, restricted;
 
     public Link corner() {
-        var before = incoming.get(key(origin));
-        if (branch || endpoint || output() || fixed.contains(key(origin)) || before == null
-                || fixed.contains(key(before)) || before.kind != 0
-                || (before.x == before.tx) == (origin.x == origin.tx))
-            return null;
-        return before;
+        return EditSelection.corner(this);
     }
 
     public List<Link> highlight() {
-        Link start = grab();
-        int center = key(start);
-        if (movingDevice())
-            return Collections.singletonList(start);
-        if (start.kind != 0 && !isolation(start) || base.devices.containsKey(center))
-            return Collections.singletonList(start);
-        // At a merge, the highlight includes every inlet even though the route stays
-        // anchored.
-        var run = new LinkedHashSet<Link>();
-        run.add(start);
-        boolean dragging = sliding() && target != null && !path.isEmpty() && !unchanged();
-        for (int d = 0; d < 4; d++) {
-            var end = highlightArm(run, start, d);
-            if (dragging && end != start && !fixed.contains(center) && (d % 2 == 1) == (origin.x == origin.tx)) {
-                highlightArm(run, end, (d + 1) % 4);
-                highlightArm(run, end, (d + 3) % 4);
-            }
-        }
-        return new ArrayList<>(run);
-    }
-
-    private Link highlightArm(Set<Link> run, Link start, int direction) {
-        Link end = start;
-        boolean downstream = next(start) == near(key(start), direction);
-        while (true) {
-            int p = near(key(end), direction);
-            Link e = edges.get(p);
-            if (e == null || fixed.contains(p) || (downstream ? next(end) != p : next(e) != key(end)) || !run.add(e))
-                return end;
-            end = e;
-        }
+        return EditSelection.highlight(this);
     }
 
     public boolean unchanged() {
@@ -154,35 +118,7 @@ public final class ConveyorEdit {
     }
 
     public static ConveyorEdit begin(MiningLayout layout, int x, int y, boolean branch) {
-        if (layout.describe == null || !layout.editable())
-            return null;
-        int pos = pack(x, y);
-        // A queued or built handoff fixes the first tile and its output face.
-        if (!branch && layout.reserved.contains(pos))
-            for (var output : layout.graph().outputs) {
-                var exit = output.exit;
-                if (key(exit) == pos)
-                    return new ConveyorEdit(layout, exit, false, true, null, Collections.emptyList());
-            }
-        if (QueueTiles.contains(pos) || Vars.world.build(x, y) != null)
-            return null;
-        for (var step : layout.plan.steps)
-            if (step.x == x && step.y == y
-                    && (step.block == layout.input.belt
-                            || !branch && (step.block == Blocks.itemBridge || step.block == Blocks.junction)
-                            || layout.devices.containsKey(pack(x, y)))
-                    && step.output != null) {
-                for (var group : Arrays.asList(layout.graph().delivery, layout.graph().collection))
-                    for (Link e : group)
-                        if (e.x == x && e.y == y
-                                && (e.kind == 0 || !branch && (e.kind == 1 || e.kind == 2 || e.kind == 3)
-                                        || layout.devices.containsKey(key(e)))) {
-                            var edit = new ConveyorEdit(layout, e, branch, step.output.terminal, null,
-                                    Collections.emptyList());
-                            return e.kind == 2 && !edit.isolation(e) ? null : edit;
-                        }
-            }
-        return null;
+        return EditSelection.begin(layout, x, y, branch);
     }
 
     static int key(Link e) {
@@ -209,26 +145,25 @@ public final class ConveyorEdit {
         endpoint = extending || !split && terminal && !movingDevice();
         var graph = layout.graph();
         local = !branch && !extending && graph.collection.contains(origin);
+        // A nested drag can use different links with the original branch outlets.
+        EditTopology topology = parent == null ? layout.editTopology() : new EditTopology(layout, base.forks);
+        edges = topology.edges;
+        incoming = topology.incoming;
+        producers = topology.producers;
+        rim = topology.rim;
+        fixed.addAll(topology.merges);
+        occupied.addAll(producers);
+        // Recheck the live world and build queue on every press.
         for (var group : Arrays.asList(graph.collection, graph.delivery))
             for (var link : group) {
                 int p = key(link);
-                edges.put(p, link);
                 occupied.add(p);
-                if (incoming.put(next(link), link) != null)
-                    fixed.add(next(link));
                 if (QueueTiles.contains(p) || link.kind != 0 && link.kind != 2 || base.devices.containsKey(p)
                         || Vars.world.build(link.x, link.y) != null)
                     fixed.add(p);
                 if (link != origin && branch && link.kind == 3)
                     for (int d = 0; d < 4; d++)
                         occupied.add(near(p, d));
-            }
-        // Side outlets are anchored at the device but their first belt can turn.
-        for (var fork : base.forks.entrySet())
-            for (int side : fork.getValue()) {
-                Link parentLink = edges.get(fork.getKey());
-                if (parentLink != null && incoming.putIfAbsent(side, parentLink) != null)
-                    fixed.add(side);
             }
         for (var out : graph.collectionEnds()) {
             if (out == origin && !bridge() && !split && !endpoint && !movingDevice() && layout.connected(origin)
@@ -243,15 +178,6 @@ public final class ConveyorEdit {
                 occupied.add(next(out));
         }
 
-        for (var drill : layout.drills)
-            for (int i = 0; i < layout.drill.size; i++)
-                for (int j = 0; j < layout.drill.size; j++) {
-                    int p = pack(drill[0] + layout.drill.sizeOffset + i, drill[1] + layout.drill.sizeOffset + j);
-                    occupied.add(p);
-                    producers.add(p);
-                    for (int d = 0; d < 4; d++)
-                        rim.add(near(p, d));
-                }
         var straight = new HashSet<Integer>();
         if (!split && !endpoint) {
             for (Link link = origin; link != null && parallel(link) && !fixed.contains(key(link))
@@ -265,7 +191,7 @@ public final class ConveyorEdit {
         for (Link link : edges.values()) {
             if (link.kind != 2)
                 continue;
-            if (straight.contains(key(link)) && isolation(link))
+            if (straight.contains(key(link)) && JunctionEdit.isolation(this, link))
                 continue;
             fixed.add(key(link));
             int side = link.x == link.tx ? 0 : 1;
@@ -440,60 +366,13 @@ public final class ConveyorEdit {
         return true;
     }
 
-    private boolean isolation(Link link) {
-        int p = key(link);
-        if (link.kind != 2 || fixed.contains(p) || base.reserved.contains(p) || base.forks.containsKey(p)
-                || edges.get(p) != link || !edges.containsKey(next(link)))
-            return false;
-        Link before = incoming.get(p);
-        if (before == null || key(before) != p - (next(link) - p))
-            return false;
-        int side = link.x == link.tx ? 0 : 1;
-        for (int d = side; d < 4; d += 2) {
-            int neighbor = near(p, d);
-            Link adjacent = edges.get(neighbor);
-            if (adjacent != null && next(adjacent) == p)
-                return false;
-            int opposite = near(p, (d + 2) & 3);
-            if (emitsInto(p, d) && (edges.containsKey(opposite) || Vars.world.build(opposite) != null
-                    || QueueTiles.contains(opposite)))
-                return false;
-        }
-        return true;
-    }
-
     public MiningLayout convertJunction() {
-        if (!current() || !isolation(origin) || QueueTiles.contains(key(origin))
-                || Vars.world.build(key(origin)) != null
-                || !Build.validPlace(base.input.belt, Vars.player.team(), origin.x, origin.y, 0))
-            return null;
-        var copy = base.copy();
-        int p = key(origin);
-        for (int i = 0; i < copy.links.size(); i++) {
-            int[] a = copy.links.get(i);
-            if (pack(a[0], a[1]) != p)
-                continue;
-            int[] belt = a.clone();
-            belt[5] = 0;
-            copy.links.set(i, belt);
-            var manual = new LinkedHashSet<>(base.manual);
-            manual.add(p);
-            copy.manual = Collections.unmodifiableSet(manual);
-            var graph = base.graph().withLinkKind(origin, 0);
-            var group = local ? graph.collection : graph.delivery;
-            for (Link e : group)
-                if (key(e) == p)
-                    copy.replaceGraph(graph.withPickups(Collections.singletonList(e), copy.input));
-            copy.handEdited = true;
-            copy.strategy = "Rerouted";
-            return EditCommit.rebuild(copy);
-        }
-        return null;
+        return JunctionEdit.convert(this);
     }
 
     final SegmentEdit segments = new SegmentEdit(this);
 
-    private boolean emitsInto(int pos, int d) {
+    boolean emitsInto(int pos, int d) {
         int from = near(pos, d);
         return producers.contains(from)
                 || TransportNetwork.emits(Vars.world.build(from), Point2.x(pos), Point2.y(pos), null);
@@ -533,40 +412,6 @@ public final class ConveyorEdit {
     }
 
     final Set<Integer> junctions = new HashSet<>(), retained = new HashSet<>();
-
-    // The new approach cannot retrace the retained section.
-    List<Integer> reconnect(EditRoutingWindow w, int cursor, boolean reverse, boolean building) {
-        var order = new ArrayList<>(replaced);
-        if (reverse)
-            Collections.reverse(order);
-        int best = Integer.MAX_VALUE, at = 0;
-        for (int i = 0; i < order.size(); i++) {
-            Link e = order.get(i);
-            int dist = Math.abs(e.x - Point2.x(cursor)) + Math.abs(e.y - Point2.y(cursor));
-            if (e.x <= w.left || e.y <= w.bottom || e.x >= w.left + w.width - 1 || e.y >= w.bottom + w.height - 1
-                    || w.forbidden.contains(key(e)))
-                continue;
-            if (dist < best) {
-                at = i;
-                best = dist;
-            }
-        }
-        if (best == Integer.MAX_VALUE)
-            return null;
-        var keep = new ArrayList<Integer>();
-        for (int i = 0; i < at; i++)
-            keep.add(key(order.get(i)));
-        w.forbidden.addAll(keep);
-        var leg = key(order.get(at)) == cursor ? new ArrayList<>(Collections.singletonList(cursor))
-                : w.route(key(order.get(at)), cursor, building);
-        w.forbidden.removeAll(keep);
-        if (leg == null)
-            return null;
-        keep.addAll(leg);
-        if (reverse)
-            Collections.reverse(keep);
-        return keep;
-    }
 
     public boolean changesManual() {
         if (base.manual.isEmpty() || path.isEmpty() || branch || !endpoint && handoff == null)
@@ -631,7 +476,7 @@ public final class ConveyorEdit {
     public int approachDirection(Delivery ground) {
         int cursor = pack(ground.x, ground.y);
         var w = routingWindow(ground, first.x, first.y, ground.x, ground.y);
-        var tiles = endpoint ? reconnect(w, cursor, false, false) : null;
+        var tiles = endpoint ? w.reconnect(cursor, false, false) : null;
         if (tiles == null)
             tiles = w.route(key(first), cursor, false);
         if (tiles == null || tiles.size() < 2)
@@ -739,20 +584,7 @@ public final class ConveyorEdit {
                 return !path.isEmpty();
             }
         }
-        // Failed previews can leave provisional crossings and pickups behind.
-        joined = false;
-        researchHint = null;
-        patch = null;
-        restored = null;
-        boundary = Collections.emptyList();
-        mergedAt = null;
-        redirected.clear();
-        junctions.clear();
-        retained.clear();
-        rejection = null;
-        target = dest;
-        path = Collections.emptyList();
-        devices = Collections.emptyList();
+        resetPreview(dest);
         if (dest == null || version != mod.HeatmapGenerator.changeVersion()
                 || dest.rotation < 0 && dest.building == null)
             return reject("invalid-target");
@@ -795,36 +627,57 @@ public final class ConveyorEdit {
         boolean receiving = receiverAt(dest.x, dest.y);
         if (dest.inlet && !receiving)
             return reject("blocked-merge");
-        if (receiving) {
-            var route = routingWindow(dest, Point2.x(from), Point2.y(from), dest.x, dest.y);
-            if (branch && (cursor == next(origin)
-                    || base.forks.getOrDefault(from, Collections.emptyList()).contains(cursor)
-                    || base.parkedLinks().contains(from) || !edges.containsKey(next(origin))))
-                return reject("inactive-or-terminal");
-            route.forbidden.add(next(receiver));
-            if (branch)
-                route.forbidden.add(next(origin));
-            int goal = cursor;
-            if (dest.inlet) {
-                goal = near(cursor, (dest.rotation + 2) % 4);
-                if (route.forbidden.contains(goal) || goal != from && !free(goal))
-                    return reject("blocked-merge");
-                route.forbidden.add(cursor);
-            }
-            if (extending && !free(from))
-                return reject("occupied-waypoint");
-            var leg = endpoint && !extending ? reconnect(route, goal, false, false)
-                    : from == goal ? new ArrayList<>(Collections.singletonList(from))
-                            : route.route(from, goal, false, !extending);
-            if (leg == null)
-                return reject("no-route");
-            if (dest.inlet)
-                leg.add(cursor);
-            if (leg.size() < 2 || next(receiver) == leg.get(leg.size() - 2)
-                    || !validateDevices(leg, from, false, route))
+        if (receiving)
+            return routeMerge(dest, from, cursor, receiver);
+        return routeSegment(dest, cursor, from, end, moving, receiver);
+    }
+
+    private void resetPreview(Delivery dest) {
+        // Failed previews can leave provisional crossings and pickups behind.
+        joined = false;
+        patch = null;
+        restored = null;
+        boundary = Collections.emptyList();
+        mergedAt = null;
+        redirected.clear();
+        junctions.clear();
+        retained.clear();
+        rejection = null;
+        target = dest;
+        path = Collections.emptyList();
+        devices = Collections.emptyList();
+    }
+
+    private boolean routeMerge(Delivery dest, int from, int cursor, Link receiver) {
+        var route = routingWindow(dest, Point2.x(from), Point2.y(from), dest.x, dest.y);
+        if (branch && (cursor == next(origin) || base.forks.getOrDefault(from, Collections.emptyList()).contains(cursor)
+                || base.parkedLinks().contains(from) || !edges.containsKey(next(origin))))
+            return reject("inactive-or-terminal");
+        route.forbidden.add(next(receiver));
+        if (branch)
+            route.forbidden.add(next(origin));
+        int goal = cursor;
+        if (dest.inlet) {
+            goal = near(cursor, (dest.rotation + 2) % 4);
+            if (route.forbidden.contains(goal) || goal != from && !free(goal))
                 return reject("blocked-merge");
-            return join(leg);
+            route.forbidden.add(cursor);
         }
+        if (extending && !free(from))
+            return reject("occupied-waypoint");
+        var leg = endpoint && !extending ? route.reconnect(goal, false, false)
+                : from == goal ? new ArrayList<>(Collections.singletonList(from))
+                        : route.route(from, goal, false, !extending);
+        if (leg == null)
+            return reject("no-route");
+        if (dest.inlet)
+            leg.add(cursor);
+        if (leg.size() < 2 || next(receiver) == leg.get(leg.size() - 2) || !validateDevices(leg, from, false, route))
+            return reject("blocked-merge");
+        return join(leg);
+    }
+
+    private boolean routeSegment(Delivery dest, int cursor, int from, int end, boolean moving, Link receiver) {
         if (moving && !dest.valid(MiningDemand.item(base.graph().resource), base.input.belt))
             return reject("invalid-discharge");
         boolean shifting = sliding();
@@ -876,7 +729,7 @@ public final class ConveyorEdit {
             if (tiles == null)
                 return BeltSplice.fallback(this, cursor) || reject("blocked-slide");
         } else if (moving) {
-            tiles = endpoint && !extending ? reconnect(w, cursor, false, dest.rotation < 0) : null;
+            tiles = endpoint && !extending ? w.reconnect(cursor, false, dest.rotation < 0) : null;
             if (tiles == null)
                 tiles = w.route(from, cursor, dest.rotation < 0, !extending);
             if (tiles == null)
@@ -886,7 +739,7 @@ public final class ConveyorEdit {
             if (branch && tiles.size() < 3)
                 return reject("short-branch");
         } else {
-            tiles = throughWaypoint(w, from, cursor, end);
+            tiles = w.throughWaypoint(from, cursor, end);
             if (tiles == null)
                 return reject("waypoint-unreachable");
             // Junctions and priority blocks depend on the incoming direction.
@@ -901,8 +754,6 @@ public final class ConveyorEdit {
             result.add(new int[] { Point2.x(p), Point2.y(p), Point2.x(n), Point2.y(n),
                     moving && i + 2 == tiles.size() ? 1 : 0, junctions.contains(p) ? 2 : 0 });
         }
-        if (!extending)
-            checkJunctionShortcut(dest, tiles, x, y, ex, ey, from);
         if (shifting && !selectPreviewRun(result))
             return false;
         path = Collections.unmodifiableList(result);
@@ -943,40 +794,6 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Research hints cannot invalidate a legal preview.
-    private void checkJunctionShortcut(Delivery dest, List<Integer> tiles, int x, int y, int ex, int ey, int from) {
-        if (endpoint && dest.rotation >= 0 && !Blocks.junction.unlockedNowHost()
-                && Blocks.junction.environmentBuildable() && !Blocks.junction.isBanned()
-                && tiles.size() > Math.abs(x - ex) + Math.abs(y - ey) + 2) {
-            for (boolean horizontal : new boolean[] { true, false }) {
-                List<Integer> candidate = new ArrayList<>();
-                candidate.add(from);
-                if (!line(candidate, horizontal ? ex : x, horizontal ? y : ey) || !line(candidate, ex, ey))
-                    continue;
-                int crossings = 0;
-                for (int i = 1; i < candidate.size() - 1; i++) {
-                    int p = candidate.get(i);
-                    if (free(p))
-                        continue;
-                    Link cross = edges.get(p), input = incoming.get(p);
-                    if (cross == null || input == null || cross.kind != 0 || fixed.contains(p) || rim.contains(p)
-                            || !edges.containsKey(next(cross)) || cross.tx - input.x != 2 * (cross.tx - cross.x)
-                            || cross.ty - input.y != 2 * (cross.ty - cross.y)
-                            || candidate.get(i + 1) - p != p - candidate.get(i - 1)
-                            || (cross.x == cross.tx) == (Point2.x(candidate.get(i + 1)) == cross.x)) {
-                        crossings = -1;
-                        break;
-                    }
-                    crossings++;
-                }
-                if (crossings > 0) {
-                    researchHint = "Junction research may shorten this crossing";
-                    break;
-                }
-            }
-        }
-    }
-
     // Slides validate crossings when reconnecting the anchors.
     boolean validateDevices(List<Integer> tiles, int from, boolean shifting, EditRoutingWindow w) {
         if (branch) {
@@ -1002,44 +819,6 @@ public final class ConveyorEdit {
                 junctions.add(p);
             }
         return true;
-    }
-
-    private List<Integer> throughWaypoint(EditRoutingWindow w, int from, int cursor, int end) {
-        List<Integer> tiles;
-        tiles = null;
-        if (handoff != null && first == origin) {
-            w.forbidden.add(from);
-            tiles = reconnect(w, cursor, true, false);
-            if (tiles != null) {
-                tiles.add(end);
-                w.forbidden.clear();
-                w.forbidden.addAll(tiles);
-                var head = w.route(from, cursor, false);
-                if (head == null)
-                    tiles = null;
-                else
-                    tiles.addAll(0, head.subList(0, head.size() - 1));
-            }
-        }
-        for (int pass = 0, tries = tiles == null ? 2 : 0; pass < tries; pass++) {
-            w.forbidden.clear();
-            int a = pass == 0 ? from : end, b = pass == 0 ? end : from;
-            w.forbidden.add(b);
-            var leg = w.route(a, cursor, false);
-            if (leg == null)
-                continue;
-            w.forbidden.clear();
-            w.forbidden.addAll(leg);
-            var tail = w.route(cursor, b, false);
-            if (tail == null)
-                continue;
-            leg.addAll(tail.subList(1, tail.size()));
-            if (pass == 1)
-                Collections.reverse(leg);
-            if (tiles == null || leg.size() < tiles.size())
-                tiles = leg;
-        }
-        return tiles;
     }
 
     public mindustry.type.Item filter;

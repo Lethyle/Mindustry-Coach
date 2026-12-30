@@ -86,6 +86,14 @@ public final class MiningLayout {
         return cached;
     }
 
+    private EditTopology topology;
+
+    EditTopology editTopology() {
+        if (topology == null || topology.graph != graph() || topology.forks != forks)
+            topology = new EditTopology(this, forks);
+        return topology;
+    }
+
     public mod.planning.layout.FlowEstimate evaluation;
 
     public static final class Edit {
@@ -265,14 +273,6 @@ public final class MiningLayout {
 
     public int exports() {
         return (int) graph().outputs.stream().filter(o -> o.exit.kind >= 0).count();
-    }
-
-    public int minimumExports() {
-        if (lanes > 0)
-            return lanes;
-        double supply = graph().outputs.stream().filter(o -> o.exit.kind >= 0).mapToDouble(o -> o.exit.flow).sum()
-                + overload;
-        return input.beltRate <= 0 ? 0 : (int) Math.ceil((supply - .00001) / input.beltRate);
     }
 
     public int lanes;

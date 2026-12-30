@@ -10,6 +10,7 @@ import arc.math.geom.Point2;
 import java.util.*;
 import mindustry.content.Blocks;
 import mod.planning.layout.*;
+import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
 
 final class EditRoutingWindow extends LayoutGrid {
@@ -93,5 +94,75 @@ final class EditRoutingWindow extends LayoutGrid {
         }
         Collections.reverse(result);
         return result;
+    }
+
+    List<Integer> reconnect(int cursor, boolean reverse, boolean building) {
+        var order = new ArrayList<>(edit.replaced);
+        if (reverse)
+            Collections.reverse(order);
+        int best = Integer.MAX_VALUE, at = 0;
+        for (int i = 0; i < order.size(); i++) {
+            Link e = order.get(i);
+            int dist = Math.abs(e.x - Point2.x(cursor)) + Math.abs(e.y - Point2.y(cursor));
+            if (e.x <= left || e.y <= bottom || e.x >= left + width - 1 || e.y >= bottom + height - 1
+                    || forbidden.contains(ConveyorEdit.key(e)))
+                continue;
+            if (dist < best) {
+                at = i;
+                best = dist;
+            }
+        }
+        if (best == Integer.MAX_VALUE)
+            return null;
+        var keep = new ArrayList<Integer>();
+        for (int i = 0; i < at; i++)
+            keep.add(ConveyorEdit.key(order.get(i)));
+        forbidden.addAll(keep);
+        var leg = ConveyorEdit.key(order.get(at)) == cursor ? new ArrayList<>(Collections.singletonList(cursor))
+                : route(ConveyorEdit.key(order.get(at)), cursor, building);
+        forbidden.removeAll(keep);
+        if (leg == null)
+            return null;
+        keep.addAll(leg);
+        if (reverse)
+            Collections.reverse(keep);
+        return keep;
+    }
+
+    List<Integer> throughWaypoint(int from, int cursor, int end) {
+        List<Integer> tiles = null;
+        if (edit.handoff != null && edit.first == edit.origin) {
+            forbidden.add(from);
+            tiles = reconnect(cursor, true, false);
+            if (tiles != null) {
+                tiles.add(end);
+                forbidden.clear();
+                forbidden.addAll(tiles);
+                var head = route(from, cursor, false);
+                if (head == null)
+                    tiles = null;
+                else
+                    tiles.addAll(0, head.subList(0, head.size() - 1));
+            }
+        }
+        for (int pass = 0, tries = tiles == null ? 2 : 0; pass < tries; pass++) {
+            forbidden.clear();
+            int a = pass == 0 ? from : end, b = pass == 0 ? end : from;
+            forbidden.add(b);
+            var leg = route(a, cursor, false);
+            if (leg == null)
+                continue;
+            forbidden.clear();
+            forbidden.addAll(leg);
+            var tail = route(cursor, b, false);
+            if (tail == null)
+                continue;
+            leg.addAll(tail.subList(1, tail.size()));
+            if (pass == 1)
+                Collections.reverse(leg);
+            if (tiles == null || leg.size() < tiles.size())
+                tiles = leg;
+        }
+        return tiles;
     }
 }
