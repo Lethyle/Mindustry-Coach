@@ -137,18 +137,20 @@ public final class OverlaySettings {
                     }).padBottom(12).row();
                     table.add("[accent]Controls").padBottom(6).row();
                     float available = Core.graphics.getWidth() / Scl.scl() - 92;
-                    int columns = available >= 1000 ? 3 : available >= 680 ? 2 : 1;
+                    int columns = available >= 1570 ? 4 : available >= 830 ? 2 : 1;
                     table.table(keys -> {
-                        int rows = (controls.length + columns - 1) / columns;
-                        for (int col = 0; col < columns; col++) {
-                            int start = col * rows;
+                        for (int i = 0; i < controls.length; i++) {
+                            int col = i % columns;
+                            if (i > 0 && col == 0)
+                                keys.row();
+                            ControlGroup section = controls[i];
                             keys.table(group -> {
-                                for (int i = start; i < Math.min(start + rows, controls.length); i++) {
-                                    group.add("[lightgray]" + controls[i][0]).left().padRight(10).padTop(3)
-                                            .padBottom(3);
-                                    group.add(controls[i][1]).left().row();
+                                group.add("[accent]" + section.title).colspan(2).left().padBottom(5).row();
+                                for (String[] row : section.rows) {
+                                    group.add(row[0]).left().padRight(16).padTop(3).padBottom(3);
+                                    group.add("[lightgray]" + row[1]).left().row();
                                 }
-                            }).top().pad(0, 8, 6, 8);
+                            }).top().left().pad(6, col == 0 ? 0 : 52, 12, 0);
                         }
                     }).row();
                 }
@@ -162,14 +164,30 @@ public final class OverlaySettings {
         });
     }
 
-    private static final String[][] controls = { { "Ctrl+P", "Select vein" }, { "Backtick", "Recall toolbar" },
-            { "Esc", "Cancel drag" }, { "Ctrl+Z", "Undo edit" }, { "Ctrl+Y", "Redo edit" },
-            { "Drag belt", "Move segment" }, { "Shift+drag", "Keep corners" }, { "Alt+drag", "Route via tile" },
-            { "Drag bridge end", "Move bridge" }, { "Click junction", "Restore belt if isolated" },
-            { "Ctrl+drag", "Add branch" }, { "Ctrl+click", "Pick branch block" },
-            { "Click branch", "Change block or filter" }, { "Right-click end", "Remove branch" },
-            { "Drag diamond", "Move output" }, { "Drag square", "Move destination" }, { "Click output", "Pin flow" },
-            { "Shift+click", "Group outputs" } };
+    private static final class ControlGroup {
+        final String title;
+        final String[][] rows;
+
+        ControlGroup(String title, String[][] rows) {
+            this.title = title;
+            this.rows = rows;
+        }
+    }
+
+    private static final ControlGroup[] controls = {
+            new ControlGroup("Planner basics",
+                    new String[][] { { "Select vein", "Ctrl+P" }, { "Recall toolbar", "Backtick" },
+                            { "Cancel drag", "Esc" }, { "Undo edit", "Ctrl+Z" }, { "Redo edit", "Ctrl+Y" } }),
+            new ControlGroup("Conveyors",
+                    new String[][] { { "Move segment", "Drag belt" }, { "Keep corners", "Shift+drag" },
+                            { "Route via tile", "Alt+drag" }, { "Move bridge", "Drag bridge end" },
+                            { "Restore belt if isolated", "Click junction" } }),
+            new ControlGroup("Branches",
+                    new String[][] { { "Add branch", "Ctrl+drag" }, { "Pick branch block", "Ctrl+click" },
+                            { "Change block or filter", "Click branch" }, { "Remove branch", "Right-click end" } }),
+            new ControlGroup("Outputs and flow",
+                    new String[][] { { "Move output", "Drag diamond" }, { "Move destination", "Drag square" },
+                            { "Pin flow", "Click output" }, { "Group outputs", "Shift+click" } }) };
 
     static void cycle(int d) {
         Core.settings.put(FLOW, modes[Math.floorMod(mode() + d, modes.length)]);
