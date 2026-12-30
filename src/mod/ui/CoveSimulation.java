@@ -21,9 +21,11 @@ final class CoveSimulation {
     final int left, bottom, columns, rows;
     final float originX, originY, worldWidth, worldHeight;
 
+    private static final byte[] source = Vars.mods.getMod(mod.TileDetection.class).root.child("preview")
+            .child("cove.bin").readBytes();
+
     private static java.io.DataInputStream data() {
-        return new java.io.DataInputStream(
-                Vars.mods.getMod(mod.TileDetection.class).root.child("preview/cove.bin").read(4096));
+        return new java.io.DataInputStream(new java.io.ByteArrayInputStream(source));
     }
 
     static float aspect() {
