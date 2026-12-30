@@ -60,10 +60,17 @@ public final class OverlaySettings {
                 public void add(SettingsTable table) {
                     table.table(layout -> {
                         float aspect = CoveSimulation.aspect();
-                        float available = Core.graphics.getWidth() / Scl.scl() - 92;
+                        int width = Core.graphics.getWidth(), height = Core.graphics.getHeight();
+                        float scale = Scl.scl();
+                        layout.update(() -> {
+                            if (width != Core.graphics.getWidth() || height != Core.graphics.getHeight()
+                                    || scale != Scl.scl())
+                                table.rebuild();
+                        });
+                        float available = width / scale - 92;
                         boolean stack = available < 740;
                         float w = Math.min(stack ? available : available - 290,
-                                Math.max(420, (Core.graphics.getHeight() / Scl.scl() - 324) * aspect));
+                                Math.max(420, (height / scale - 324) * aspect));
                         layout.table(left -> {
                             left.add(preview).size(w, w / aspect).pad(7).row();
                             left.table(tabs -> {
