@@ -26,7 +26,9 @@ final class CovePlan {
         return Point2.pack(c.x, c.y);
     }
 
-    CovePlan(CoveSimulation sample) {
+    final CoveSimulation sample = new CoveSimulation();
+
+    CovePlan() {
         sample.measure();
         var n = new FlowLabels.Network();
         n.rates = new IdentityHashMap<>();
@@ -61,6 +63,10 @@ final class CovePlan {
                 n.crossings.add(k);
         }
         labels.prepare(n);
+    }
+
+    void prepareFont() {
+        labels.prepareDigits();
     }
 
     private static float port(Cell c, int side) {

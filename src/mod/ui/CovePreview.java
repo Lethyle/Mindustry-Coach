@@ -7,6 +7,9 @@
 package mod.ui;
 
 import arc.Core;
+import arc.util.Log;
+import mindustry.Vars;
+import java.util.concurrent.CompletableFuture;
 import arc.graphics.*;
 import arc.graphics.g2d.*;
 import arc.graphics.gl.FrameBuffer;
@@ -29,8 +32,10 @@ import static arc.math.geom.Geometry.*;
 final class CovePreview extends Element {
     boolean built;
     int hover = -1;
-    private CoveSimulation map, scene;
+    private CoveSimulation scene;
     private CovePlan plan;
+    private CompletableFuture<CovePlan> measurement;
+    private boolean opened;
     private FrameBuffer frame;
     private SpriteCache terrain;
     private int landLayer, rockLayer, waterLayer;
@@ -43,6 +48,80 @@ final class CovePreview extends Element {
     private float time;
     private final Mat projection = new Mat(), transform = new Mat(), identity = new Mat();
     private static final Color sandDust = Color.valueOf("ffe6ba");
+
+    private void prepareWaves() {
+        if (waves == null)
+            waves = new arc.graphics.gl.Shader(Core.files.internal("shaders/screenspace.vert"),
+                    Core.files.internal("shaders/water.frag")) {
+                public void apply() {
+                    setUniformf("u_resolution", scene.columns * mindustry.Vars.tilesize,
+                            scene.rows * mindustry.Vars.tilesize);
+                    setUniformf("u_campos", scene.originX * mindustry.Vars.tilesize,
+                            scene.originY * mindustry.Vars.tilesize);
+                    setUniformf("u_time", time * 60);
+                }
+            };
+    }
+
+    private void prepareClouds() {
+        if (clouds == null) {
+            Texture noise = new Texture(Core.files.internal("sprites/clouds.png"));
+            noise.setFilter(Texture.TextureFilter.linear);
+            noise.setWrap(Texture.TextureWrap.repeat);
+            clouds = new TextureRegion(noise);
+        }
+    }
+
+    void preload() {
+        if (opened || !Vars.state.isMenu() || Vars.ui.loadfrag.shown())
+            return;
+        try {
+            preloadNext();
+        } catch (RuntimeException error) {
+            Log.warn("Coach preview preload skipped: @", error);
+            measurement = null;
+        }
+    }
+
+    private void preloadNext() {
+        if (plan == null && measurement == null) {
+            measurement = CompletableFuture.supplyAsync(CovePlan::new, Vars.mainExecutor);
+            FlowLabels.preloadDigits();
+        } else if (plan == null && measurement.isDone() && FlowLabels.digitsReady()) {
+            finishPlan();
+            plan.prepareFont();
+        } else if (waves == null && Core.settings.getBool("animatedwater", true)) {
+            prepareWaves();
+        } else if (clouds == null && Core.settings.getBool("effects", true)
+                && Core.settings.getBool("showweather", true)) {
+            prepareClouds();
+        } else if (plan != null) {
+            scene = plan.sample;
+            try {
+                if (terrain == null)
+                    cacheTerrain();
+                else if (planShadows == null)
+                    planShadows = shadows(false, false);
+                else if (builtShadows == null)
+                    builtShadows = shadows(true, false);
+                else if (darkness == null)
+                    darkness = shadows(false, true);
+                else
+                    return;
+            } finally {
+                scene = null;
+            }
+        }
+        Core.app.post(this::preload);
+    }
+
+    private void finishPlan() {
+        if (measurement == null || measurement.isCompletedExceptionally())
+            plan = new CovePlan();
+        else
+            plan = measurement.join();
+        measurement = null;
+    }
 
     void show(boolean value) {
         if (!value && built && scene != null)
@@ -93,11 +172,10 @@ final class CovePreview extends Element {
     public void draw() {
         if (!mindustry.Vars.ui.settings.isShown())
             return;
-        if (map == null) {
-            map = new CoveSimulation();
-            plan = new CovePlan(map);
-        }
-        scene = map;
+        opened = true;
+        if (plan == null)
+            finishPlan();
+        scene = plan.sample;
         if (built || time > 0)
             scene.prepare(built);
         float delta = Math.min(.1f, Core.graphics.getDeltaTime());
@@ -309,16 +387,7 @@ final class CovePreview extends Element {
             if (sea == null) {
                 sea = new FrameBuffer(frame.getWidth(), frame.getHeight());
 
-                waves = new arc.graphics.gl.Shader(Core.files.internal("shaders/screenspace.vert"),
-                        Core.files.internal("shaders/water.frag")) {
-                    public void apply() {
-                        setUniformf("u_resolution", scene.columns * mindustry.Vars.tilesize,
-                                scene.rows * mindustry.Vars.tilesize);
-                        setUniformf("u_campos", scene.originX * mindustry.Vars.tilesize,
-                                scene.originY * mindustry.Vars.tilesize);
-                        setUniformf("u_time", time * 60);
-                    }
-                };
+                prepareWaves();
             }
             if (sea.getWidth() != frame.getWidth() || sea.getHeight() != frame.getHeight() || !waterReady) {
                 sea.resize(frame.getWidth(), frame.getHeight());
@@ -446,12 +515,7 @@ final class CovePreview extends Element {
     private void cloudShadows() {
         if (!Core.settings.getBool("effects", true) || !Core.settings.getBool("showweather", true))
             return;
-        if (clouds == null) {
-            Texture noise = new Texture(Core.files.internal("sprites/clouds.png"));
-            noise.setFilter(Texture.TextureFilter.linear);
-            noise.setWrap(Texture.TextureWrap.repeat);
-            clouds = new TextureRegion(noise);
-        }
+        prepareClouds();
         float w = scene.worldWidth, h = scene.worldHeight;
         float u = -time * .023f, v = -time * .006f;
         clouds.set(u, v, u + 1f, v + h / w);

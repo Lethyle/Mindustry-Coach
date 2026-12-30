@@ -56,6 +56,8 @@ public final class OverlaySettings {
         Vars.ui.settings.addCategory("Mindustry Coach", Icon.hammer, t -> {
             CovePreview preview = new CovePreview();
             Vars.ui.settings.hidden(preview::close);
+            arc.Events.on(mindustry.game.EventType.DisposeEvent.class, event -> preview.close());
+            arc.util.Time.runTask(60f, preview::preload);
             t.pref(new SettingsTable.Setting(STYLE) {
                 public void add(SettingsTable table) {
                     table.table(layout -> {
