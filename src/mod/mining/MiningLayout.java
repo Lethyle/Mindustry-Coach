@@ -312,6 +312,7 @@ public final class MiningLayout {
         route.direction = direction;
         route.destination = destination;
         route.transport = transport;
+        route.deliveryOnly = deliveryOnly;
         route.lanes = lanes;
         route.strategy = strategy;
         route.vein = vein;

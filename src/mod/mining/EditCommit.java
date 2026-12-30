@@ -71,7 +71,6 @@ final class EditCommit {
             m.terminals = Collections.unmodifiableMap(targets);
         }
         if (edit.extending) {
-            m.deliveryOnly = edit.base.deliveryOnly;
             int exit = key(edit.origin);
             var parked = new LinkedHashSet<>(m.reserved);
             parked.remove(exit);

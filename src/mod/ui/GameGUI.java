@@ -278,7 +278,8 @@ public class GameGUI implements InputProcessor {
             if (!hints.visible)
                 return;
             hints.pack();
-            hints.setPosition(Core.scene.getWidth() / 2f, Core.scene.getHeight() - Scl.scl(70), arc.util.Align.top);
+            HudPlacement.place(hints, (Core.scene.getWidth() - hints.getWidth()) / 2f,
+                    Core.scene.getHeight() - Scl.scl(70) - hints.getHeight());
         });
         root.addChild(hints);
         root.visible(() -> Vars.ui.hudfrag.shown && !Vars.state.isMenu());
@@ -641,7 +642,8 @@ public class GameGUI implements InputProcessor {
                     java.util.Collections.singleton(arc.math.geom.Point2.pack(e.x, e.y)));
     }
 
-    // World changes invalidate clearance. A different draft invalidates the gesture.
+    // World changes invalidate clearance. A different draft invalidates the
+    // gesture.
     private mod.mining.MiningLayout hoverLayout;
     private mod.mining.ConveyorEdit hoverEdit;
     private long hoverVersion;

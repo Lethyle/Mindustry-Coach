@@ -34,7 +34,11 @@ final class PlanToolbar {
         HeatmapGenerator.variant(Math.floorMod(current.options.indexOf(current) + delta, current.options.size()));
     }
 
-    private void arrow(Table row, TextureRegionDrawable icon, int delta) {
+    private void arrow(Table row, int delta) {
+        var region = new arc.graphics.g2d.TextureRegion(Icon.leftOpen.getRegion());
+        if (delta > 0)
+            region.flip(true, false);
+        var icon = new TextureRegionDrawable(region);
         var button = row.button(icon, PlannerButtons.icon, 18, () -> move(delta)).size(42)
                 .disabled(b -> HeatmapGenerator.layout.options.size() < 2).get();
         button.margin(0);
@@ -170,13 +174,13 @@ final class PlanToolbar {
             }).width(44).disabled(b -> layout.deliveryOnly).tooltip("Change conveyor").get();
             if (belts)
                 drillButton = button;
-            arrow(row, Icon.leftOpen, -1);
+            arrow(row, -1);
             row.table(Styles.black3,
                     number -> number.add(layout.plan == null ? "-"
                             : "[accent]" + (layout.options.indexOf(layout) + 1) + "[] / " + layout.options.size())
                             .width(68).labelAlign(arc.util.Align.center))
                     .height(42);
-            arrow(row, Icon.rightOpen, 1);
+            arrow(row, 1);
             bridge = row.button(new TextureRegionDrawable(mindustry.content.Blocks.itemBridge.uiIcon),
                     PlannerButtons.toggle, 26, () -> {
                         catalog.bridges = !catalog.bridges;
@@ -330,7 +334,7 @@ final class PlanToolbar {
         if (hud.drillMenu.visible) {
             hud.drillMenu.pack();
             var point = drillButton.localToStageCoordinates(arc.util.Tmp.v1.setZero());
-            hud.drillMenu.setPosition(Mathf.clamp(point.x, 0, sw - hud.drillMenu.getWidth()),
+            HudPlacement.place(hud.drillMenu, Mathf.clamp(point.x, 0, sw - hud.drillMenu.getWidth()),
                     point.y + drillButton.getHeight() + Scl.scl(6));
         }
     }

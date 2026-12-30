@@ -20,8 +20,15 @@ final class HudPlacement {
     private boolean draggingToolbar;
     private float dragCenterX, dragCenterY;
 
-    // Arc still hit-tests hover while a widget has touch focus.
     private final Table dragShield = new Table();
+
+    static void place(arc.scene.Element element, float x, float y) {
+        element.setPosition(pixel(element.x, x), pixel(element.y, y));
+    }
+
+    private static float pixel(float previous, float target) {
+        return previous == Math.round(previous) && Math.abs(target - previous) < .625f ? previous : Math.round(target);
+    }
 
     void endToolbarDrag() {
         holdingToolbar = draggingToolbar = false;
@@ -116,14 +123,15 @@ final class HudPlacement {
         return Math.max(0, ceiling);
     }
 
-    // The toolbar follows the pointer in stage coordinates until release, then uses its world anchor.
+    // The toolbar follows the pointer in stage coordinates until release, then uses
+    // its world anchor.
     void positionToolbar(Table toolbar, float sw, float sh) {
         if (toolbar.visible) {
             var pt = Core.camera.project(worldX, worldY);
             float x = (holdingToolbar ? dragCenterX : pt.x) - toolbar.getWidth() / 2;
             float y = holdingToolbar ? dragCenterY - toolbar.getHeight() / 2
                     : pt.y - (moved ? toolbar.getHeight() / 2 : toolbar.getHeight() + Scl.scl(14));
-            toolbar.setPosition(x, y);
+            place(toolbar, x, y);
             toolbar.visible = x < sw && y < sh && x + toolbar.getWidth() > 0 && y + toolbar.getHeight() > 0;
         }
     }

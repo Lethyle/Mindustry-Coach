@@ -303,7 +303,7 @@ final class PlanDebug {
                 label.setText(info);
                 bubble.pack();
             }
-            bubble.setPosition(
+            HudPlacement.place(bubble,
                     Math.max(0, Math.min(Core.input.mouseX() + 18, Core.graphics.getWidth() - bubble.getWidth())),
                     Math.max(0, Math.min(Core.input.mouseY() + 18, Core.graphics.getHeight() - bubble.getHeight())));
         }

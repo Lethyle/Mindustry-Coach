@@ -193,7 +193,7 @@ final class BranchControls {
             tooltip.getContainer().update(() -> {
                 var box = tooltip.getContainer();
                 var point = button.localToStageCoordinates(new arc.math.geom.Vec2(button.getWidth() / 2, 0));
-                box.setPosition(
+                HudPlacement.place(box,
                         arc.math.Mathf.clamp(point.x - box.getWidth() / 2, 0, Core.scene.getWidth() - box.getWidth()),
                         point.y >= box.getHeight() + 4 ? point.y - box.getHeight() - 4
                                 : point.y + button.getHeight() + 4);
@@ -209,7 +209,7 @@ final class BranchControls {
     void positionBranch() {
         if (orienting) {
             var center = Core.camera.project(dropX * Vars.tilesize, dropY * Vars.tilesize);
-            branchMenu.setPosition(center.x, center.y, arc.util.Align.center);
+            HudPlacement.place(branchMenu, center.x - branchMenu.getWidth() / 2, center.y - branchMenu.getHeight() / 2);
             return;
         }
         var e = renderer.gesture.origin;
@@ -217,7 +217,7 @@ final class BranchControls {
         float above = pt.y + Scl.scl(24), below = pt.y - Scl.scl(24) - branchMenu.getHeight();
         boolean upward = !selectingDevice && renderer.gesture.path().get(0)[3] > e.y;
         float y = upward && below >= 0 || above + branchMenu.getHeight() > Core.scene.getHeight() ? below : above;
-        branchMenu.setPosition(Mathf.clamp(pt.x - branchMenu.getWidth() / 2, 0,
+        HudPlacement.place(branchMenu, Mathf.clamp(pt.x - branchMenu.getWidth() / 2, 0,
                 Math.max(0, Core.scene.getWidth() - branchMenu.getWidth())), Math.max(0, y));
     }
 
