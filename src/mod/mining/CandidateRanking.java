@@ -139,6 +139,9 @@ final class CandidateRanking {
             throw new CancellationException();
         var belt = m.input.belt == null ? mindustry.content.Blocks.conveyor : m.input.belt;
         var graph = m.graph();
+        // Stop obsolete trials during long measurement windows, including parallel
+        // candidates.
+        entry.getValue().cancelled = m.input.cancelled;
         var result = FlowEstimate.completed(graph,
                 entry.getValue().measure(graph, ((mindustry.world.blocks.distribution.Conveyor) belt).speed),
                 entry.getValue().delivered);

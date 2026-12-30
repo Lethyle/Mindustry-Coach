@@ -30,7 +30,7 @@ public final class FlowForecast {
         public final float peak;
         public int first, full, starved;
         private int accepted;
-        private Industry.Process process;
+        private IndustryProcess process;
 
         public int inventoryFull() {
             return process == null ? 0 : process.storage.full;
@@ -205,6 +205,7 @@ public final class FlowForecast {
         private boolean initialized, turrets, connected;
         private int topology;
         private boolean engaging;
+        private IndustryDiscovery discovery;
 
         private static boolean engaging(ItemTurretBuild t) {
             return t.enabled && (t.isShooting() || t.wasShooting);
@@ -224,10 +225,21 @@ public final class FlowForecast {
             if (now < checked && (pending == null || !pending.result.finished))
                 return;
             checked = now + 100_000_000L;
+            if (discovery == null)
+                discovery = new IndustryDiscovery();
+            try {
+                poll(layout, now);
+            } finally {
+                // Undo checkpoints must not retain buildings from a previous world.
+                discovery.clear();
+            }
+        }
+
+        private void poll(MiningLayout layout, long now) {
+            var roots = discovery.roots;
+            var power = discovery.grids;
             int hash = mode.ordinal(), identity = 1;
             boolean shooting = false;
-            var power = new HashSet<mindustry.world.blocks.power.PowerGraph>();
-            var roots = new ArrayList<Building>();
             for (int[] link : layout.links) {
                 if (link[4] == 0)
                     continue;
@@ -236,7 +248,7 @@ public final class FlowForecast {
                 if (b != null)
                     roots.add(b);
             }
-            var live = Industry.discover(roots);
+            var live = discovery.collect(roots);
             boolean found = !live.isEmpty();
             for (var b : live) {
                 identity = 31 * identity + System.identityHashCode(b);
@@ -270,8 +282,9 @@ public final class FlowForecast {
                     hash = hash * 31 + t.totalAmmo;
                     hash = hash * 31 + Float.floatToIntBits(t.timeScale());
                     if (mode == Mode.Live) {
-                        shooting |= engaging(t);
-                        hash = hash * 31 + (engaging(t) ? 1 : 0);
+                        boolean active = engaging(t);
+                        shooting |= active;
+                        hash = hash * 31 + (active ? 1 : 0);
                     }
                 }
             }
@@ -322,6 +335,7 @@ public final class FlowForecast {
         }
 
         void reset() {
+            discovery = null;
             connected = turrets = false;
             shown = null;
             cancel();
