@@ -40,10 +40,12 @@ final class CoveSimulation {
     }
 
     final Seq<Cell> tiles = new Seq<>(), machinery = new Seq<>();
+    final Seq<Cell> conveyors = new Seq<>(), bridges = new Seq<>(), bridgeEnds = new Seq<>(), buildings = new Seq<>(),
+            terminals = new Seq<>(), emitters = new Seq<>();
     int ticks;
     float remainder;
 
-    private PreviewFlow flow;
+    private final PreviewFlow flow;
 
     static final class Cell extends PreviewFlow.Node {
         int blend, sx = 1, sy = 1, mask, exits, inputs, bridgeDir;
@@ -181,6 +183,18 @@ final class CoveSimulation {
                 markDelivery(c);
             }
         for (Cell c : machinery) {
+            if (c.block == conveyor)
+                conveyors.add(c);
+            else
+                buildings.add(c);
+            if (c.block == itemBridge)
+                bridgeEnds.add(c);
+            if (c.link != null)
+                bridges.add(c);
+            if (c.terminal())
+                terminals.add(c);
+            if (c.block instanceof Drill || c.block == graphitePress)
+                emitters.add(c);
             c.feeder = c.delivery && feedsTurret(c);
             if (c.feeder)
                 for (int d = 0; d < 4; d++)
@@ -192,14 +206,23 @@ final class CoveSimulation {
                         }
                     }
         }
+        flow = new PreviewFlow(machinery);
     }
 
     void measure() {
-        new PreviewFlow(machinery).measure();
+        flow.measure();
+        flow.reset();
     }
 
-    void start() {
-        flow = new PreviewFlow(machinery);
+    void reset() {
+        flow.reset();
+        ticks = 0;
+        remainder = 0;
+    }
+
+    void prepare(boolean immediate) {
+        // Spread the same deterministic warmup over idle Plan frames.
+        flow.warmup(immediate ? Integer.MAX_VALUE : 120);
     }
 
     private static int direction(int dx, int dy) {

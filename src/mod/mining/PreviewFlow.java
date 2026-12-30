@@ -103,12 +103,15 @@ public final class PreviewFlow {
         }
     }
 
-    private final FlowNetwork net;
+    private final Spec[] specs;
+    private FlowNetwork net;
     private final Seq<? extends Node> nodes;
+
+    private static final int warmupTicks = 1800;
 
     public PreviewFlow(Seq<? extends Node> nodes) {
         this.nodes = nodes;
-        Spec[] specs = new Spec[nodes.size];
+        specs = new Spec[nodes.size];
         for (int i = 0; i < nodes.size; i++) {
             Node n = nodes.get(i);
             Spec spec = specs[i] = new Spec(n.block, n.x, n.y, n.dir);
@@ -122,8 +125,25 @@ public final class PreviewFlow {
             } else if (n.block instanceof ItemTurret || n.block instanceof GenericCrafter)
                 spec.localBuilding = n::consumer;
         }
-        net = new FlowNetwork(Vars.content.items(), specs);
-        net.advance(1800);
+    }
+
+    public void reset() {
+        net = null;
+        for (Node n : nodes) {
+            n.stock = n.delivered = n.count = 0;
+            n.progress = n.spin = 0;
+            java.util.Arrays.fill(n.lateral, 0f);
+        }
+    }
+
+    public void warmup(int budget) {
+        if (net == null)
+            net = new FlowNetwork(Vars.content.items(), specs);
+        if (net.tick >= warmupTicks)
+            return;
+        net.advance(Math.min(budget, warmupTicks - net.tick));
+        if (net.tick < warmupTicks)
+            return;
         for (int i = 0; i < nodes.size; i++) {
             Node n = nodes.get(i);
             Building b = net.nodes[i];
@@ -146,6 +166,7 @@ public final class PreviewFlow {
     }
 
     public void measure() {
+        warmup(warmupTicks);
         float speed = Float.POSITIVE_INFINITY;
         for (Building b : net.nodes)
             if (b instanceof Belt belt)

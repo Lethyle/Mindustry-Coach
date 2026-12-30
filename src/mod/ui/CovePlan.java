@@ -26,8 +26,7 @@ final class CovePlan {
         return Point2.pack(c.x, c.y);
     }
 
-    CovePlan() {
-        CoveSimulation sample = new CoveSimulation();
+    CovePlan(CoveSimulation sample) {
         sample.measure();
         var n = new FlowLabels.Network();
         n.rates = new IdentityHashMap<>();
@@ -121,10 +120,9 @@ final class CovePlan {
             }
         }
         Draw.color(span, alpha);
-        for (Cell c : scene.machinery)
-            if (c.block == itemBridge)
-                branches.bridge(left + (c.x - scene.originX) * s, bottom + (c.y - scene.originY) * s, s, c.bridgeDir,
-                        style, c.span());
+        for (Cell c : scene.bridgeEnds)
+            branches.bridge(left + (c.x - scene.originX) * s, bottom + (c.y - scene.originY) * s, s, c.bridgeDir, style,
+                    c.span());
         Draw.reset();
         labels.drawPreview(left - scene.originX * s, bottom - scene.originY * s, s,
                 new arc.math.geom.Rect(left, bottom, scene.columns * s, scene.rows * s));

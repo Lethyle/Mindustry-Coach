@@ -29,9 +29,12 @@ import static arc.math.geom.Geometry.*;
 final class CovePreview extends Element {
     boolean built;
     int hover = -1;
-    private CoveSimulation scene;
+    private CoveSimulation map, scene;
     private CovePlan plan;
     private FrameBuffer frame;
+    private SpriteCache terrain;
+    private int landLayer, rockLayer, waterLayer;
+    private TextureRegion clouds;
     private Bloom glow;
     private Texture planShadows, builtShadows, darkness;
     private FrameBuffer sea;
@@ -42,12 +45,18 @@ final class CovePreview extends Element {
     private static final Color sandDust = Color.valueOf("ffe6ba");
 
     void show(boolean value) {
-        if (value && !built)
-            scene = null;
+        if (!value && built && scene != null)
+            scene.reset();
         built = value;
     }
 
     void close() {
+        if (clouds != null)
+            clouds.texture.dispose();
+        clouds = null;
+        if (terrain != null)
+            terrain.dispose();
+        terrain = null;
         if (frame != null)
             frame.dispose();
         if (glow != null)
@@ -68,6 +77,8 @@ final class CovePreview extends Element {
         waves = null;
         frame = null;
         glow = null;
+        if (scene != null)
+            scene.reset();
         scene = null;
         time = 0;
         hover = -1;
@@ -82,13 +93,13 @@ final class CovePreview extends Element {
     public void draw() {
         if (!mindustry.Vars.ui.settings.isShown())
             return;
-        if (plan == null)
-            plan = new CovePlan();
-        if (scene == null) {
-            scene = new CoveSimulation();
-            if (built)
-                scene.start();
+        if (map == null) {
+            map = new CoveSimulation();
+            plan = new CovePlan(map);
         }
+        scene = map;
+        if (built || time > 0)
+            scene.prepare(built);
         float delta = Math.min(.1f, Core.graphics.getDeltaTime());
         time += delta;
         if (showBuilt())
@@ -121,6 +132,7 @@ final class CovePreview extends Element {
                 dust();
                 buildings();
                 atmosphere();
+                cloudShadows();
                 Draw.flush();
             } finally {
                 frame.end();
@@ -174,7 +186,7 @@ final class CovePreview extends Element {
         TextureRegion[] variants = b.variantRegions;
         TextureRegion r = variants == null || variants.length == 0 ? b.region
                 : variants[Mathf.randomSeed(Point2.pack(c.x, c.y), 0, variants.length - 1)];
-        Draw.rect(r, px(c), py(c), 32, 32);
+        terrain.add(r, px(c) - 16, py(c) - 16, 32, 32);
     }
 
     private final arc.struct.ObjectMap<Block, TextureRegion[][]> edges = new arc.struct.ObjectMap<>();
@@ -200,7 +212,7 @@ final class CovePreview extends Element {
                 parts = edge.split(edge.width / 3, edge.height / 3);
                 edges.put(other, parts);
             }
-            Draw.rect(parts[1 - dx][1 + dy], px(c), py(c), 32, 32);
+            terrain.add(parts[1 - dx][1 + dy], px(c) - 16, py(c) - 16, 32, 32);
         }
     }
 
@@ -240,7 +252,26 @@ final class CovePreview extends Element {
         }
     }
 
-    private void water() {
+    private void cacheTerrain() {
+        // Base, eight possible edge pieces, ore, scenery and water displacement margin.
+        terrain = new SpriteCache(scene.tiles.size * 12, false);
+        terrain.beginCache();
+        for (Cell c : scene.tiles) {
+            if (!((Floor) c.floor).isLiquid)
+                tile(c.floor, c);
+            else
+                shore(c, true);
+        }
+        for (Cell c : scene.tiles)
+            if (c.ore != air)
+                tile(c.ore, c);
+        landLayer = terrain.endCache();
+        terrain.beginCache();
+        for (Cell c : scene.tiles)
+            if (c.block == sandWall || c.block == sandBoulder || c.block == scrapWall)
+                tile(c.block, c);
+        rockLayer = terrain.endCache();
+        terrain.beginCache();
         for (Cell c : scene.tiles) {
             if (!((Floor) c.floor).isLiquid) {
                 // Water displacement samples horizontally beyond the last wet tile.
@@ -258,9 +289,20 @@ final class CovePreview extends Element {
             tile(c.floor, c);
             shore(c, false);
         }
+        waterLayer = terrain.endCache();
+    }
+
+    private void layer(int id) {
+        Draw.flush();
+        terrain.begin();
+        terrain.draw(id);
+        terrain.end();
     }
 
     private void landscape() {
+        if (terrain == null)
+            cacheTerrain();
+        terrain.setProjectionMatrix(Draw.proj());
         boolean animated = Core.settings.getBool("animatedwater", true);
         if (animated) {
             Draw.flush();
@@ -283,7 +325,7 @@ final class CovePreview extends Element {
                 sea.getTexture().setFilter(Texture.TextureFilter.nearest);
                 sea.begin(Color.clear);
                 try {
-                    water();
+                    layer(waterLayer);
                     Draw.flush();
                     waterReady = true;
                 } finally {
@@ -292,17 +334,9 @@ final class CovePreview extends Element {
             }
             Draw.blit(sea, waves);
         } else {
-            water();
+            layer(waterLayer);
         }
-        for (Cell c : scene.tiles) {
-            if (!((Floor) c.floor).isLiquid)
-                tile(c.floor, c);
-            else
-                shore(c, true);
-        }
-        for (Cell c : scene.tiles)
-            if (c.ore != air)
-                tile(c.ore, c);
+        layer(landLayer);
         if (showBuilt() && builtShadows == null)
             builtShadows = shadows(true, false);
         if (!showBuilt() && planShadows == null)
@@ -311,9 +345,7 @@ final class CovePreview extends Element {
         Draw.rect(Draw.wrap(showBuilt() ? builtShadows : planShadows), scene.worldWidth / 2, scene.worldHeight / 2,
                 scene.worldWidth, scene.worldHeight);
         Draw.shader();
-        for (Cell c : scene.tiles)
-            if (c.block == sandWall || c.block == sandBoulder || c.block == scrapWall)
-                tile(c.block, c);
+        layer(rockLayer);
         if (darkness == null)
             darkness = shadows(false, true);
         Draw.shader(mindustry.graphics.Shaders.darkness);
@@ -327,10 +359,8 @@ final class CovePreview extends Element {
         if (built)
             drawConveyors();
         boolean status = Core.settings.getBool("blockstatus");
-        for (Cell c : scene.machinery) {
+        for (Cell c : built ? scene.buildings : scene.terminals) {
             Block b = c.block;
-            if (b == conveyor || (!built && !c.terminal()))
-                continue;
             float cx = px(c) + b.offset * 4, cy = py(c) + b.offset * 4, s = b.size * 32;
             if (b instanceof Drill d) {
                 Draw.rect(d.region, cx, cy, s, s);
@@ -354,8 +384,8 @@ final class CovePreview extends Element {
                 float tx = cx + s / 2 - 9, ty = cy - s / 2 + 9;
                 Draw.color(Color.darkGray);
                 Fill.square(tx, ty, 7, 45);
-                Draw.color(c.turret() ? (c.stock == 0 ? Color.scarlet : Color.orange)
-                        : b == graphitePress && c.stock < 2 ? Color.scarlet : Color.lime);
+                Draw.color(c.turret() ? (!built || c.stock == 0 ? Color.scarlet : Color.orange)
+                        : b == graphitePress && (!built || c.stock < 2) ? Color.scarlet : Color.lime);
                 Fill.square(tx, ty, 4.5f, 45);
                 Draw.reset();
             }
@@ -365,42 +395,38 @@ final class CovePreview extends Element {
     }
 
     private void drawConveyors() {
-        for (Cell c : scene.machinery)
-            if (c.block == conveyor) {
-                Conveyor belt = (Conveyor) c.block;
-                int index = c.count == 3 ? 0 : (int) (scene.ticks * belt.speed * 8) % 4;
-                Draw.rect(belt.regions[c.blend][index], px(c), py(c), 32 * c.sx, 32 * c.sy, c.dir * 90);
+        for (Cell c : scene.conveyors) {
+            Conveyor belt = (Conveyor) c.block;
+            int index = c.count == 3 ? 0 : (int) (scene.ticks * belt.speed * 8) % 4;
+            Draw.rect(belt.regions[c.blend][index], px(c), py(c), 32 * c.sx, 32 * c.sy, c.dir * 90);
+        }
+        for (Cell c : scene.conveyors) {
+            for (int i = 0; i < c.count; i++) {
+                float p = (c.distance[i] - .5f) * 32;
+                int dir = c.dir;
+                float side = c.lateral[i] * 16f, size = 5f * 32 / mindustry.Vars.tilesize;
+                Draw.rect(c.cargo[i].fullIcon, px(c) + p * d4x(dir) - side * d4y(dir),
+                        py(c) + p * d4y(dir) + side * d4x(dir), size, size);
             }
-        for (Cell c : scene.machinery)
-            if (c.block == conveyor) {
-                for (int i = 0; i < c.count; i++) {
-                    float p = (c.distance[i] - .5f) * 32;
-                    int dir = c.dir;
-                    float side = c.lateral[i] * 16f, size = 5f * 32 / mindustry.Vars.tilesize;
-                    Draw.rect(c.cargo[i].fullIcon, px(c) + p * d4x(dir) - side * d4y(dir),
-                            py(c) + p * d4y(dir) + side * d4x(dir), size, size);
-                }
-            }
+        }
     }
 
     private void drawBridges() {
         float opacity = Core.settings.getInt("bridgeopacity", 100) / 100f;
-        for (Cell c : scene.machinery)
-            if (c.link != null) {
-                ItemBridge b = (ItemBridge) c.block;
-                Draw.color(Color.white, opacity);
-                for (int i = 1; i < c.span(); i++)
-                    Draw.rect(b.bridgeRegion, px(c) + i * 32 * d4x(c.dir), py(c) + i * 32 * d4y(c.dir), 32, 32,
-                            c.dir * 90);
-                Draw.rect(b.endRegion, px(c), py(c), 32, 32, c.dir * 90 + 180);
-                Draw.rect(b.endRegion, px(c.link), py(c.link), 32, 32, c.dir * 90);
-                Draw.reset();
-            }
+        for (Cell c : scene.bridges) {
+            ItemBridge b = (ItemBridge) c.block;
+            Draw.color(Color.white, opacity);
+            for (int i = 1; i < c.span(); i++)
+                Draw.rect(b.bridgeRegion, px(c) + i * 32 * d4x(c.dir), py(c) + i * 32 * d4y(c.dir), 32, 32, c.dir * 90);
+            Draw.rect(b.endRegion, px(c), py(c), 32, 32, c.dir * 90 + 180);
+            Draw.rect(b.endRegion, px(c.link), py(c.link), 32, 32, c.dir * 90);
+            Draw.reset();
+        }
     }
 
     private static final Color frameColor = Color.valueOf("454545");
     private final arc.math.Rand wind = new arc.math.Rand(1739);
-    private final Grain[] grains = new Grain[36];
+    private final Grain[] grains = new Grain[48];
 
     private final class Grain {
         float x, y, start, life, speed, rise, radius, opacity;
@@ -412,9 +438,26 @@ final class CovePreview extends Element {
             start = time - (initial ? wind.random(life) : 0f);
             speed = wind.random(12f, 27f);
             rise = wind.random(1f, 9f);
-            radius = wind.random(.75f, 1.8f);
-            opacity = wind.random(.15f, .4f);
+            radius = wind.random(1f, 2.1f);
+            opacity = wind.random(.21f, .48f);
         }
+    }
+
+    private void cloudShadows() {
+        if (!Core.settings.getBool("effects", true) || !Core.settings.getBool("showweather", true))
+            return;
+        if (clouds == null) {
+            Texture noise = new Texture(Core.files.internal("sprites/clouds.png"));
+            noise.setFilter(Texture.TextureFilter.linear);
+            noise.setWrap(Texture.TextureWrap.repeat);
+            clouds = new TextureRegion(noise);
+        }
+        float w = scene.worldWidth, h = scene.worldHeight;
+        float u = -time * .023f, v = -time * .006f;
+        clouds.set(u, v, u + 1f, v + h / w);
+        Draw.color(.12f, .15f, .24f, .115f);
+        Draw.rect(clouds, w / 2, h / 2, w, h);
+        Draw.reset();
     }
 
     private void dust() {
@@ -435,8 +478,20 @@ final class CovePreview extends Element {
         Draw.reset();
     }
 
+    private boolean emitting(Cell c) {
+        return c.block == graphitePress ? c.progress < 14 && c.delivered > 0 : c.progress < 22;
+    }
+
     private void atmosphere() {
         if (!showBuilt() || !Core.settings.getBool("effects", true))
+            return;
+        boolean active = false;
+        for (Cell c : scene.emitters)
+            if (emitting(c)) {
+                active = true;
+                break;
+            }
+        if (!active)
             return;
         boolean bloom = Core.settings.getBool("bloom");
         if (bloom) {
@@ -450,15 +505,18 @@ final class CovePreview extends Element {
             glow.capture();
         }
         try {
-            for (Cell c : scene.machinery)
-                if (c.block == graphitePress && c.progress < 14 && c.delivered > 0) {
+            for (Cell c : scene.emitters) {
+                if (!emitting(c))
+                    continue;
+                if (c.block == graphitePress) {
                     Draw.color(Color.white, (1 - c.progress / 14) * .45f);
                     Fill.circle(px(c) + 16, py(c) + 16, 4 + c.progress * .52f);
-                } else if (c.block instanceof Drill && c.progress < 22) {
+                } else {
                     float u = c.progress / 22;
                     Draw.color(Color.white, (1 - u) * .85f);
                     Fill.square(px(c) + 16, py(c) + 16, 3 + u * 7, 45);
                 }
+            }
             Draw.reset();
         } finally {
             if (bloom) {
