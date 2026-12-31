@@ -760,15 +760,15 @@ public final class ConveyorEdit {
         return true;
     }
 
-    // Preview bounds include retained tiles on the straight but exclude shared
-    // tails.
+    // Only ordinary slides absorb aligned neighbors. Shift keeps the original
+    // corners as boundaries even when the connecting leg shrinks to zero.
     private boolean selectPreviewRun(List<int[]> result) {
         int low = 0, high = result.size();
         while (low < high && sameLink(result.get(low)))
             low++;
         while (high > low && sameLink(result.get(high - 1)))
             high--;
-        if (low < high) {
+        if (!restricted && low < high) {
             int[] firstChanged = result.get(low);
             while (low > 0) {
                 int[] prev = result.get(low - 1);
@@ -778,7 +778,7 @@ public final class ConveyorEdit {
                 low--;
             }
         }
-        if (high > 0 && high < result.size()) {
+        if (!restricted && high > 0 && high < result.size()) {
             int[] prev = result.get(high - 1);
             while (high < result.size()) {
                 int[] next = result.get(high++);
