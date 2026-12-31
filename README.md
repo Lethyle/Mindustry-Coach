@@ -50,7 +50,7 @@ To share a reproducible case, click the **wrench → Export** while the problem 
 
 Use JDK 17 and the included Gradle wrapper. Run `./gradlew jar` on Linux or macOS, or `.\gradlew.bat jar` in Windows PowerShell. Import `build/libs/MindustryCoachDesktop.jar` as above.
 
-[How the planner works](ARCHITECTURE.md) · [Running the tests](tests/README.md) · [Changelog
+[How the planner works](ARCHITECTURE.md) · [Running the tests](tests/README.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
