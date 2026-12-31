@@ -89,7 +89,9 @@ final class PlannerInput {
     }
 
     private boolean press(int x, int y, int pointer, KeyCode button) {
-        if (!hud.available() || Core.scene.hasMouse(x, y) || pointer != 0)
+        if (!hud.available() || pointer != 0)
+            return false;
+        if (Core.scene.hasMouse(x, y) && !(renderer.gesture != null && button == KeyCode.mouseRight))
             return false;
         if (renderer.gesture != null) {
             hud.cancelBelt();

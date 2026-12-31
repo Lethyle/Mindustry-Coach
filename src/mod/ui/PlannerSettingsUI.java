@@ -140,10 +140,9 @@ final class PlannerSettingsUI {
         }
     }
 
-    private static final ControlGroup[] controls = {
-            new ControlGroup("Planner basics",
-                    new String[][] { { "Select vein", "Ctrl+P" }, { "Recall toolbar", "Backtick" },
-                            { "Cancel drag", "Esc" }, { "Undo edit", "Ctrl+Z" }, { "Redo edit", "Ctrl+Y" } }),
+    private static final ControlGroup[] controls = { new ControlGroup("Planner basics",
+            new String[][] { { "Select vein", "Ctrl+P" }, { "Recall toolbar", "Backtick" },
+                    { "Cancel drag", "Esc / Right-click" }, { "Undo edit", "Ctrl+Z" }, { "Redo edit", "Ctrl+Y" } }),
             new ControlGroup("Conveyors",
                     new String[][] { { "Move segment", "Drag belt" }, { "Keep corners", "Shift+drag" },
                             { "Route via tile", "Alt+drag" }, { "Move bridge", "Drag bridge end" },
