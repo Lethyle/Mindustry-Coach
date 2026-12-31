@@ -38,7 +38,7 @@ final class PlanDebug {
         int tx = mindustry.core.World.toTile(pt.x), ty = mindustry.core.World.toTile(pt.y);
         var edit = renderer.gesture;
         var block = Vars.control.input.block;
-        if (interactions.size() >= 192)
+        if (interactions.size() >= 256)
             interactions.removeFirst();
         interactions
                 .addLast(
