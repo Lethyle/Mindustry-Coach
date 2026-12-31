@@ -1,35 +1,97 @@
-# Mindustry Coach architecture
+# How Mindustry Coach works
 
-Planning starts with a world snapshot and ends when the player queues a layout. Background searches and simulations work on captured state. The game thread validates the result against the current world.
+[Player guide](docs/playing.md) · [Running the tests](tests/README.md) · [Build instructions](README.md#building-from-source)
 
-## From world to recommendation
+A [MiningLayout](src/mod/mining/MiningLayout.java) stores the drill positions, conveyor connections and destinations of a mining plan. Coach uses this information to draw the plan, simulate item delivery and queue construction.
 
-1. [TileDetection](src/mod/TileDetection.java) connects the game lifecycle to scanning and the HUD. [WorldScanner](src/mod/world/WorldScanner.java) and [TileClassifier](src/mod/world/TileClassifier.java) use the channel definitions in [TileChannels](src/mod/world/TileChannels.java). A [WorldSnapshot](src/mod/world/WorldSnapshot.java) provides the map data for planning.
-2. [HeatmapGenerator](src/mod/HeatmapGenerator.java) owns session coordination and edit history. [PlanCatalog](src/mod/planning/PlanCatalog.java) tracks selection. [PlanningQueue](src/mod/planning/PlanningQueue.java) keeps one active search and one replaceable follow-up. [PlanPreparation](src/mod/planning/PlanPreparation.java) handles speculative work.
-3. [MiningPlanner](src/mod/mining/MiningPlanner.java) assembles the request. [MiningSite](src/mod/mining/MiningSite.java) bounds the search. [LayoutGrid](src/mod/planning/layout/LayoutGrid.java) uses local indices with a closed border. Convert back to world coordinates before comparing with live buildings.
-4. [LayoutSearch](src/mod/planning/layout/LayoutSearch.java) coordinates [DrillCoverageSearch](src/mod/planning/layout/DrillCoverageSearch.java) and transport evaluation. [CollectorNetworkSearch](src/mod/planning/layout/CollectorNetworkSearch.java) varies collector trees for a packing. [RouteCompaction](src/mod/planning/layout/RouteCompaction.java) aligns lanes and checks proposed shortcuts against capacity. [MiningReplan](src/mod/mining/MiningReplan.java) keeps the drill footprint fixed during transport changes. [ProductionGraph](src/mod/planning/layout/ProductionGraph.java) records collection, handoffs and downstream delivery.
-5. [CandidateRanking](src/mod/mining/CandidateRanking.java) removes equivalent placements and captures live inputs on the game thread. [FlowCapture](src/mod/mining/FlowCapture.java) converts construction steps to nodes in queue order. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) samples stable windows and caches rates by ordered network signature. Isolated [FlowNetwork](src/mod/mining/FlowNetwork.java) instances can advance on workers. Results are applied in candidate order. Only compare measured rates when the whole set has measurements. Preserve node ordering when changing the simulation cache because merge priority depends on it.
+## Map data and vein selection
 
-[RefinementPool](src/mod/planning/layout/RefinementPool.java) keeps one route per anchor set. The strongest competitive alternative goes first. Additional trials maximize the minimum number of changed anchors within a deterministic work budget. Compare refined routes before coordinating neighbours. [RouteNeighbors](src/mod/mining/RouteNeighbors.java) marks upstream collection separately from downstream delivery. A conflict is a routing preference, never a physical wall.
+[TileDetection](src/mod/TileDetection.java) is the mod's entry point. It listens for game events, starts map scans and connects the planner to the in-game controls. [TileClassifier](src/mod/world/TileClassifier.java) records which resource, if any, a drill can extract from each tile and which block occupies it. [OreVeinDetector](src/mod/mining/OreVeinDetector.java) groups connected ore tiles into veins.
 
-[SearchAudit](src/mod/planning/layout/SearchAudit.java) collects optional thread-local counts inside a replay scope. These include independent neighbour searches on that thread. Search branches, complete packings, route attempts and final options have different denominators. A memoized packing need not visit the enumeration tree again.
+[WorldScanner](src/mod/world/WorldScanner.java) reads the tiles on the map. [PlanCatalog](src/mod/planning/PlanCatalog.java) tracks which vein the player selected and which suggestions they dismissed. For the selected vein, Coach looks for places to put drills and routes for the conveyors.
 
-## From gesture to construction
+### Background searches
 
-[GameGUI](src/mod/ui/GameGUI.java) coordinates input and screen widgets. [MiningPanel](src/mod/ui/MiningPanel.java) and [PlanToolbar](src/mod/ui/PlanToolbar.java) build the views. [HudPlacement](src/mod/ui/HudPlacement.java) tracks their anchors and [DestinationPicker](src/mod/ui/DestinationPicker.java) resolves pointer targets. [EditGesture](src/mod/ui/EditGesture.java) keeps the original press when a modifier changes. [BranchControls](src/mod/ui/BranchControls.java) presents direction and filter choices. [PlannerCursor](src/mod/ui/PlannerCursor.java) restores native cursors when hover ends.
+The game thread copies tile data into a [WorldSnapshot](src/mod/world/WorldSnapshot.java) so the planner can search in the background while the game continues. [PlanningQueue](src/mod/planning/PlanningQueue.java) runs one search at a time.
 
-[ConveyorEdit](src/mod/mining/ConveyorEdit.java) owns a draft gesture. [SegmentEdit](src/mod/mining/SegmentEdit.java) reconnects a moved run. [CollectionEdit](src/mod/mining/CollectionEdit.java) moves handoffs and reverses feeders. [BranchEdit](src/mod/mining/BranchEdit.java) keeps generated connector links separate from user edits. A move can retract an unchanged connector up to its first protected contact. Device changes invalidate the flow evaluation even when the graph geometry stays the same. [EditCommit](src/mod/mining/EditCommit.java) applies the validated draft to a copy. [SegmentSlide](src/mod/mining/SegmentSlide.java) advances across the swept rectangle. At each obstruction, a press inside the pinned interval moves both adjacent runs. A press on a turning tile selects only its own run. [EditRoutingWindow](src/mod/mining/EditRoutingWindow.java) supplies bounded pathfinding and asks the editor for crossing legality.
+Before showing a plan on the map and in the left panel, [HeatmapGenerator](src/mod/HeatmapGenerator.java) checks whether the player has changed the selection or the map has changed since the search began. If the player switched from copper to lead, for example, the copper plan is discarded even if it finishes first.
 
-[PlacementRenderer](src/mod/ui/PlacementRenderer.java) draws world geometry. [FlowLabels](src/mod/ui/FlowLabels.java) places rates. [PlanDetails](src/mod/ui/PlanDetails.java) computes the summary shown beside the preview. Keep the last displayed geometry stable until the next preview is ready.
+When the queue is idle, [PlanPreparation](src/mod/planning/PlanPreparation.java) calculates one alternative plan in advance. Coach can show it without repeating the search if the map and the player's choices still match.
 
-[MiningPlanAdapter](src/mod/mining/MiningPlanAdapter.java) translates a layout into construction steps. [PlanProgress](src/mod/planning/PlanProgress.java) checks live placement. [NativeQueue](src/mod/planning/NativeQueue.java) submits the approved work once. The player retains control of the queue.
+## Drill placement and conveyor routing
 
-## Destination forecasts
+[MiningSearch](src/mod/mining/MiningSearch.java) checks where drills and conveyors can fit around the selected vein. [MiningPlanner](src/mod/mining/MiningPlanner.java) combines the drill positions, belt routes and destinations into the plans the player can browse in the toolbar.
 
-[FlowForecast](src/mod/mining/FlowForecast.java) evaluates the selected layout separately from candidate ranking. [Industry](src/mod/mining/Industry.java) models connected buildings and inventories. A full receiver can back up a branch and change delivery elsewhere on the same line. Existing receivers affect the forecast without becoming construction steps.
+1. **Search area.** [MiningSite](src/mod/mining/MiningSite.java) limits the area to search. [LayoutGrid](src/mod/planning/layout/LayoutGrid.java) numbers tiles inside that area. The planner treats tiles along the edge of the grid as blocked. Convert grid positions to world coordinates before comparing them with buildings on the map.
+2. **Drills.** [DrillCoverageSearch](src/mod/planning/layout/DrillCoverageSearch.java) tries groups of drill positions. [LayoutSearch](src/mod/planning/layout/LayoutSearch.java) checks whether drills can still be reached by conveyors.
+3. **Collection.** [CollectorNetworkSearch](src/mod/planning/layout/CollectorNetworkSearch.java) tries different ways to connect the drills to shared belts. [RouteCompaction](src/mod/planning/layout/RouteCompaction.java) looks for shorter runs while checking how much the belts can carry.
+4. **Destination.** [ProductionGraph](src/mod/planning/layout/ProductionGraph.java) records which drills feed each output. The green diamond on the map divides the collection belts from the delivery route. This lets [MiningReplan](src/mod/mining/MiningReplan.java) change the route while keeping the drills in place.
 
-## Verification
+![The copper mining plan with the planner panels hidden](docs/mining-plan-no-ui.png)
 
-Build with JDK 17 and `./gradlew jar`. Import the desktop JAR into an isolated game profile. Select a deposit, compare proposals and exercise normal, Shift and Alt drags. Check that release matches the preview, undo restores the original and redo restores the edit. Queue a partial plan followed by delivery and inspect rotations, crossings and actual output.
+### How Coach chooses which plans to suggest
 
-For discrepancies, [PlanDebug](src/mod/ui/PlanDebug.java) collects interaction evidence and [PlanningCase](src/mod/debug/PlanningCase.java) captures the inputs. Compare plan geometry first, then queue acceptance and finally constructed state. The development replay harness and campaign fixtures are local and excluded from Git.
+[CandidateRanking](src/mod/mining/CandidateRanking.java) compares block positions, types, rotations, configurations and filters to remove duplicate plans. It also limits the number of similar suggestions. When two routes perform equally well, Coach can drop the longer or more expensive one.
+
+[RouteNeighbors](src/mod/mining/RouteNeighbors.java) checks where drills and belts could fit on nearby veins. Coach favors routes that leave room for those drills and belts without reserving any tiles.
+
+## Delivery rates
+
+[FlowCapture](src/mod/mining/FlowCapture.java) copies the relevant game state and adds planned blocks in construction order. [FlowNetwork](src/mod/mining/FlowNetwork.java) moves items between those blocks. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) counts deliveries once the flow settles.
+
+The order in which belts move items can affect delivery rates. If two belts feed into another belt with room for one more item, the belt that updates first can fill that space. Coach includes block order when checking whether it can reuse an earlier measurement.
+
+Coach can simulate several plans at once. It records each delivery rate in the original order of the plans and compares rates only after every simulation has finished.
+
+### Connected buildings
+
+[FlowForecast](src/mod/mining/FlowForecast.java) calculates the delivery rate for the selected plan using the buildings at its destinations.
+
+[IndustryDiscovery](src/mod/mining/IndustryDiscovery.java) follows the connected buildings. [Industry](src/mod/mining/Industry.java) and [IndustryProcess](src/mod/mining/IndustryProcess.java) track what those buildings store and consume.
+See [simulation limits](docs/playing.md#simulation-limits) for what the forecast assumes about power, liquids and ammo.
+
+## Conveyor editing
+
+[PlannerInput](src/mod/ui/PlannerInput.java) handles mouse clicks and drags. [EditGesture](src/mod/ui/EditGesture.java) remembers where the drag began, even if the player presses Shift or Alt during the drag.
+
+[ConveyorEdit](src/mod/mining/ConveyorEdit.java) previews the route as the player drags a belt. [SegmentSlide](src/mod/mining/SegmentSlide.java) checks the tiles the belt sweeps across. For example, dragging the middle of a belt past a wall can move both sides while leaving the section against the wall in place. Grabbing a turn beside the wall moves just that side.
+
+| Editing behavior | Relevant code |
+| --- | --- |
+| Reconnecting a moved belt | [SegmentEdit](src/mod/mining/SegmentEdit.java) and [EditRoutingWindow](src/mod/mining/EditRoutingWindow.java) |
+| The green diamond or yellow destination square | [CollectionEdit](src/mod/mining/CollectionEdit.java), [DeliveryEdit](src/mod/mining/DeliveryEdit.java) and [DestinationPicker](src/mod/ui/DestinationPicker.java) |
+| Replacing a junction | [JunctionEdit](src/mod/mining/JunctionEdit.java) distinguishes a protected crossing from a belt kept separate from a nearby drill. |
+| Removing branch connections | [BranchEdit](src/mod/mining/BranchEdit.java) tracks which connections Coach added and which the player edited. |
+| Flow label placement | [PlacementRenderer](src/mod/ui/PlacementRenderer.java) draws the plan. [FlowLabels](src/mod/ui/FlowLabels.java) chooses rates and [FlowLabelLayout](src/mod/ui/FlowLabelLayout.java) finds room for them. |
+
+When the player releases the left mouse button to finish a drag, [EditCommit](src/mod/mining/EditCommit.java) applies the edit to a copy of the plan.
+
+### Undo and automatic updates
+
+[PlanHistory](src/mod/PlanHistory.java) stores up to 50 manual edits and keeps the original recommendation. When a manual edit matches that recommendation again, the toolbar shows the other suggestions again.
+
+Removing or placing blocks while the plan is actice can trigger successive route changes as the system reconsiders the optimal route. Coach groups consecutive automatic changes into one undo step. Ctrl+Z restores the previous plan if it still fits the map.
+
+## Construction
+
+[MiningPlanAdapter](src/mod/mining/MiningPlanAdapter.java) splits the mining plan into [PlanStep](src/mod/planning/PlanStep.java) entries. Each specifies a block, position, rotation, configuration and construction stage.
+
+[PlanProgress](src/mod/planning/PlanProgress.java) identifies completed and blocked steps. [NativeQueue](src/mod/planning/NativeQueue.java) skips matching orders already in the player's queue and checks the remaining placements before submitting them. A conflicting order stops the whole batch and reports the tile coordinates.
+
+The queued blocks go into Mindustry's native queue.
+
+## Settings preview
+
+Copper Cove starts as a [Mindustry map](preview/copper-cove.msav). During the build, [CompilePreview](preview/CompilePreview.java) finds the rectangle of colored walls and writes the area inside it to `preview/cove.bin` in the mod JAR. To change the scene, edit the map inside that border and rebuild.
+
+[CovePreview](src/mod/ui/preview/CovePreview.java) draws the [Plan and Built views](README.md#read-the-overlay). [CovePlan](src/mod/ui/preview/CovePlan.java) measures the example network and passes its rates to the same label code used during play. [CoveSimulation](src/mod/ui/preview/CoveSimulation.java) and [PreviewFlow](src/mod/mining/PreviewFlow.java) simulate item movement in the preview without affecting the player's world. The game can prepare the scene and measure rates ahead of time. The animation runs while the preview is open.
+
+## Debugging and tests
+
+**Bug reports.** [PlanDebug](src/mod/ui/PlanDebug.java) records up to 256 recent actions in the planner, including where the player clicked and which modifier keys were held. When a player [exports a case](docs/playing.md#local-files-and-case-exports), [PlanningCase](src/mod/debug/PlanningCase.java) saves that history in a ZIP file alongside the map data and mining plans.
+
+**Conveyor routing.** [ReplayTest](tests/unit/mod/planning/layout/ReplayTest.java) uses small sections of a map to test how Coach places drills and routes conveyors.
+
+**Overlay appearance.** Run `./gradlew visualTest` to take screenshots of Copper Cove in Mindustry. Open `build/visual/` to check whether the flow values are readable and whether any arrows or labels obscure the buildings underneath.
+
+See [Running the tests](tests/README.md) for the full list of commands.
