@@ -12,7 +12,7 @@ The 24 drills above can produce **7.20 copper/s**. A single conveyor carries at 
 
 Requires Mindustry 160.9 or later on desktop. The planner is disabled in PvP.
 
-1. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases).
+1. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/Mindustry-Coach/releases).
 2. In Mindustry, open **Mods → Import Mod**, choose the JAR and restart the game.
 
 Alternatively, you can install the mod directly from the in-game mod browser.
@@ -42,7 +42,7 @@ The branches leading to the turrets reads **0.00/s** bacause they fill up with a
 
 ## Reporting issues
 
-This is still a Work-in Progress (WIP) project. Expect bugs and inconsistencies. You can [submit an issue](https://github.com/Lethyle/MindustryCoach/issues) with your Mindustry and Coach versions, what happened and what you expected. Screenshots also help enormously.
+This is still a Work-in Progress (WIP) project. Expect bugs and inconsistencies. You can [submit an issue](https://github.com/Lethyle/Mindustry-Coach/issues) with your Mindustry and Coach versions, what happened and what you expected. Screenshots also help enormously.
 
 To share a reproducible case, click the **wrench → Export** while the problem is visible. [Review what the ZIP contains](docs/playing.md#local-files-and-case-exports) before posting it publicly.
 

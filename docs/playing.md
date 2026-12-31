@@ -1,6 +1,6 @@
 # Mining planner
 
-[Installation](../README.md#installation) · [Changelog](../CHANGELOG.md) · [Report an issue](https://github.com/Lethyle/MindustryCoach/issues)
+[Installation](../README.md#installation) · [Changelog](../CHANGELOG.md) · [Report an issue](https://github.com/Lethyle/Mindustry-Coach/issues)
 
 ## Comparing layouts
 

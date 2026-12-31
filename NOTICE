@@ -10,7 +10,7 @@ WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY
 or FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the complete terms.
 
 Source and build instructions
-https://github.com/Lethyle/MindustryCoach
+https://github.com/Lethyle/Mindustry-Coach
 
 FlowNetwork.java adapts transport mechanics from Mindustry v160.9 by
 Anuken and contributors for isolated, fixed-tick simulation. See the

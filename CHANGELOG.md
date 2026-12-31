@@ -1,6 +1,6 @@
 # Changelog
 
-Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases), import it in Mindustry and restart the game.
+Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/Mindustry-Coach/releases), import it in Mindustry and restart the game.
 
 ## 1.0.0.beta.1
 
