@@ -10,7 +10,7 @@ The 24 drills above can produce **7.20 copper/s**. A single conveyor carries at 
 
 ## Installation
 
-Desktop only. Tested with Mindustry 160.9. The planner is disabled in PvP.
+Requires Mindustry 160.9 or later on desktop. The planner is disabled in PvP.
 
 1. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases).
 2. In Mindustry, open **Mods → Import Mod**, choose the JAR and restart the game.

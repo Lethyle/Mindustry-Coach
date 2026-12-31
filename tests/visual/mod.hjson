@@ -1,5 +1,5 @@
 name: coach-preview-check
 main: previewcheck.PreviewCheck
-minGameVersion: 160
+minGameVersion: "160.9"
 java: true
 dependencies: [mindustry-coach]

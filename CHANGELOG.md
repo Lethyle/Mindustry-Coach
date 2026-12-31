@@ -2,7 +2,11 @@
 
 Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/MindustryCoach/releases), import it in Mindustry and restart the game.
 
-## Unreleased
+## 1.0.0.beta.1
+
+- Requires Mindustry 160.9 or later on desktop.
+- Right-click or press **Esc** to cancel a drag. When moving a belt with **Shift**, the preview leaves neighboring belts unhighlighted even when they line up with the moved section.
+- Debug exports now include up to 256 recent planner interactions.
 
 - Preview the four overlay styles on a live mining scene in **Settings**. Switch between **Plan** and **Built** to watch the belts fill, or use the grouped controls reference to look up shortcuts.
 - Choose how often flow values appear and enable high contrast for busy terrain. Destination rates stay on the belt as you zoom.
