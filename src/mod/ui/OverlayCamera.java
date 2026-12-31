@@ -6,7 +6,6 @@
  */
 package mod.ui;
 
-import static mod.ui.OverlayDrawing.*;
 import arc.graphics.g2d.Draw;
 import mindustry.Vars;
 import mod.compat.DepthustryView;

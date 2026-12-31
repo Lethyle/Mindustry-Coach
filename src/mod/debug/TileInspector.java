@@ -31,6 +31,8 @@ import mod.io.AtomicFileWriter;
  */
 public class TileInspector {
 
+    // Arc reads these fields by reflection when writing TileChecks.json.
+    @SuppressWarnings("unused")
     private static class TileInfo {
         public int x;
         public int y;

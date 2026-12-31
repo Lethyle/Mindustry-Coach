@@ -38,9 +38,13 @@ public final class SearchAudit implements AutoCloseable {
     }
 
     public static void count(String key) {
+        count(key, 1);
+    }
+
+    public static void count(String key, int amount) {
         var audit = active.get();
-        if (audit != null)
-            audit.counts.merge(key, 1L, Long::sum);
+        if (audit != null && amount > 0)
+            audit.counts.merge(key, (long) amount, Long::sum);
     }
 
     public Map<String, Long> snapshot() {

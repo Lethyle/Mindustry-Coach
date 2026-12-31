@@ -9,7 +9,6 @@ package mod.mining;
 import arc.math.geom.Point2;
 import java.util.*;
 import mindustry.Vars;
-import mindustry.content.Blocks;
 import mindustry.world.*;
 import mindustry.world.blocks.distribution.Sorter;
 import mod.planning.QueueTiles;

@@ -10,7 +10,6 @@ import java.util.*;
 import mindustry.Vars;
 import mindustry.world.*;
 import mod.planning.*;
-import mod.planning.layout.*;
 import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
 import static mod.mining.ConveyorEdit.*;
@@ -154,7 +153,7 @@ final class EditCommit {
         var edges = new HashMap<Integer, Link>();
         for (var e : base.graph().delivery)
             edges.put(key(e), e);
-        var queue = new ArrayDeque<Integer>(sides);
+        var queue = new ArrayDeque<>(sides);
         var branch = new LinkedHashSet<Link>();
         while (!queue.isEmpty()) {
             int p = queue.remove();

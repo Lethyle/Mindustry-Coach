@@ -8,7 +8,6 @@ package mod.ui;
 
 import mod.ui.preview.CovePreview;
 import arc.Core;
-import arc.graphics.g2d.*;
 import arc.scene.ui.Button;
 import arc.scene.ui.layout.Scl;
 import arc.util.Align;

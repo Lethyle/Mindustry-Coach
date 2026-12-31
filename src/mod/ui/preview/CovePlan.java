@@ -10,7 +10,6 @@ import mod.ui.*;
 
 import arc.graphics.Color;
 import arc.graphics.g2d.*;
-import java.util.*;
 import arc.math.geom.Point2;
 import mod.planning.layout.ProductionGraph.Link;
 import mindustry.world.blocks.production.Drill;

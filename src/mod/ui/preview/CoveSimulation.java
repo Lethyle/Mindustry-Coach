@@ -6,8 +6,6 @@
  */
 package mod.ui.preview;
 
-import mod.ui.*;
-
 import arc.struct.Seq;
 import arc.math.geom.Point2;
 import mindustry.Vars;

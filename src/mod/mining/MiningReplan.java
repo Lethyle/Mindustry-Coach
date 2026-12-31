@@ -7,7 +7,6 @@
 package mod.mining;
 
 import mod.planning.PlanCatalog;
-import mindustry.world.blocks.production.Drill;
 import mod.planning.layout.*;
 import mod.planning.layout.DestinationField;
 import mod.planning.PlanRecovery;

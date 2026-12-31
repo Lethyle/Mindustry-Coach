@@ -80,7 +80,6 @@ final class PlanDebug {
 
     private PlanningCase data;
     private Path pending;
-    private String objective;
     private int candidate, stage, epoch;
     private boolean busy;
     BuildPlan preview;
@@ -212,7 +211,6 @@ final class PlanDebug {
                         if (!solution && source.plan.plan != null) {
                             pending = file;
                             baseline = source;
-                            objective = source.plan.key();
                             close();
                         }
                         Vars.ui.showInfo("Saved " + (solution ? "paired solution" : "planning case") + "\n" + file);
@@ -262,7 +260,6 @@ final class PlanDebug {
         row.button("Finish case", () -> {
             pending = null;
             baseline = null;
-            objective = null;
             mod.ui.PlannerNotice.show("Case closed. Saved files kept.", 3f);
         }).height(46).disabled(b -> busy);
 

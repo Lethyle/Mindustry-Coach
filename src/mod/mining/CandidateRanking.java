@@ -94,8 +94,7 @@ final class CandidateRanking {
             return;
         long start = System.nanoTime();
         uniquePlans(choices);
-        for (var candidate : choices)
-            mod.planning.layout.SearchAudit.count("ranking");
+        mod.planning.layout.SearchAudit.count("ranking", choices.size());
         var pending = PlanRecovery.onGameThread(() -> {
             var jobs = new LinkedHashMap<MiningLayout, FlowNetwork>();
             for (var m : choices) {

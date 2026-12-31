@@ -13,7 +13,6 @@ import arc.graphics.gl.FrameBuffer;
 import arc.math.Mathf;
 import mod.ui.preview.CoveSimulation.Cell;
 import static mindustry.content.Blocks.*;
-import static arc.math.geom.Geometry.*;
 
 final class CoveEffects {
     private final CoveSimulation scene;

@@ -83,7 +83,7 @@ final class HandoffRoute {
     boolean preview(int cursor) {
         if (!run.contains(edit.origin))
             return edit.reject("protected-anchor");
-        var candidates = new PriorityQueue<Cut>(
+        var candidates = new PriorityQueue<>(
                 Comparator.comparingInt((Cut c) -> c.cost).thenComparingInt(c -> c.start).thenComparingInt(c -> c.end));
         // Even a waypoint on a junction needs two distinct neighbours.
         int exits = 0;

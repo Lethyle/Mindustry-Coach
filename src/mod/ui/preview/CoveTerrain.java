@@ -7,7 +7,6 @@
 package mod.ui.preview;
 
 import arc.Core;
-import mindustry.Vars;
 import arc.graphics.*;
 import arc.graphics.g2d.*;
 import arc.graphics.gl.FrameBuffer;

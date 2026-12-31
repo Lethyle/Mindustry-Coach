@@ -10,7 +10,6 @@ import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.g2d.*;
 import mindustry.Vars;
-import mindustry.ui.*;
 import static mod.ui.OverlaySettings.*;
 
 public final class OverlayDrawing {

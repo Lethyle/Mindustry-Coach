@@ -8,10 +8,8 @@ package mod.ui;
 
 import arc.Core;
 import arc.input.*;
-import arc.scene.ui.layout.*;
 import mindustry.Vars;
 import mindustry.world.blocks.production.Drill;
-import mindustry.game.EventType.*;
 import mod.HeatmapGenerator;
 import static mod.HeatmapGenerator.catalog;
 

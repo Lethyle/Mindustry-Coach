@@ -10,7 +10,6 @@ import java.util.*;
 import mindustry.Vars;
 import mindustry.world.*;
 import mod.planning.*;
-import mod.planning.layout.*;
 import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
 import static mod.mining.ConveyorEdit.*;

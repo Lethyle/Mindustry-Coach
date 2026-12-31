@@ -7,8 +7,6 @@
 package mod.mining;
 
 import java.util.*;
-import mindustry.world.*;
-import mod.planning.*;
 import mod.planning.layout.*;
 import mod.planning.layout.ProductionGraph.Link;
 import static arc.math.geom.Point2.pack;
