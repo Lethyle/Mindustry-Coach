@@ -28,6 +28,7 @@ public class GameGUI implements InputProcessor {
     final PlanBrowser browser = new PlanBrowser(renderer);
     private Table root, tab;
     Table panel, toolbar, drillMenu;
+    private PlannerTooltip tooltip;
     final EditGesture drag = new EditGesture(renderer, (x, y, snap) -> DestinationPicker.at(x, y, snap, -1),
             this::cancelBelt);
     final BranchControls branches = new BranchControls(renderer, () -> root, this::acceptBelt, this::cancelBelt);
@@ -252,7 +253,7 @@ public class GameGUI implements InputProcessor {
         panel.touchable = Touchable.childrenOnly;
         tab = new Table();
         tab.button(Icon.hammer, PlannerButtons.icon, 28, () -> expanded = true).size(48)
-                .tooltip("Mining planner   Ctrl+P");
+                .with(PlannerTooltip.text("Mining planner   Ctrl+P"));
         tab.pack();
         toolbar = new Table(PlannerButtons.frame);
         toolbar.margin(7);
@@ -264,6 +265,7 @@ public class GameGUI implements InputProcessor {
         root.addChild(tab);
         root.addChild(panel);
         root.addChild(drillMenu);
+        tooltip = new PlannerTooltip(root);
         root.visible(() -> Vars.ui.hudfrag.shown && !Vars.state.isMenu());
         root.update(this::update);
         Vars.ui.hudGroup.addChild(root);
@@ -284,6 +286,7 @@ public class GameGUI implements InputProcessor {
         lockedInput = null;
         Core.input.removeProcessor(this);
         renderer.debug.remove();
+        tooltip = null;
         root.remove();
         root = null;
         last = null;
@@ -404,6 +407,9 @@ public class GameGUI implements InputProcessor {
         float panelCeiling = placement.leftHudCeiling(Scl.scl(w), sh);
         float tabPad = Math.round(Scl.scl(4f));
         float tabCeiling = placement.leftHudCeiling(tab.getWidth() + tabPad, sh);
+        if (!HeatmapGenerator.awaitingPlan()
+                && (last != HeatmapGenerator.layout || version != HeatmapGenerator.changeVersion()))
+            renderer.checkCompletion(HeatmapGenerator.activePlan());
         boolean showPlan = renderer.planRequested();
         boolean showOverlay = renderer.visible();
         int h = (int) (panelCeiling / Scl.scl());
@@ -422,6 +428,7 @@ public class GameGUI implements InputProcessor {
         placement.positionToolbar(toolbar, sw, sh);
         tools.update(layout, sw);
         updateHover(layout, showPlan, showOverlay);
+        tooltip.update(panel);
     }
 
     private final PlannerCursor cursor = new PlannerCursor();
@@ -455,7 +462,8 @@ public class GameGUI implements InputProcessor {
     }
 
     private void refreshWidgets(mod.mining.MiningLayout layout, int w, int h, boolean showPlan, boolean showOverlay) {
-        if (anchor != null && (!anchor.equals(catalog.current()) || !showOverlay && catalog.draft == null)) {
+        if (anchor != null
+                && (!showPlan || !anchor.equals(catalog.current()) || !showOverlay && catalog.draft == null)) {
             anchor = null;
             tools.palette = false;
         }

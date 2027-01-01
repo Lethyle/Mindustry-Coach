@@ -246,10 +246,10 @@ final class PlanDebug {
     void toggleButton(Table row, arc.scene.ui.ImageButton.ImageButtonStyle style) {
         var wrench = new arc.scene.style.TextureRegionDrawable(mindustry.gen.Icon.wrench.getRegion());
         row.button(wrench, style, 22, this::open).size(40).checked(b -> active()).disabled(b -> busy)
-                .tooltip(active() ? "Close diagnostics"
+                .with(PlannerTooltip.text(active() ? "Close diagnostics"
                         : HeatmapGenerator.layout.plan == null && HeatmapGenerator.layout.snapshot != null
                                 ? "Export the failed planning case"
-                                : "Inspect the plan and export a case")
+                                : "Inspect the plan and export a case"))
                 .get();
 
     }

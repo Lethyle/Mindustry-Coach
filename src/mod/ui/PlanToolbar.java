@@ -92,7 +92,7 @@ final class PlanToolbar {
                 .padRight(8);
         for (var entry : values.entrySet()) {
             var item = entry.getKey();
-            row.image(item.uiIcon).size(18).tooltip(item.localizedName);
+            row.image(item.uiIcon).size(18).with(PlannerTooltip.text(item.localizedName));
             costLabels.put(item, row.add(String.valueOf(entry.getValue())).padLeft(3).padRight(7).get());
         }
         if (row.getPrefWidth() > Scl.scl(388))
@@ -136,7 +136,7 @@ final class PlanToolbar {
                         palette = false;
                         catalog.belt = (mindustry.world.blocks.distribution.Conveyor) b;
                         HeatmapGenerator.refreshSelection();
-                    }).checked(b == hud.belt()).size(46).tooltip(b.localizedName);
+                    }).checked(b == hud.belt()).size(46).with(PlannerTooltip.text(b.localizedName));
         } else if (palette && !layout.transport) {
             hud.drillMenu.table(row -> {
                 int count = 0;
@@ -150,7 +150,7 @@ final class PlanToolbar {
                         palette = false;
                         hud.browser.showOverlay();
                         HeatmapGenerator.chooseDrill((Drill) b);
-                    }).checked(b == drill).size(46).tooltip(b.localizedName);
+                    }).checked(b == drill).size(46).with(PlannerTooltip.text(b.localizedName));
                 }
             }).row();
         }
@@ -164,14 +164,14 @@ final class PlanToolbar {
 
                 belts = false;
                 hud.state = -1;
-            }).width(44).disabled(b -> layout.transport).tooltip(layout.transport ? "Drills fixed" : "Change drill")
-                    .get();
+            }).width(44).disabled(b -> layout.transport)
+                    .with(PlannerTooltip.text(layout.transport ? "Drills fixed" : "Change drill")).get();
             var button = row.button(new TextureRegionDrawable(hud.belt().uiIcon), PlannerButtons.icon, 26, () -> {
                 palette = !palette || !belts;
 
                 belts = true;
                 hud.state = -1;
-            }).width(44).disabled(b -> layout.deliveryOnly).tooltip("Change conveyor").get();
+            }).width(44).disabled(b -> layout.deliveryOnly).with(PlannerTooltip.text("Change conveyor")).get();
             if (belts)
                 drillButton = button;
             arrow(row, -1);
@@ -189,7 +189,7 @@ final class PlanToolbar {
                         else
                             catalog.select(catalog.current());
                     }).checked(catalog.bridges).disabled(b -> layout.deliveryOnly).width(44)
-                    .tooltip(catalog.bridges ? "Use bridges" : "No new bridges").get();
+                    .with(PlannerTooltip.text(catalog.bridges ? "Use bridges" : "No new bridges")).get();
             row.button(Icon.effect, PlannerButtons.toggle, 23, () -> {
                 hud.aim(true);
                 String click = hud.movementInput(KeyCode.mouseLeft) ? "Alt+Click" : "Click";
@@ -200,8 +200,8 @@ final class PlanToolbar {
                         3f);
             }).checked(b -> hud.aiming || catalog.delivery != null || !layout.assignments.isEmpty()).width(44)
                     .disabled(b -> layout.handEdited)
-                    .tooltip(layout.handEdited ? "Drag the last belt to move its destination"
-                            : "Choose destination for a pinned output or all connected outputs");
+                    .with(PlannerTooltip.text(layout.handEdited ? "Drag the last belt to move its destination"
+                            : "Choose destination for a pinned output or all connected outputs"));
             row.button(Icon.cancel, PlannerButtons.icon, 16, () -> {
                 hud.anchor = null;
                 palette = false;
@@ -217,7 +217,8 @@ final class PlanToolbar {
                 row.button(Icon.refreshSmall, PlannerButtons.icon, 15, () -> {
                     if (!HeatmapGenerator.resetPlan())
                         PlannerNotice.show("Original layout no longer fits", 2f);
-                }).size(36).disabled(b -> !HeatmapGenerator.canReset()).tooltip("Reset plan   Ctrl+Z to undo");
+                }).size(36).disabled(b -> !HeatmapGenerator.canReset())
+                        .with(PlannerTooltip.text("Reset plan   Ctrl+Z to undo"));
                 fewer = row
                         .button("-", PlannerButtons.text,
                                 () -> HeatmapGenerator.edit(-1, outputs - 1, layout.destination))

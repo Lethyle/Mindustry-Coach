@@ -53,7 +53,7 @@ final class MiningPanel {
                 row.add("[accent]Production").left();
                 row.image().color(Pal.accent).height(1).padLeft(10).padRight(8).growX();
                 row.button(layout.forecast.mode.name(), PlannerButtons.text, layout.forecast::cycle).size(88, 36)
-                        .tooltip("Cycle Live, Idle and Peak firing.\nBars show sustained delivery.");
+                        .with(PlannerTooltip.text("Cycle Live, Idle and Peak firing.\nBars show sustained delivery."));
             }).growX().padTop(10).padBottom(4).row();
         } else
             section(t, "Production");
@@ -184,8 +184,8 @@ final class MiningPanel {
                                             row.clicked(KeyCode.mouseRight, () -> hud.disconnect(layout, control));
                                         row.hovered(() -> hud.renderer.focus(meter, true));
                                         row.exited(() -> hud.renderer.focus(meter, false));
-                                    }).tooltip(group.name() + "  " + meter.x + ", " + meter.y
-                                            + "\nClick to pin, Shift-click to group.").padTop(3).growX().row();
+                                    }).with(PlannerTooltip.text(group.name() + "  " + meter.x + ", " + meter.y
+                                            + "\nClick to pin, Shift-click to group.")).padTop(3).growX().row();
                                 }
                                 if (group.target != null)
                                     t.label(group::context).wrap().width(w - 26).left().row();
@@ -227,19 +227,23 @@ final class MiningPanel {
                 hud.anchor = null;
                 hud.picking = false;
                 hud.browser.open();
-            }).tooltip("Browse mining sites").size(40).get();
+            }).with(PlannerTooltip.text("Browse mining sites")).size(40).get();
             row.button(hud.renderer.visible() ? Icon.eyeSmall : Icon.eyeOffSmall, PlannerButtons.icon,
                     hud.renderer::toggle)
-                    .tooltip(hud.renderer.visible() ? "Hide the plan overlay" : "Show the plan overlay").size(40);
+                    .with(PlannerTooltip
+                            .text(hud.renderer.visible() ? "Hide the plan overlay" : "Show the plan overlay"))
+                    .size(40);
             hud.renderer.debug.toggleButton(row, PlannerButtons.toggle);
             row.button("Tools", mindustry.ui.Styles.togglet, hud::toggleToolbar)
                     .checked(b -> hud.anchor != null && !hud.renderer.debug.active())
                     .disabled(b -> !showPlan || HeatmapGenerator.layout.plan == null
                             || HeatmapGenerator.layout.key() == null)
-                    .tooltip("Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor.").minWidth(0)
-                    .height(40).growX();
+                    .with(PlannerTooltip
+                            .text("Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor."))
+                    .minWidth(0).height(40).growX();
             row.button("Dismiss", PlannerButtons.text, () -> catalog.dismiss(catalog.current()))
-                    .disabled(b -> !showPlan).tooltip("Dismiss this recommendation").minWidth(0).height(40).growX();
+                    .disabled(b -> !showPlan).with(PlannerTooltip.text("Dismiss this recommendation")).minWidth(0)
+                    .height(40).growX();
         }).growX().row();
         panel.setSize(Scl.scl(w), Scl.scl(h));
         panel.invalidateHierarchy();
