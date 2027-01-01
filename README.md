@@ -46,6 +46,8 @@ This is still a Work-in Progress (WIP) project. Expect bugs and inconsistencies.
 
 To share a reproducible case, click the **wrench → Export** while the problem is visible. [Review what the ZIP contains](docs/playing.md#local-files-and-case-exports) before posting it publicly.
 
+Open an export in the [desktop map visualizer](tools/visualizer/README.md) to compare recommendations or inspect the route before and after each recorded change.
+
 ## Building from source
 
 Use JDK 17 and the included Gradle wrapper. Run `./gradlew jar` on Linux or macOS, or `.\gradlew.bat jar` in Windows PowerShell. Import `build/libs/MindustryCoachDesktop.jar` as above.

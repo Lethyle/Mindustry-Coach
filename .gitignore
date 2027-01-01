@@ -11,7 +11,8 @@
 # Local game data, case exports and development tools
 /archive/
 /runtime/
-/tools/
+/tools/*
+!/tools/visualizer/
 /roadmap.md
 /coach-cases/
 /.github/java-upgrade/
