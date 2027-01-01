@@ -45,6 +45,33 @@ public final class CapacityTest {
     }
 
     @Test
+    void failedTrialsLeaveNoReservationsForLaterRoutes() {
+        var grid = new LayoutGrid(0, 0, 15, 15, 1, 0);
+        grid.beltRate = 2;
+        grid.unitRate = 1;
+        grid.score[5 * 15 + 2] = 1;
+        var router = new CapacityRouter(grid);
+        var failed = new LayoutResult();
+        failed.placements.add(new int[] { 2, 5 });
+        router.collect(failed, 1, 1);
+        for (int i = 1; i < 14; i++)
+            Arrays.fill(grid.free, i * 15 + 1, i * 15 + 14, true);
+        grid.destination[7 * 15 + 12] = true;
+        grid.free[7 * 15 + 12] = false;
+        for (int turn = 0; turn < 4; turn++) {
+            var fresh = new LayoutResult();
+            var reused = new LayoutResult();
+            fresh.placements.addAll(failed.placements);
+            reused.placements.addAll(failed.placements);
+            new CapacityRouter(grid).collect(fresh, turn, turn);
+            router.collect(reused, turn, turn);
+            org.junit.jupiter.api.Assertions.assertFalse(fresh.links.isEmpty());
+            org.junit.jupiter.api.Assertions.assertEquals(Arrays.deepToString(fresh.links.toArray()),
+                    Arrays.deepToString(reused.links.toArray()));
+        }
+    }
+
+    @Test
     void repeatsTheSamePortLayout() {
         org.junit.jupiter.api.Assertions.assertEquals(check(4, 0, 2), check(4, 0, 2));
     }

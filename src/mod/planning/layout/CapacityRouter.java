@@ -16,7 +16,7 @@ final class CapacityRouter {
     private final Map<Integer, Float> merged = new HashMap<>();
     private final List<int[]> links = new ArrayList<>();
 
-    private CapacityRouter(LayoutGrid grid) {
+    CapacityRouter(LayoutGrid grid) {
         g = grid;
         next = new int[g.size];
         prev = new int[g.size];
@@ -35,19 +35,19 @@ final class CapacityRouter {
     static void compact(LayoutGrid grid, LayoutResult layout) {
         if (grid.beltRate <= 0 || layout.placements.isEmpty())
             return;
+        var router = new CapacityRouter(grid);
         for (int order = 1; order <= 4; order++)
-            new CapacityRouter(grid).run(layout, order);
+            router.run(layout, order);
     }
 
     private boolean rebuild;
     private int turn;
     private boolean independent;
 
-    static void collect(LayoutGrid g, LayoutResult r, int order, int turn) {
-        CapacityRouter router = new CapacityRouter(g);
-        router.rebuild = true;
-        router.turn = turn;
-        router.run(r, order);
+    void collect(LayoutResult r, int order, int turn) {
+        rebuild = true;
+        this.turn = turn;
+        run(r, order);
     }
 
     private static void sortSources(LayoutGrid g, List<Integer> sources, int order) {
@@ -79,6 +79,14 @@ final class CapacityRouter {
     }
 
     private void run(LayoutResult layout, int order) {
+        // Each trial starts clean even after a failed route. The BFS initializes
+        // prev and overwrites queue entries before reading them.
+        Arrays.fill(next, 0);
+        Arrays.fill(load, 0);
+        Arrays.fill(blocked, false);
+        merged.clear();
+        links.clear();
+        independent = false;
         var receivers = new ArrayList<int[]>();
         for (int[] link : layout.links)
             if (link[5] == 3) {

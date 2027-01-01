@@ -330,6 +330,7 @@ public final class CollectorNetworkSearch {
         List<LayoutResult> chains = chains(original);
         // Identical orders can still yield different bridge seeds.
         int orders = original.bridgeCount == 0 ? CapacityRouter.distinctOrders(g, original) : 31;
+        var router = new CapacityRouter(g);
         int regular = 20 + moves.size() * 2;
         for (int trial = 0; trial < regular + chains.size() * 4; trial++) {
             int turn = trial < 20 ? trial / 5 : trial % 4, order = trial % 5;
@@ -342,7 +343,7 @@ public final class CollectorNetworkSearch {
                     : seed(original, trial >= 20 || turn >= 2 && cost[3] > 0);
             if (!chain && trial >= 20)
                 shift(n, moves.get((trial - 20) / 2));
-            CapacityRouter.collect(g, n, order, turn);
+            router.collect(n, order, turn);
             if (n.sacrificed == g.size)
                 continue;
             if (g.trace != null)
