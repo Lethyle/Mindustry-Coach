@@ -2,13 +2,24 @@
 
 Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/Mindustry-Coach/releases), import it in Mindustry and restart the game.
 
-## Unreleased
+## 1.0.0-beta.2
 
-- The planner can use compatible conveyors still in the build queue. The panel shows how many transport blocks still need to be built.
-- Queuing the full plan clears its details from the sidebar. Completing construction no longer brings them back.
-- Flow readings beside an output diamond can extend past a short conveyor bend.
-- Flow updates keep the toolbar in place. The panel warns when a simulation delivers nothing.
-- Planning case exports now include candidate details and route changes.
+### Planning and construction
+
+- Coach can connect to compatible conveyors already in your build queue. **Connected after construction** shows how many transport blocks are still missing.
+- Delivery estimates account for traffic already using a shared belt. The panel warns you if the supporting route breaks or the simulation delivers nothing.
+- Queuing a full plan clears its details from the sidebar. They stay cleared when construction finishes.
+
+### Map and toolbar
+
+- Tooltips follow their buttons as the camera moves. The main and branch toolbars now use the same tooltip style.
+- Fixed toolbar and left panel fickering caused by flow updates. Short conveyor bends have more room for flow labels.
+
+### Map Visualizer and case exports
+
+- The optional [Map Visualizer](tools/visualizer/README.md) opens saved maps and planning ZIPs. Compare two recommendations side by side or highlight the blocks that changed.
+- Follow the in-game camera and watch construction on the same computer. Live viewing is disabled in PvP and games with fog of war.
+- Case exports now record candidate plans and the route changes Coach accepted or rejected during the search.
 
 ## 1.0.0.beta.1
 
