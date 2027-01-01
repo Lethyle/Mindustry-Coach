@@ -71,10 +71,21 @@ final class CoverageMemo {
             key = null;
             return;
         }
+        // The coverage search checks access only inside the bounding box of
+        // chosen drills plus their rim. Transport still uses the entire new grid.
+        int left = g.width, right = -1, bottom = g.height, top = -1;
+        for (int p : g.candidates) {
+            left = Math.min(left, p % g.width - 1);
+            right = Math.max(right, p % g.width + g.side);
+            bottom = Math.min(bottom, p / g.width - 1);
+            top = Math.max(top, p / g.width + g.side);
+        }
         BitSet masks = new BitSet();
         for (int p = 0; p < g.size; p++) {
             if (g.target[p])
                 masks.set(p);
+            if (p % g.width < left || p % g.width > right || p / g.width < bottom || p / g.width > top)
+                continue;
             if (g.free[p])
                 masks.set(p + g.size);
             if (g.destination[p])
@@ -107,8 +118,10 @@ final class CoverageMemo {
             s.nodes = step.nodes;
             s.misses = step.misses;
             s.finished = step.finished;
-            if (step.placement != null)
+            if (step.placement != null) {
                 s.restore(step.placement);
+                mod.planning.PlanningActivity.current.reusedPlacements.increment();
+            }
             return step.placement != null;
         }
         return compute(s);
@@ -130,7 +143,7 @@ final class CoverageMemo {
     }
 
     void save() {
-        if (key == null || cursor != 0 || slices.size() < 8 || slices.size() > 600)
+        if (key == null || cursor != 0 || slices.isEmpty() || slices.size() > 600)
             return;
         synchronized (cache) {
             List<Slice> old = cache.get(key);
