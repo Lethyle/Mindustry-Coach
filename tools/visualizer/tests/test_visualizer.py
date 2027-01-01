@@ -188,3 +188,48 @@ class Exports(unittest.TestCase):
         self.assertEqual(viewer.view.pin, (2, 3))
         self.assertEqual(viewer.view.zoom, 3)
         self.assertNotEqual(viewer.raster[0, 0], before)
+
+    def test_comparison_direction(self):
+        from types import SimpleNamespace
+
+        from maps import Layer, Map
+        from viewer import Viewer
+
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        app = QApplication.instance() or QApplication([])
+        v = Viewer(SimpleNamespace(file=None, latest=False, layers=None))
+        self.addCleanup(v.close)
+        v.stop()
+        v.path = self.root / "example.zip"
+        plan = Layer("Plan", {(1, 1): ("belt", 0), (2, 1): ("belt", 1)})
+        world = Map("Example", {"playable": self.data[:, :, 0]}, layers=[plan])
+        world.choices = [
+            Layer("Alternative", {(1, 1): ("belt", 1), (3, 1): ("belt", 0)})
+        ]
+        v.install(world)
+        v.mode.setCurrentText("Compare")
+        app.processEvents()
+        self.assertEqual([pane[0] for pane in v.panes], ["World only", "Plan"])
+        self.assertFalse(v.from_label.isHidden())
+        v.mode.setCurrentText("Difference")
+
+        def check(added, removed, changed):
+            layers = {layer.title: set(layer.blocks) for layer in v.panes[0][2]}
+            self.assertEqual(layers["Added"], added)
+            self.assertEqual(layers["Removed"], removed)
+            self.assertEqual(layers["Changed"], changed)
+            self.assertEqual(
+                v.info.text(),
+                f"{len(added)} added\n{len(removed)} removed\n{len(changed)} changed",
+            )
+
+        check(set(plan.blocks), set(), set())
+        v.before.setCurrentText("Plan")
+        check(set(), set(), set())
+        v.after.setCurrentText("World only")
+        check(set(), set(plan.blocks), set())
+        v.after.setCurrentText("Alternative")
+        check({(3, 1)}, {(2, 1)}, {(1, 1)})
+        v.mode.setCurrentText("Map")
+        self.assertTrue(v.from_label.isHidden())
+        self.assertEqual(v.after.currentText(), "Alternative")

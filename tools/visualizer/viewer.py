@@ -306,8 +306,8 @@ class Viewer(QMainWindow):
 
     def step(self, d):
         if self.m:
-            self.a.setCurrentIndex(
-                max(0, min(self.a.count() - 1, self.a.currentIndex() + d))
+            self.after.setCurrentIndex(
+                max(0, min(self.after.count() - 1, self.after.currentIndex() + d))
             )
 
     def dragEnterEvent(self, e):
@@ -506,12 +506,14 @@ class Viewer(QMainWindow):
             *getattr(m, "choices", []),
             *getattr(m, "trace", []),
         ]
-        self.a = select([l.title for l in self.sources], self.draw)
-        self.b = select([l.title for l in self.sources], self.draw)
+        names = [layer.title for layer in self.sources]
+        self.from_label = label("From")
+        self.before = select(names, self.draw)
+        self.to_label = label("To")
+        self.after = select(names, self.draw)
         self.info = label("")
         self.info.setMinimumWidth(180)
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.a.setVisible(len(self.sources) > 1)
         self.follow.setVisible(not self.path)
         self.checks = {}
 
@@ -599,7 +601,7 @@ class Viewer(QMainWindow):
             and self.sources[1].title == "Plan"
             and (not self.args.layers or "plan" in self.args.layers)
         ):
-            self.a.setCurrentIndex(1)
+            self.after.setCurrentIndex(1)
         self.draw()
 
     def draw(self, *_):
@@ -609,7 +611,7 @@ class Viewer(QMainWindow):
         if m.snapshots:
             m.data = m.snapshots[self.snap.currentText()]
         self.on = {k for k, c in self.checks.items() if c.isChecked()}
-        if self.a.currentText() != "Plan" or self.mode.currentIndex() != 0:
+        if self.after.currentText() != "Plan" or self.mode.currentIndex() != 0:
             self.on.discard("Rates")
         self.ores = {
             ORES.index(k) + 1 for k, c in self.filters.items() if c.isChecked()
@@ -621,7 +623,10 @@ class Viewer(QMainWindow):
         m = self.m
 
         mode = self.mode.currentIndex()
-        self.b.setVisible(mode in (1, 2))
+        comparing = mode in (1, 2) and len(self.sources) > 1
+        for widget in (self.from_label, self.before, self.to_label):
+            widget.setVisible(comparing)
+        self.after.setVisible(comparing or (mode == 0 and len(self.sources) > 1))
         self.channel.setVisible(mode == 3)
         common = [
             l
@@ -634,31 +639,36 @@ class Viewer(QMainWindow):
         ]
         if "Sites" in self.on:
             common.append(Layer("Sites", m.sites))
-        a, b = [self.sources[c.currentIndex()] for c in (self.a, self.b)]
-        if not self.path:
-            latest = next(l for l in m.layers if l.title == "Plan")
-            if self.a.currentIndex():
-                a = latest
-            if self.b.currentIndex():
-                b = latest
-        self.info.setText(
-            a.info
-            if mode not in (1, 2)
-            else f"{a.title} · {len(a.blocks)} blocks\n{b.title} · {len(b.blocks)} blocks"
-        )
-        self.panes = [("", self.raster, common + [a])]
+
+        def selected(selector):
+            if not self.path and selector.currentIndex():
+                return next(layer for layer in m.layers if layer.title == "Plan")
+            return self.sources[selector.currentIndex()]
+
+        before, after = selected(self.before), selected(self.after)
+        self.info.setText(after.info if mode == 0 else "")
+        self.info.setVisible(mode in (0, 2))
+        self.panes = [("", self.raster, common + [after])]
         if mode == 1:
-            self.panes = [(l.title, self.raster, common + [l]) for l in (a, b)]
+            self.panes = [
+                (layer.title, self.raster, common + [layer])
+                for layer in (before, after)
+            ]
         if mode == 2:
-            x, y = a.blocks, b.blocks
+            x, y = before.blocks, after.blocks
             diff = [
                 Layer(name, {p: source[p] for p in keys})
                 for name, source, keys in [
-                    ("Removed", x, x.keys() - y.keys()),
                     ("Added", y, y.keys() - x.keys()),
+                    ("Removed", x, x.keys() - y.keys()),
                     ("Changed", y, [p for p in x.keys() & y.keys() if x[p] != y[p]]),
                 ]
             ]
+            self.info.setText(
+                "\n".join(
+                    f"{len(layer.blocks)} {layer.title.lower()}" for layer in diff
+                )
+            )
             self.panes = [
                 (
                     "Red removed   ·   Green added   ·   Gold changed",
@@ -677,7 +687,7 @@ class Viewer(QMainWindow):
         if (
             mode in (1, 2)
             and len(m.snapshots) == 2
-            and (not self.a.currentIndex() and not self.b.currentIndex())
+            and (not self.after.currentIndex() and not self.before.currentIndex())
         ):
             pair = [
                 (name, pixels(data, self.on, self.ores), [])

@@ -4,14 +4,16 @@ Open a map, inspect a planning case, or follow a desktop game. The viewer runs s
 
 ## Run
 
-From the repository root, use Python 3.11 or newer.
+Download and extract the source ZIP or clone the repository. Run these commands from `tools/visualizer/` with Python 3.11 or newer.
 
 ```sh
 python -m pip install -r tools/visualizer/requirements.txt
 python tools/visualizer
 ```
 
-With no file selected, the viewer waits for a compatible running mod. For a saved map, choose **Open** or drop a NumPy file or planning ZIP onto the window. **Latest case** finds the newest ZIP in the current profile.
+For live viewing, install the mod and enter a game. Start the viewer separately on the same computer.
+
+With Mindustry closed, you can still choose **Open** or drag a [NumPy map (`TileData.npy`)](../../docs/playing.md#local-files-and-case-exports) or a [planning case (ZIP)](../../docs/playing.md#local-files-and-case-exports) onto the window. **Latest case** finds the newest ZIP in the current profile.
 
 ```sh
 python tools/visualizer TileData.npy --layers playable,ore
@@ -19,21 +21,19 @@ python tools/visualizer --latest
 python tools/visualizer original.zip --save map.png --scale 6
 ```
 
-Scale is measured in pixels per tile. The GUI saves the full map from the first pane, independent of zoom. **Pause** freezes updates. Files opened individually reload when they change.
+Scale is measured in pixels per tile. The GUI saves the full map from the first pane, independent of zoom.
 
 ## Compare routes
 
 ![Two stages of the same scrap route in Ground Zero](comparison.png)
 
-The left pane shows nine new belts joining the existing line. The right pane shows the same drill after the solver considered nearby deposits. The new route uses 121 belts. Both block counts include the drill.
-
 1. Open a case and select **Compare**.
-2. Pick a recommendation or search stage in each selector. Entries starting with # use the candidate report. Search numbers refer to attempts made inside the solver and have their own numbering.
+2. **From** appears on the left and **To** on the right. Cases with a plan open with **World only** on the left and **Plan** on the right. Choose a recommendation or search stage in either selector. Entries starting with # use the candidate report. Search numbers refer to attempts made inside the solver and have their own numbering.
 3. Pan or zoom either side. Both views stay aligned. Switch to **Difference** to see removed blocks in red, additions in green and changed blocks in gold.
 
-Use **World only** on both sides to compare the exported world with the planning snapshot when both are available. Drop two equally sized maps to compare their visible layers. **Channels** displays four consecutive arrays as grayscale images. Select a channel to put it first.
+**Difference** counts planned blocks from **From** to **To**. A block present only in **To** is green. A block present only in **From** is red. A different block or orientation at the same position is gold and counts as one change. Swap the selections to reverse the comparison. The world underneath stays unchanged.
 
-The case export determines which controls appear. **Sites** shows candidate drill anchors from a version 4 search grid. **Rates** shows recorded items per second for the published plan at high zoom. The viewer does not simulate alternate routes. An older archive may lack search history or building details. Plain arrays only contain recorded channels. A zero in a reserved channel does not prove the building is absent.
+Use **World only** on both sides to compare the exported world with the planning snapshot when both are available. Drop two equally sized maps to compare their visible layers. **Channels** displays four consecutive arrays as grayscale images. Select a channel to put it first.
 
 ## Controls
 
@@ -57,7 +57,7 @@ Coordinates start at the bottom left. In live view, **Follow** centers the map o
 
 The desktop mod checks for a local viewer in the game's `mods/MindustryCoach` directory. Set `MINDUSTRY_DATA_DIR` to the game data directory if you use a custom profile. The viewer updates a small presence file. The game publishes tiles, camera bounds, queue, active plan, preview paths and available flow estimates through a memory-mapped file. No network connection is required. Other programs with permission to read the profile can read this data.
 
-Live publication stops in PvP, with fog enabled, or when the viewer heartbeat expires. Pause can therefore disconnect a live feed. Resume requests the latest world. Maps are limited to four million live tiles and 65,536 overlay records. Use saved cases for exact block names and bridge connections. The live feed classifies drills and belts and groups other construction as blocks.
+Live publication stops in PvP, with fog enabled, or when the viewer heartbeat expires. Maps are limited to four million live tiles and 65,536 overlay records. Use saved cases for exact block names and bridge connections. The live feed classifies drills and belts and groups other construction as blocks.
 
 ## Tests
 
