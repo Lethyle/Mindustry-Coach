@@ -16,7 +16,9 @@ import java.util.*;
 final class RouteQuality {
     static final float bendCost = 1.5f;
     private final LayoutGrid g;
-    private final int[] next, kind, inputs, queue, side;
+    private final int[] next, kind, inputs, side;
+    private int[] queue;
+    private final BitSet touched = new BitSet();
     private final float[] rate;
     private final boolean[] occupied;
 
@@ -27,7 +29,7 @@ final class RouteQuality {
         inputs = new int[g.size];
         side = new int[g.size];
         rate = new float[g.size];
-        queue = new int[g.size];
+
         occupied = new boolean[g.size];
     }
 
@@ -76,6 +78,7 @@ final class RouteQuality {
                 next[p] = t;
                 a[2] = g.x(t);
                 a[3] = g.y(t);
+                touched.set(t);
                 next[t] = u;
                 kind[t] = 0;
                 r.links.add(new int[] { g.x(t), g.y(t), g.x(u), g.y(u), 0, 0 });
@@ -116,21 +119,26 @@ final class RouteQuality {
         long started = System.nanoTime();
         try {
             failure = null;
-            Arrays.fill(next, 0);
-            Arrays.fill(kind, 0);
-            Arrays.fill(rate, 0);
-            Arrays.fill(inputs, 0);
-            Arrays.fill(side, 0);
-            Arrays.fill(occupied, false);
+            // Every write, including a partial repair or rejected trial, belongs
+            // to a producer cell or a link source. Only reset those positions.
+            for (int p = touched.nextSetBit(0); p >= 0; p = touched.nextSetBit(p + 1)) {
+                next[p] = kind[p] = inputs[p] = side[p] = 0;
+                rate[p] = 0;
+                occupied[p] = false;
+            }
+            touched.clear();
             for (int[] a : r.placements) {
                 int p = pos(a[0] + g.offset, a[1] + g.offset);
-                for (int d : g.cells)
+                for (int d : g.cells) {
+                    touched.set(p + d);
                     occupied[p + d] = true;
+                }
             }
             for (int[] a : r.links) {
                 int p = pos(a[0], a[1]), q = pos(a[2], a[3]);
                 if (occupied[p] || next[p] != 0 || occupied[q] || p == q)
                     return reject("Overlapping or duplicate tile");
+                touched.set(p);
                 next[p] = q;
                 kind[p] = a[5];
                 if (graph != null && a.length > 6 && a[6] == 1)
@@ -220,6 +228,8 @@ final class RouteQuality {
                         side[q]++;
                 }
             }
+            if (queue == null || queue.length < r.links.size())
+                queue = new int[r.links.size()];
             int head = 0, tail = 0;
             for (int[] a : r.links) {
                 int p = pos(a[0], a[1]);

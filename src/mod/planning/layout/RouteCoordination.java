@@ -47,7 +47,8 @@ public final class RouteCoordination {
         return coordinator.protectFixed(retry);
     }
 
-    // FIFO ties preserve direction order for equal conflict, cost and alignment scores.
+    // FIFO ties preserve direction order for equal conflict, cost and alignment
+    // scores.
     private static final class Path implements Comparable<Path> {
         final int cell, conflicts, effort, parallel, order, distance;
 
@@ -61,14 +62,18 @@ public final class RouteCoordination {
         }
 
         public int compareTo(Path other) {
-            int diff = Integer.compare(conflicts, other.conflicts);
+            return compare(other.conflicts, other.effort, other.parallel, other.order, other.distance);
+        }
+
+        int compare(int conflicts, int effort, int parallel, int order, int distance) {
+            int diff = Integer.compare(this.conflicts, conflicts);
             if (diff == 0)
-                diff = Integer.compare(effort + distance, other.effort + other.distance);
+                diff = Integer.compare(this.effort + this.distance, effort + distance);
             if (diff == 0)
-                diff = Integer.compare(distance, other.distance);
+                diff = Integer.compare(this.distance, distance);
             if (diff == 0)
-                diff = Integer.compare(other.parallel, parallel);
-            return diff == 0 ? Integer.compare(order, other.order) : diff;
+                diff = Integer.compare(parallel, this.parallel);
+            return diff == 0 ? Integer.compare(this.order, order) : diff;
         }
     }
 
@@ -150,14 +155,14 @@ public final class RouteCoordination {
                     continue;
                 if (distance == null && best[v] != null && best[v].compareTo(path) <= 0)
                     continue;
-                Path next = new Path(v, path.conflicts + conflict(g, u),
-                        path.effort + effort(g, u) + (g.throughPort(u, v) ? 24 : g.crossesApproach(u, v) ? 3 : 0),
-                        path.parallel + (align ? alignment(g, lanes, u, v) : 0), order++,
-                        distance == null ? 0 : distance.applyAsInt(v));
-                if (best[v] != null && best[v].compareTo(next) <= 0)
+                int conflicts = path.conflicts + conflict(g, u);
+                int effort = path.effort + effort(g, u) + (g.throughPort(u, v) ? 24 : g.crossesApproach(u, v) ? 3 : 0);
+                int parallel = path.parallel + (align ? alignment(g, lanes, u, v) : 0);
+                int sequence = order++, remaining = distance == null ? 0 : distance.applyAsInt(v);
+                if (best[v] != null && best[v].compare(conflicts, effort, parallel, sequence, remaining) <= 0)
                     continue;
                 prev[v] = u;
-                open.add(best[v] = next);
+                open.add(best[v] = new Path(v, conflicts, effort, parallel, sequence, remaining));
             }
         }
         return -1;
