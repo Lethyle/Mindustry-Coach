@@ -21,7 +21,9 @@ import mod.ui.GameGUI;
 import mod.world.*;
 
 public class TileDetection extends Mod {
+    private GameGUI gui;
     private WorldScanner scanner;
+    private final LiveMap live = new LiveMap();
     private final mod.planning.PlanningQueue planning = new mod.planning.PlanningQueue();
     private final ScanScheduler scheduler = new ScanScheduler(this::capture);
 
@@ -32,6 +34,7 @@ public class TileDetection extends Mod {
     private boolean loaded;
 
     private void restart() {
+        live.close();
         scheduler.stop();
         planning.reset();
         HeatmapGenerator.reset();
@@ -54,19 +57,23 @@ public class TileDetection extends Mod {
         new PlanningEvents(tile -> {
             if (scanner != null)
                 scanner.mark(tile);
+            live.mark(tile);
             changed();
         }, this::changed, () -> planning.explicit(scheduler::request));
         Events.run(EventType.Trigger.update, () -> {
             if (loaded && (scanner != null) == pvp())
                 restart();
             if (scanner != null) {
-                if (mod.planning.QueueTiles.refresh())
+                boolean queueChanged = mod.planning.QueueTiles.refresh();
+                live.update(queueChanged, gui);
+                if (queueChanged)
                     changed();
                 planning.prepare();
             }
         });
         new TileInspector();
-        new GameGUI();
+        gui = new GameGUI();
+
     }
 
     private void changed() {

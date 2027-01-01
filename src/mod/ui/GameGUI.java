@@ -24,6 +24,10 @@ import mod.HeatmapGenerator;
 import static mod.HeatmapGenerator.catalog;
 
 public class GameGUI implements InputProcessor {
+    public java.util.List<int[]> previewPath() {
+        return renderer.gesture == null ? null : renderer.gesture.path();
+    }
+
     final PlacementRenderer renderer = new PlacementRenderer();
     final PlanBrowser browser = new PlanBrowser(renderer);
     private Table root, tab;
