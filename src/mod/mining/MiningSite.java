@@ -35,8 +35,6 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
             delivery.restrict(this);
     }
 
-    mod.planning.layout.RouteContext context;
-
     float baseline;
     String diagnostics = "";
 
@@ -91,10 +89,24 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
     }
 
     void captureRules(mod.planning.layout.TransportNetwork network) {
-        long version = mod.HeatmapGenerator.changeVersion();
-        cancelled = () -> Thread.currentThread().isInterrupted() || version != mod.HeatmapGenerator.changeVersion();
+        long version = mod.planning.PlanningChanges.version();
         Team team = Vars.player.team();
         context = new mod.planning.layout.RouteContext(this, team, Vars.world.width());
+        cancelled = new java.util.function.BooleanSupplier() {
+            long checked = version;
+
+            public boolean getAsBoolean() {
+                if (Thread.currentThread().isInterrupted())
+                    return true;
+                long latest = mod.planning.PlanningChanges.version();
+                if (checked == latest)
+                    return false;
+                if (!mod.planning.PlanningChanges.valid(checked, MiningSite.this))
+                    return true;
+                checked = latest;
+                return false;
+            }
+        };
         if (!MiningDemand.available(drill) || !MiningDemand.compatible(drill, oreId)) {
             candidates.clear();
             return;

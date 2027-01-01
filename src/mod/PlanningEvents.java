@@ -30,15 +30,24 @@ final class PlanningEvents implements InputProcessor {
     PlanningEvents(java.util.function.Consumer<mindustry.world.Tile> mark, Runnable changed, Runnable request) {
         Events.on(TilePreChangeEvent.class, e -> mark.accept(e.tile));
         Events.on(TileChangeEvent.class, e -> mark.accept(e.tile));
-        Events.on(TileFloorChangeEvent.class, e -> mark.accept(e.tile));
-        Events.on(TileOverlayChangeEvent.class, e -> mark.accept(e.tile));
+        Events.on(TileFloorChangeEvent.class, e -> {
+            mod.planning.PlanningChanges.reset();
+            mark.accept(e.tile);
+        });
+        Events.on(TileOverlayChangeEvent.class, e -> {
+            mod.planning.PlanningChanges.reset();
+            mark.accept(e.tile);
+        });
         Events.on(BlockBuildBeginEvent.class, e -> mark.accept(e.tile));
         Events.on(BlockBuildEndEvent.class, e -> mark.accept(e.tile));
         Events.on(BlockDestroyEvent.class, e -> mark.accept(e.tile));
         Events.on(BuildTeamChangeEvent.class, e -> mark.accept(e.build == null ? null : e.build.tile));
         Events.on(BuildRotateEvent.class, e -> mark.accept(e.build.tile));
         Events.on(ConfigEvent.class, e -> mark.accept(e.tile.tile));
-        Events.on(CoreChangeEvent.class, e -> mark.accept(e.core == null ? null : e.core.tile));
+        Events.on(CoreChangeEvent.class, e -> {
+            mod.planning.PlanningChanges.reset();
+            mark.accept(e.core == null ? null : e.core.tile);
+        });
         Events.on(UnitChangeEvent.class, e -> {
             if (e.player == mindustry.Vars.player)
                 changed.run();

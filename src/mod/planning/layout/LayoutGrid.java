@@ -17,10 +17,19 @@ import java.util.List;
 public class LayoutGrid {
     public final int left, bottom, width, height, size, side, offset;
 
+    public RouteContext context;
+
+    public boolean dependsOn(int x, int y) {
+        if (context != null)
+            return context.dependsOn(x, y);
+        return x >= left && x < left + width && y >= bottom && y < bottom + height;
+    }
+
     // Copy resolved local inputs only. Each caller chooses its live callbacks and
     // peer scope.
     public LayoutGrid copyForSearch() {
         LayoutGrid copy = new LayoutGrid(left, bottom, width, height, side, offset);
+        copy.context = context;
         copy.handoffs = handoffs;
         copy.bridgeRange = bridgeRange;
         copy.unitRate = unitRate;

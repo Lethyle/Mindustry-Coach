@@ -7,6 +7,9 @@
 package mod;
 
 import arc.Core;
+import mod.planning.PlanningActivity;
+import mod.planning.PlanningChanges;
+import mod.planning.PlanPreparation;
 import arc.util.Log;
 import mod.io.TileFiles;
 import java.util.*;
@@ -195,11 +198,14 @@ public final class HeatmapGenerator {
     }
 
     // Delegate on the planning worker.
-    public static void update(int mapWidth, long version, long generation,
+    public static void update(int mapWidth, long version, long generation, long since,
             java.util.concurrent.Callable<WorldSnapshot> snapshot, mod.planning.PlanPreparation prepared,
             Runnable resolved) {
         if (version != revision.get() || generation != changes)
             return;
+        var activity = PlanningActivity.current;
+        activity.searches.increment();
+        long started = System.nanoTime();
         MiningLayout prior = completed == version && width == mapWidth ? layout : null;
         try {
             Drill drill = selected;
@@ -207,29 +213,34 @@ public final class HeatmapGenerator {
             MiningLayout cached = prior == null ? prepared.take(query, drill, generation) : null;
             MiningLayout next = cached != null ? cached : planner.plan(snapshot, prior, drill, query);
             Core.app.post(() -> {
-                if (version == revision.get() && generation == changes && (prior == null || prior == layout)) {
-                    resolved.run();
-                    width = mapWidth;
-                    completed = version;
-                    if (next == prior)
-                        return;
-                    if (query.draft != null) {
-                        catalog.draft = null;
-                        if (next.plan == null) {
-                            catalog.delivery = query.draft.destination;
-                            catalog.exports = query.draft.connectedCount();
-                            mod.ui.PlannerNotice.show(next.status, 3f);
-                            publish(query.draft);
-                            return;
-                        }
-                    }
-                    if (!PlanHistory.reconsider(prior, next, query))
-                        PlanHistory.publishEdit(query, next);
+                if (version != revision.get() || prior != null && prior != layout || mod.planning.QueueTiles.unsettled()
+                        || !PlanningChanges.valid(since, next)
+                        || generation != changes && (next.plan == null || !PlanPreparation.fits(next))) {
+                    activity.discard(started);
+                    return;
                 }
+                resolved.run();
+                width = mapWidth;
+                completed = version;
+                if (next == prior)
+                    return;
+                if (query.draft != null) {
+                    catalog.draft = null;
+                    if (next.plan == null) {
+                        catalog.delivery = query.draft.destination;
+                        catalog.exports = query.draft.connectedCount();
+                        mod.ui.PlannerNotice.show(next.status, 3f);
+                        publish(query.draft);
+                        return;
+                    }
+                }
+                if (!PlanHistory.reconsider(prior, next, query))
+                    PlanHistory.publishEdit(query, next);
             });
         } catch (java.util.concurrent.CancellationException obsolete) {
-            // A newer scanner generation is already pending.
+            activity.discard(started);
         } catch (InterruptedException ex) {
+            activity.discard(started);
             Thread.currentThread().interrupt();
         } catch (Exception ex) {
             Log.err("Mining plan failed", ex);

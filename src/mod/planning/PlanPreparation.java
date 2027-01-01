@@ -1,5 +1,5 @@
 /*
- * Prepare one speculative result for reuse when the player requests it.
+ * Prepare visible deposits and likely edits while the planning worker is idle.
  *
  * Referenced by PlanningQueue, HeatmapGenerator.
  * Uses HeatmapGenerator, PlanCatalog, MiningLayout.
@@ -22,13 +22,7 @@ import mod.world.WorldSnapshot;
  * eligible.
  */
 public final class PlanPreparation {
-    private static final int LIMIT = 6;
-    private final Map<List<?>, Result> ready = Collections
-            .synchronizedMap(new LinkedHashMap<List<?>, Result>(16, .75f, true) {
-                protected boolean removeEldestEntry(Map.Entry<List<?>, Result> eldest) {
-                    return size() > 2 * LIMIT;
-                }
-            });
+    private final PreparedPlans ready = new PreparedPlans(PreparedPlans.budget);
     private final Set<List<?>> attempted = new LinkedHashSet<>();
     private volatile List<?> active;
     private Future<?> job;
@@ -37,23 +31,13 @@ public final class PlanPreparation {
     private List<?> rules;
     private List<PlanCatalog.Entry> entries = Collections.emptyList();
 
-    private static final class Result {
-        final MiningLayout layout;
-        final PlanCatalog.Query request;
-
-        Result(MiningLayout layout, PlanCatalog.Query request) {
-            this.layout = layout;
-            this.request = request;
-        }
-    }
-
     // Ordinary deposits have no click-dependent geometry. Paired rows do.
-    private static List<?> key(PlanCatalog.Query q, Drill drill, long epoch, List<PlanCatalog.Entry> entries) {
+    private static List<?> key(PlanCatalog.Query q, Drill drill, List<PlanCatalog.Entry> entries) {
         int click = q.click;
         for (var entry : entries)
             if (entry.key.equals(q.target) && entry.tiles.size() <= LayoutSearch.ordinaryLimit)
                 click = -1;
-        return Arrays.asList(epoch, q.target, click, drill, q.belt, q.bridges, q.lanes, q.delivery,
+        return Arrays.asList(q.target, click, drill, q.belt, q.bridges, q.lanes, q.delivery,
                 q.draft == null ? null : q.draft.plan, q.selectedExits, q.queued, q.direction, q.exports, q.explore);
     }
 
@@ -90,11 +74,11 @@ public final class PlanPreparation {
     }
 
     void promote(PlanCatalog.Query q, Drill drill, long epoch) {
-        if (epoch != version || !context().equals(rules)) {
+        if (epoch != HeatmapGenerator.changeVersion() || !context().equals(rules)) {
             clear();
             return;
         }
-        if (!key(q, drill, epoch, entries).equals(active))
+        if (!key(q, drill, entries).equals(active))
             cancel();
     }
 
@@ -105,21 +89,34 @@ public final class PlanPreparation {
     }
 
     MiningLayout lookup(PlanCatalog.Query q, Drill drill, long epoch) {
-        var id = key(q, drill, epoch, entries);
-        Result hit = ready.get(id);
+        var id = key(q, drill, entries);
+        var hit = ready.get(id);
         if (hit == null || epoch != HeatmapGenerator.changeVersion() || !context().equals(rules))
             return null;
-        for (var option : hit.layout.options)
-            if (!new PlanProgress().fits(option.plan))
-                return null;
+        if (!PlanningChanges.valid(hit.version, hit.layout) || !fits(hit.layout)) {
+            ready.invalidate(id);
+            attempted.remove(id);
+            idle = false;
+            return null;
+        }
+        hit.hits++;
+        PlanningActivity.current.hits.increment();
         q.found.addAll(hit.request.found);
         q.modular = hit.request.modular;
         return hit.layout;
     }
 
-    private List<?> keyForHover(PlanCatalog catalog, long epoch) {
+    public static boolean fits(MiningLayout layout) {
+        var progress = new PlanProgress();
+        for (var option : layout.options)
+            if (option.plan == null || !progress.fits(option.plan))
+                return false;
+        return true;
+    }
+
+    private List<?> keyForHover(PlanCatalog catalog) {
         return key(nearby(catalog, HeatmapGenerator.hovering, HeatmapGenerator.hoverTile),
-                HeatmapGenerator.preference(), epoch, catalog.entries());
+                HeatmapGenerator.preference(), catalog.entries());
     }
 
     private PlanCatalog.Query nearby(PlanCatalog catalog, String target, int tile) {
@@ -139,35 +136,48 @@ public final class PlanPreparation {
 
     void schedule(ExecutorService worker, Callable<WorldSnapshot> snapshot, long epoch, PlanCatalog catalog,
             MiningLayout current, String inspected, Drill drill) {
-        if (catalog.entries().isEmpty() || Vars.state.isMenu() || Vars.player == null)
+        if (epoch != HeatmapGenerator.changeVersion() || catalog.entries().isEmpty() || Vars.state.isMenu()
+                || Vars.player == null)
             return;
         boolean inspecting = inspected != null;
         Object target = inspecting ? Collections.singletonList(current) : HeatmapGenerator.hovering;
-        if (epoch == version && !inspecting && !(focus instanceof List) && !Objects.equals(focus, target)) {
+        long latest = PlanningChanges.version();
+        if (version != latest || !Objects.equals(focus, target) || entries != catalog.entries()) {
+            var now = context();
+            if (!now.equals(rules))
+                clear();
+            if (version != latest) {
+                ready.prune();
+                attempted.clear();
+                version = latest;
+            }
+            if (!Objects.equals(focus, target) && (inspecting || focus instanceof List))
+                attempted.clear();
             focus = target;
+            rules = now;
+            entries = catalog.entries();
             idle = false;
-            if (target != null && !attempted.contains(keyForHover(catalog, epoch))) {
-                cancel();
-                if (attempted.size() >= LIMIT) {
-                    var oldest = attempted.iterator().next();
-                    ready.remove(oldest);
-                    attempted.remove(oldest);
+            if (!inspecting && target != null) {
+                var hover = keyForHover(catalog);
+                if (!hover.equals(active) && !ready.contains(hover)) {
+                    attempted.remove(hover);
+                    cancel();
                 }
             }
         }
-        if (epoch != version || !Objects.equals(focus, target)) {
-            if (version != epoch || !context().equals(rules))
-                clear();
-            else {
-                cancel();
+        if (!inspecting) {
+            var camera = Core.camera;
+            int tile = mindustry.Vars.tilesize;
+            float x = camera.position.x / tile, y = camera.position.y / tile;
+            float w = camera.width / (2 * tile), h = camera.height / (2 * tile);
+            if (view == null || view.moved(x, y, w, h)) {
+                view = new View(x, y, w, h);
                 idle = false;
                 attempted.clear();
             }
-            version = epoch;
-            focus = target;
-            rules = context();
-            entries = catalog.entries();
         }
+        if (inspecting && last != current)
+            ready.prioritize(Collections.singletonMap(inspected, 0));
         if (inspecting && (last != current || !Objects.equals(hint, HeatmapGenerator.hint))) {
             idle = false;
             last = current;
@@ -184,16 +194,14 @@ public final class PlanPreparation {
             q.selectedExits = HeatmapGenerator.destinationExits;
             q.direction = -1;
             q.delivery = destination;
-            var id = key(q, drill, epoch, entries);
-            if (!attempted.contains(id) && !ready.containsKey(id)) {
+            var id = key(q, drill, entries);
+            if (!attempted.contains(id) && !ready.contains(id)) {
                 cancel();
-                if (attempted.size() >= LIMIT)
-                    attempted.remove(attempted.iterator().next());
                 start(q, drill, worker, snapshot);
                 return;
             }
         }
-        if (idle || job != null && !job.isDone() || attempted.size() >= LIMIT)
+        if (idle || job != null && !job.isDone())
             return;
         if (inspecting) {
             if (!current.editable() || current.deliveryOnly || !current.key().equals(inspected))
@@ -231,9 +239,12 @@ public final class PlanPreparation {
                     return;
         } else {
             var entries = new ArrayList<>(catalog.entries());
-            float x = Core.camera.position.x / Vars.tilesize, y = Core.camera.position.y / Vars.tilesize;
-            entries.sort(Comparator.comparingInt((PlanCatalog.Entry e) -> e.key.equals(focus) ? 0 : 1)
-                    .thenComparingDouble(e -> Math.hypot(e.x - x, e.y - y)).thenComparing(e -> e.key));
+            Map<String, Integer> order = new HashMap<>();
+            for (var e : entries)
+                order.put(e.key, e.key.equals(focus) ? 0 : view.priority(e.x, e.y));
+            ready.prioritize(order);
+            entries.sort(Comparator.comparingInt((PlanCatalog.Entry e) -> order.get(e.key))
+                    .thenComparingDouble(e -> Math.hypot(e.x - view.x, e.y - view.y)).thenComparing(e -> e.key));
             for (var entry : entries) {
                 if (catalog.dismissed(entry.key)
                         || entry.tiles.size() > LayoutSearch.ordinaryLimit && !entry.key.equals(focus))
@@ -247,26 +258,56 @@ public final class PlanPreparation {
         idle = true;
     }
 
+    private View view;
+
+    static final class View {
+        final float x, y, w, h;
+
+        View(float x, float y, float w, float h) {
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+        }
+
+        int priority(int tx, int ty) {
+            float dx = Math.abs(tx - x), dy = Math.abs(ty - y);
+            if (dx <= w && dy <= h)
+                return 1;
+            return dx <= 2 * w && dy <= 2 * h ? 2 : 3;
+        }
+
+        boolean moved(float cx, float cy, float width, float height) {
+            return Math.abs(x - cx) > w / 2 || Math.abs(y - cy) > h / 2 || Math.abs(width - w) > w / 4
+                    || Math.abs(height - h) > h / 4;
+        }
+    }
+
     private boolean idle;
     private MiningLayout last;
     private String hint;
 
     private boolean start(PlanCatalog.Query q, Drill drill, ExecutorService worker, Callable<WorldSnapshot> snapshot) {
-        long epoch = version;
-        List<?> id = key(q, drill, epoch, entries);
-        if (ready.containsKey(id) || !attempted.add(id))
+        long since = version;
+        List<?> id = key(q, drill, entries);
+        if (ready.contains(id) || !attempted.add(id))
             return false;
         active = id;
+        var activity = PlanningActivity.current;
         job = worker.submit(() -> {
+            long start = System.nanoTime();
+            activity.starts.increment();
             try {
                 MiningLayout layout = new MiningPlanner().plan(snapshot, null, drill, q);
                 synchronized (this) {
-                    if (active == id && layout.plan != null && epoch == HeatmapGenerator.changeVersion()) {
-                        ready.put(id, new Result(layout, q));
-                    }
+                    if (active != id || !PlanningChanges.valid(since, layout))
+                        activity.discard(start);
+                    else if (layout.plan != null
+                            && ready.put(id, new PreparedPlans.Result(layout, q, since, System.nanoTime() - start)))
+                        activity.stored.increment();
                 }
             } catch (CancellationException | InterruptedException cancelled) {
-                // Superseded by an explicit request.
+                activity.discard(start);
             } catch (Exception ex) {
                 if (active == id)
                     arc.util.Log.err("Coach preparation failed", ex);

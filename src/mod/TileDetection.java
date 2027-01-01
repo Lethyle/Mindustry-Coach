@@ -57,9 +57,14 @@ public class TileDetection extends Mod {
         new PlanningEvents(tile -> {
             if (scanner != null)
                 scanner.mark(tile);
+            if (scanner != null)
+                mod.planning.QueueTiles.mark(tile);
             live.mark(tile);
             changed();
-        }, this::changed, () -> planning.explicit(scheduler::request));
+        }, () -> {
+            mod.planning.PlanningChanges.reset();
+            changed();
+        }, () -> planning.explicit(scheduler::request));
         Events.run(EventType.Trigger.update, () -> {
             if (loaded && (scanner != null) == pvp())
                 restart();
@@ -87,6 +92,10 @@ public class TileDetection extends Mod {
         if (scanner == null || pvp() || Vars.world.width() == 0)
             return null;
         long start = System.nanoTime();
+        if (mod.planning.QueueTiles.refresh()) {
+            HeatmapGenerator.worldChanged();
+            live.update(true, gui);
+        }
         WorldSnapshot map = scanner.capture();
         int touched = scanner.touched();
         ScanStatistics stats = scanner.statistics();

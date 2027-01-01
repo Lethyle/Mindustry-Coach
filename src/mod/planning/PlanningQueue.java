@@ -53,6 +53,8 @@ public final class PlanningQueue {
 
     public void reset() {
         session++;
+        QueueTiles.reset();
+        PlanningActivity.current = new PlanningActivity();
         blocks = resolved = 0;
         latest = shared = null;
         prepared.clear();
@@ -62,11 +64,14 @@ public final class PlanningQueue {
         running = null;
     }
 
-    private long blocks, resolved;
+    private long blocks, resolved, inputs;
 
     public void capture(WorldSnapshot map, boolean changed) {
-        if (changed)
+        long current = PlanningChanges.version();
+        if (inputs != current || (changed || epoch != HeatmapGenerator.changeVersion())
+                && PlanProgress.complete(HeatmapGenerator.activePlan()))
             blocks++;
+        inputs = current;
         latest = map;
         epoch = HeatmapGenerator.changeVersion();
         shared = null;
@@ -75,19 +80,20 @@ public final class PlanningQueue {
     }
 
     private void request(WorldSnapshot map) {
+        if (HeatmapGenerator.awaitingPlan())
+            prepared.promote(HeatmapGenerator.catalog.query(), HeatmapGenerator.preference(), epoch);
         if (running != null) {
             // Only the latest snapshot needs another pass.
             pending = map;
             return;
         }
-        prepared.promote(HeatmapGenerator.catalog.query(), HeatmapGenerator.preference(), epoch);
         long token = session;
-        long physical = blocks;
+        long physical = blocks, since = inputs;
         long revision = HeatmapGenerator.revision(), generation = HeatmapGenerator.changeVersion();
         running = worker.submit(() -> {
             try {
-                HeatmapGenerator.update(map.width, revision, generation, () -> copyForSearch(map, token), prepared,
-                        () -> {
+                HeatmapGenerator.update(map.width, revision, generation, since, () -> copyForSearch(map, token),
+                        prepared, () -> {
                             if (token == session)
                                 resolved = physical;
                         });
@@ -114,7 +120,7 @@ public final class PlanningQueue {
             return cached;
         long expected = epoch;
         FutureTask<WorldSnapshot> copy = new FutureTask<>(() -> {
-            if (token != session || expected != HeatmapGenerator.changeVersion())
+            if (token != session || map != latest || expected != HeatmapGenerator.changeVersion())
                 throw new CancellationException();
             return shared = new WorldSnapshot(map.width, map.height, map.channels, map.bytes.clone(), map.offset,
                     map.floorDrops == null ? null : map.floorDrops.clone());

@@ -34,6 +34,41 @@ public final class MiningLayout {
     public String candidateReport = "";
     CandidateHistory history;
 
+    // Conservative allowances for arrays, boxed positions and per-step callbacks.
+    // Charge shared grids, maps and search histories once across alternatives.
+    public long preparedBytes(Set<Object> counted) {
+        long size = 0;
+        for (var option : options) {
+            if (!counted.add(option))
+                continue;
+            size += 4096L + 512L * (option.links.size() + option.drills.size())
+                    + (option.plan == null ? 0 : 256L * option.plan.steps.size());
+            if (option.history != null && counted.add(option.history))
+                size += option.history.estimatedBytes;
+            if (option.snapshot != null && counted.add(option.snapshot)) {
+                size += option.snapshot.bytes.length;
+                if (option.snapshot.floorDrops != null)
+                    size += option.snapshot.floorDrops.length;
+            }
+            if (option.input != null)
+                size += gridBytes(option.input, counted);
+        }
+        return size;
+    }
+
+    private static long gridBytes(mod.planning.layout.LayoutGrid grid, Set<Object> counted) {
+        if (!counted.add(grid))
+            return 0;
+        long size = 80L * grid.size + 32L * grid.candidates.size();
+        if (grid.neighbor != null)
+            size += gridBytes(grid.neighbor.grid, counted);
+        for (var peer : grid.additionalNeighbors)
+            size += gridBytes(peer.grid, counted);
+        if (grid.context != null && counted.add(grid.context))
+            size += grid.context.estimatedBytes();
+        return size;
+    }
+
     public String candidateDetails() {
         return history == null ? "" : history.export();
     }

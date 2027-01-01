@@ -14,6 +14,7 @@ final class CandidateHistory {
     private static final int budget = 1024 * 1024;
     private final List<Snapshot> candidates = new ArrayList<>();
     private boolean truncated;
+    long estimatedBytes;
 
     // Do not retain layouts, placement callbacks, simulation ledgers or world
     // snapshots.
@@ -28,6 +29,7 @@ final class CandidateHistory {
                 break;
             }
             candidates.add(new Snapshot(m));
+            estimatedBytes = budget - remaining;
         }
     }
 
