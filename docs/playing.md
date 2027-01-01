@@ -127,4 +127,4 @@ Click the **wrench** icon in the left pannel and select **Export** while the iss
 
 Coach saves map snapshots as `TileData.npy` and `TileData_debug.json` under `mods/MindustryCoach/` in Mindustry's data directory. Exported ZIPs go in the `cases/` subfolder.
 
-The exported ZIPs can include map tiles, buildings, queued blocks, rules, candidate plans, simulation results and up to 256 recent planner interactions, including cursor positions, modifier keys and camera state.
+The exported ZIPs can include map tiles, buildings, queued blocks, rules, candidate plans, accepted and rejected route changes, simulation results and up to 256 recent planner interactions, including cursor positions, modifier keys and camera state.
