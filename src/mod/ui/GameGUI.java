@@ -466,8 +466,14 @@ public class GameGUI implements InputProcessor {
                 + (showOverlay ? 64 : 0);
         var rates = layout.evaluation == null ? null : layout.evaluation.displayed;
         // Replacing the widget on each build event restarts its tooltip.
-        boolean rebuild = last != layout || rates != lastRates || mode != state;
-        if (!rebuild && version != HeatmapGenerator.changeVersion()) {
+        boolean rebuild = last != layout || mode != state;
+        boolean routeChanged = version != HeatmapGenerator.changeVersion() && !layout.handoffs.isEmpty();
+        if (!rebuild && (rates != lastRates || routeChanged) && !Core.input.keyDown(KeyCode.mouseLeft)) {
+            version = HeatmapGenerator.changeVersion();
+            lastRates = rates;
+            sidebar.buildPanel(w, h, showPlan && layout.plan != null ? tools.refresh(layout) : null, showPlan);
+        }
+        if (!rebuild && !routeChanged && version != HeatmapGenerator.changeVersion()) {
             version = HeatmapGenerator.changeVersion();
             if (showPlan && layout.plan != null) {
                 sidebar.refreshDetails(tools.refresh(layout));

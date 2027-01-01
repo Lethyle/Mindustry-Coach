@@ -75,7 +75,16 @@ final class MiningPanel {
         if (missing > 0)
             t.add("[orange]" + missing + (missing == 1 ? " drill has no outlet" : " drills have no outlet")).left()
                     .row();
+        if (layout.zeroDelivery())
+            t.add("[orange]No items reached the destination during simulation. Check the route and spare capacity.[]")
+                    .wrap().growX().row();
         section(t, "Destinations");
+        int pending = layout.pendingTransport();
+        if (pending < 0)
+            t.add("[orange]Supporting route interrupted").wrap().growX().row();
+        else if (pending > 0)
+            t.add("[lightgray]Connected after construction\n" + pending + " pending transport "
+                    + (pending == 1 ? "block" : "blocks")).wrap().growX().row();
         if (layout.forecast.shown != null && layout.forecast.shown.partial())
             t.add("[orange]Some connected blocks are outside the simulation.[]").wrap().growX().row();
         if (layout.evaluation != null && !layout.evaluation.finished)
@@ -133,8 +142,8 @@ final class MiningPanel {
                             if (item != null)
                                 row.image(item.uiIcon).size(24).padRight(6);
                             row.add(item == null ? "Plan" : item.localizedName).left().growX();
-                            row.add("[lightgray]"
-                                    + (layout.options.size() > 1 && layout.options.get(0) == layout ? "Recommended"
+                            row.add("[lightgray]" + (layout.zeroDelivery() ? "No delivery"
+                                    : layout.options.size() > 1 && layout.options.get(0) == layout ? "Recommended"
                                             : layout.strategy))
                                     .right().ellipsis(true);
                         }).growX().padTop(12).row();
@@ -225,7 +234,8 @@ final class MiningPanel {
             hud.renderer.debug.toggleButton(row, PlannerButtons.toggle);
             row.button("Tools", mindustry.ui.Styles.togglet, hud::toggleToolbar)
                     .checked(b -> hud.anchor != null && !hud.renderer.debug.active())
-                    .disabled(b -> HeatmapGenerator.layout.plan == null || HeatmapGenerator.layout.key() == null)
+                    .disabled(b -> !showPlan || HeatmapGenerator.layout.plan == null
+                            || HeatmapGenerator.layout.key() == null)
                     .tooltip("Show or hide editing tools.\nBacktick (`) moves the toolbar to the cursor.").minWidth(0)
                     .height(40).growX();
             row.button("Dismiss", PlannerButtons.text, () -> catalog.dismiss(catalog.current()))

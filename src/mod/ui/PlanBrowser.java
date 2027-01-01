@@ -44,7 +44,7 @@ final class PlanBrowser {
             HeatmapGenerator.continueDelivery();
         } else if (drills && accepted) {
             HeatmapGenerator.planTransport();
-        } else if (result.startsWith("Queued ")) {
+        } else if (accepted) {
             renderer.handOff();
             return true;
         }

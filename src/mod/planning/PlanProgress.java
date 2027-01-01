@@ -20,6 +20,16 @@ public final class PlanProgress {
         return states[index];
     }
 
+    public static boolean complete(BuildPlan plan) {
+        if (plan == null || plan.steps.isEmpty())
+            return false;
+        Team team = Vars.player.team();
+        for (var step : plan.steps)
+            if (step.check(team) != State.DONE)
+                return false;
+        return true;
+    }
+
     public boolean fits(BuildPlan plan) {
         if (current != plan) {
             current = plan;

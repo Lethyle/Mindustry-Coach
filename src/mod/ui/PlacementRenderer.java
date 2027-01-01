@@ -38,7 +38,14 @@ final class PlacementRenderer {
     private mindustry.gen.Unit nativePreview;
 
     void handOff() {
+        // Finishing the native queue must not reopen the previous recommendation.
+        planRequested = false;
         nativePreview = Vars.player.unit();
+    }
+
+    void checkCompletion(BuildPlan plan) {
+        if (planRequested && !debug.active() && PlanProgress.complete(plan))
+            planRequested = false;
     }
 
     boolean visible() {
