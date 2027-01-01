@@ -157,7 +157,7 @@ public final class MiningPlanner {
         }
         if (result.drills.isEmpty())
             result.status = grid.candidates.isEmpty() && grid.fixed.isEmpty() ? "No valid drill placement"
-                    : "No connected drill layout found";
+                    : "Could not connect the drills to a destination";
         if (site.delivery != null && (!site.delivery.finish(result.links) || site.delivery.rotation >= 0
                 && result.coverage * grid.unitRate - result.overload > grid.beltRate + .00001f)) {
             result.drills.clear();

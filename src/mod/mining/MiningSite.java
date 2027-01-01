@@ -15,6 +15,7 @@ import mindustry.world.blocks.production.Drill;
  * Small, bounded planning window. Only captureRules touches live game objects.
  */
 final class MiningSite extends mod.planning.layout.LayoutGrid {
+    int extraPadding;
     final boolean[] ore;
     private final Drill drill;
     private final int oreId;
@@ -47,13 +48,20 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
 
     static MiningSite create(int w, int h, OreVein vein, mod.planning.layout.DestinationField field, byte[] blocked,
             boolean[] cores, byte[] resources, Drill drill, int side, int offset) {
+        return create(w, h, vein, field, blocked, cores, resources, drill, side, offset, 0);
+    }
+
+    static MiningSite create(int w, int h, OreVein vein, mod.planning.layout.DestinationField field, byte[] blocked,
+            boolean[] cores, byte[] resources, Drill drill, int side, int offset, int extra) {
         int[] bounds = field.window(vein.tiles);
         int minX = bounds[0], minY = bounds[1], maxX = bounds[2], maxY = bounds[3];
         // One sentinel ring keeps every neighbor access inside the arrays.
-        int pad = Math.max(5, side);
+        int pad = Math.max(5, side) + extra;
         int left = Math.max(0, minX - pad) - 1, bottom = Math.max(0, minY - pad) - 1;
-        return new MiningSite(left, bottom, Math.min(w, maxX + pad + 1) - left + 1,
+        var result = new MiningSite(left, bottom, Math.min(w, maxX + pad + 1) - left + 1,
                 Math.min(h, maxY + pad + 1) - bottom + 1, w, vein, blocked, cores, resources, drill, side, offset);
+        result.extraPadding = extra;
+        return result;
     }
 
     private MiningSite(int left, int bottom, int width, int height, int w, OreVein vein, byte[] blocked,
@@ -121,6 +129,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
         unitRate = 60f / drill.getDrillTime(item);
         mod.planning.layout.ItemRoutes.capture(this, team, network, item);
         mod.planning.QueueTiles.reserve(this);
+        network.captureHandoffs(this, item);
     }
 
     private boolean canMine(int p, Drill drill) {

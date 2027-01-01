@@ -28,7 +28,13 @@ final class CandidateRanking {
     static void select(List<MiningLayout> choices, List<MiningLayout> generated, boolean automatic,
             Map<MiningLayout, String> reasons) {
         var kept = new ArrayList<MiningLayout>();
+        boolean delivered = automatic && choices.stream().anyMatch(m -> m.measuredDelivery > 0);
+
         for (var candidate : choices) {
+            if (delivered && candidate.zeroDelivery()) {
+                reasons.put(candidate, "zero delivery");
+                continue;
+            }
             var better = automatic ? choices.stream().filter(a -> dominates(a, candidate)).findFirst().orElse(null)
                     : null;
             if (better != null) {
@@ -58,8 +64,11 @@ final class CandidateRanking {
                     .append(m.blockedPorts).append(',').append(reasons.getOrDefault(m, "no device delivery gain"))
                     .append('\n');
         String csv = report.toString();
-        for (var m : kept)
+        var history = new CandidateHistory(generated);
+        for (var m : kept) {
             m.candidateReport = csv;
+            m.history = history;
+        }
         choices.clear();
         choices.addAll(kept);
     }

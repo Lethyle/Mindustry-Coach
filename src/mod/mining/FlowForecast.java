@@ -241,7 +241,7 @@ public final class FlowForecast {
             int hash = mode.ordinal(), identity = 1;
             boolean shooting = false;
             for (int[] link : layout.links) {
-                if (link[4] == 0)
+                if (!layout.discharge(link))
                     continue;
                 var b = layout.receiver(link[2], link[3]);
                 identity = identity * 31 + System.identityHashCode(b);

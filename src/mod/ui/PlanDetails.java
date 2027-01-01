@@ -29,7 +29,7 @@ final class PlanDetails {
         if (layout.simulated())
             return (float) layout.evaluation.received;
         if (layout.editable() && (layout.connectedCount() == 0
-                || layout.links.stream().noneMatch(a -> a[4] != 0 && layout.receiver(a[2], a[3]) != null)))
+                || layout.links.stream().noneMatch(a -> layout.discharge(a) && layout.receiver(a[2], a[3]) != null)))
             return 0;
         if (layout.evaluation == null || layout.evaluation.displayed == null || !layout.editable())
             return Math.max(0, layout.coverage * layout.input.unitRate - layout.overload);

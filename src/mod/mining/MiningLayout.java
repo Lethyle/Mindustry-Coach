@@ -32,6 +32,28 @@ public final class MiningLayout {
     ReverseDrag reverseDrag;
     MiningLayout duplicateOf;
     public String candidateReport = "";
+    CandidateHistory history;
+
+    public String candidateDetails() {
+        return history == null ? "" : history.export();
+    }
+
+    mod.planning.layout.CompactionLog compaction;
+    public Map<Integer, mod.planning.layout.TransportNetwork.Path> handoffs = Collections.emptyMap();
+
+    public int pendingTransport() {
+        return handoffs.isEmpty() ? 0 : SharedRoute.pending(handoffs.values());
+    }
+
+    public boolean discharge(int[] link) {
+        return link[4] != 0 || handoffs.containsKey(arc.math.geom.Point2.pack(link[2], link[3]));
+    }
+
+    public boolean zeroDelivery() {
+        return !handEdited && !deliveryOnly && editable() && simulated() && evaluation.received == 0
+                && activeTarget() > 0;
+    }
+
     int beforeCompaction = -1;
     public String timing = "", diagnostics = "";
     public float baseline = Float.NaN;
@@ -50,6 +72,7 @@ public final class MiningLayout {
 
     MiningLayout(mod.planning.layout.LayoutResult result, mindustry.world.blocks.production.Drill drill) {
         this.drill = drill;
+        compaction = result.log;
         drills.addAll(result.placements);
         links.addAll(result.links);
         coverage = result.coverage;
@@ -357,6 +380,7 @@ public final class MiningLayout {
         route.forks = forks;
         route.filters = filters;
         route.terminals = terminals;
+        route.handoffs = handoffs;
         route.describe = describe;
         route.handEdited = handEdited;
         route.assignments = assignments;
@@ -383,6 +407,8 @@ public final class MiningLayout {
         route.baseline = baseline;
         route.diagnostics = diagnostics;
         route.candidateReport = candidateReport;
+        route.history = history;
+        route.compaction = compaction;
         route.beforeCompaction = beforeCompaction;
         route.manual = manual;
         route.connectors = connectors;

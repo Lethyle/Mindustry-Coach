@@ -21,6 +21,7 @@ public class LayoutGrid {
     // peer scope.
     public LayoutGrid copyForSearch() {
         LayoutGrid copy = new LayoutGrid(left, bottom, width, height, side, offset);
+        copy.handoffs = handoffs;
         copy.bridgeRange = bridgeRange;
         copy.unitRate = unitRate;
         copy.beltRate = beltRate;
@@ -85,6 +86,7 @@ public class LayoutGrid {
     public mindustry.world.Block belt;
     public float unitRate, beltRate;
     public final float[] residual;
+    public java.util.Map<Integer, TransportNetwork.Path> handoffs = java.util.Collections.emptyMap();
     public final int[] suffix, axis, spans, isolation;
     final int[] repair;
     public final boolean[] junction;

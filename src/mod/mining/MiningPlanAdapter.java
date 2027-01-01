@@ -45,6 +45,7 @@ final class MiningPlanAdapter {
     }
 
     private static BuildPlan describe(MiningLayout layout, int width, BitSet occupied, MiningSite site) {
+        layout.handoffs = SharedRoute.exits(layout);
         var steps = steps(layout, site.belt);
         BitSet planned = new BitSet();
         for (PlanStep s : steps) {
@@ -70,7 +71,7 @@ final class MiningPlanAdapter {
                 + (site.delivery == null ? "Core" : "Selected destination") + "[]"
                 + (layout.sacrificed == 0 ? "" : "  [orange]" + layout.sacrificed + " ore under transport[]");
         return new BuildPlan(steps, () -> {
-            if (Vars.world.width() != width || !unchanged.getAsBoolean())
+            if (Vars.world.width() != width || !unchanged.getAsBoolean() || layout.pendingTransport() < 0)
                 return false;
             for (var entry : layout.devices.entrySet()) {
                 int x = arc.math.geom.Point2.x(entry.getKey()), y = arc.math.geom.Point2.y(entry.getKey());

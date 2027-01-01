@@ -15,6 +15,23 @@ import mod.planning.layout.LayoutGrid;
 public final class QueueTiles {
     private static final arc.struct.IntMap<BuildPlan> tiles = new arc.struct.IntMap<>();
     private static long fingerprint;
+    private static final java.util.Set<Integer> removals = new java.util.HashSet<>();
+
+    public static boolean hasRemovals() {
+        return !removals.isEmpty();
+    }
+
+    public static boolean removing(int position) {
+        return removals.contains(position);
+    }
+
+    public static BuildPlan pending(int position) {
+        return tiles.get(position);
+    }
+
+    public static Iterable<BuildPlan> plans() {
+        return tiles.values();
+    }
 
     private QueueTiles() {
     }
@@ -25,7 +42,11 @@ public final class QueueTiles {
         long hash = 0;
         if (unit != null)
             for (var p : unit.plans()) {
-                if (p.breaking || p.block == null)
+                if (p.breaking) {
+                    hash = hash * 1000003 + ~Point2.pack(p.x, p.y);
+                    continue;
+                }
+                if (p.block == null)
                     continue;
                 hash = hash * 1000003 + Point2.pack(p.x, p.y);
                 hash = hash * 1000003 + p.block.id + 1;
@@ -36,9 +57,15 @@ public final class QueueTiles {
             return false;
         fingerprint = hash;
         tiles.clear();
+        removals.clear();
         if (unit != null)
             for (var p : unit.plans()) {
-                if (p.breaking || p.block == null)
+                if (p.breaking) {
+                    var old = Vars.world.build(p.x, p.y);
+                    removals.add(old == null ? Point2.pack(p.x, p.y) : old.pos());
+                    continue;
+                }
+                if (p.block == null)
                     continue;
                 int offset = p.block.sizeOffset;
                 for (int i = 0; i < p.block.size; i++)

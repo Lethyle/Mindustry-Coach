@@ -7,6 +7,10 @@ package mod.planning.layout;
 
 import java.util.*;
 import mindustry.Vars;
+import mod.planning.QueueTiles;
+import arc.math.geom.Point2;
+import mindustry.world.blocks.distribution.Junction;
+import mindustry.world.blocks.distribution.ItemBridge;
 import mindustry.gen.Building;
 import mindustry.type.Item;
 import mindustry.world.blocks.distribution.Conveyor;
@@ -44,11 +48,74 @@ public final class TransportNetwork {
 
     private final Set<Integer> occupied = new HashSet<>();
 
-    private static Building forward(Building b) {
-        Building to = b.front();
-        while (to != null && to.team == b.team && to.block instanceof mindustry.world.blocks.distribution.Junction)
-            to = to.nearby(b.rotation);
+    // Detached transport tiles never enter the world or its update groups.
+    private final Map<Integer, Building> projected = new HashMap<>();
+    private final Map<Integer, Integer> bridges = new HashMap<>();
+
+    private Building at(int x, int y) {
+        int pos = Point2.pack(x, y);
+        if (projected.containsKey(pos))
+            return projected.get(pos);
+        var b = Vars.world.build(x, y);
+        return b != null && QueueTiles.removing(b.pos()) ? null : b;
+    }
+
+    private Building forward(Building b) {
+        int dx = arc.math.geom.Geometry.d4x(b.rotation), dy = arc.math.geom.Geometry.d4y(b.rotation);
+        Building to = at(b.tileX() + dx, b.tileY() + dy);
+        while (to != null && to.enabled && to.team == b.team && to.block instanceof Junction)
+            to = at(to.tileX() + dx, to.tileY() + dy);
         return to;
+    }
+
+    private void project(int x, int y, mindustry.world.Block block, int rotation, Object config) {
+        int pos = Point2.pack(x, y);
+        Building b = null;
+        if (block instanceof Conveyor || block instanceof Junction || block instanceof ItemBridge) {
+            b = Building.create();
+            b.block = block;
+            b.team = Vars.player.team();
+            b.tile = Vars.world.tile(x, y);
+            if (b.tile == null)
+                return;
+            b.rotation = rotation;
+            b.enabled = true;
+            b.x = b.tile.worldx();
+            b.y = b.tile.worldy();
+            if (block instanceof ItemBridge && config instanceof Point2 relative)
+                bridges.put(pos, Point2.pack(x + relative.x, y + relative.y));
+        }
+        projected.put(pos, b);
+    }
+
+    private Iterable<Building> neighbors(Building b) {
+        if (projected.isEmpty() && !QueueTiles.hasRemovals())
+            return b.proximity;
+        var result = new ArrayList<Building>();
+        for (Building near : b.proximity)
+            if (at(near.tileX(), near.tileY()) == near)
+                result.add(near);
+        if (!projected.isEmpty()) {
+            int x = b.tileX() + b.block.sizeOffset, y = b.tileY() + b.block.sizeOffset, n = b.block.size;
+            for (int i = 0; i < n; i++) {
+                for (Building near : new Building[] { at(x + i, y - 1), at(x + i, y + n), at(x - 1, y + i),
+                        at(x + n, y + i) })
+                    if (near != null && !result.contains(near))
+                        result.add(near);
+            }
+        }
+        return result;
+    }
+
+    private int bridgeTarget(Building b) {
+        return b instanceof ItemBridgeBuild bridge ? bridge.link : bridges.getOrDefault(b.pos(), -1);
+    }
+
+    private boolean validLink(Building b, Building end) {
+        if (end == null || end.block != b.block || end.team != b.team || end == b || bridgeTarget(end) == b.pos())
+            return false;
+        int dx = Math.abs(b.tileX() - end.tileX()), dy = Math.abs(b.tileY() - end.tileY());
+        return (dx == 0 || dy == 0) && dx + dy <= ((ItemBridge) b.block).range;
     }
 
     private void edge(Building from, Building to) {
@@ -58,24 +125,40 @@ public final class TransportNetwork {
         }
     }
 
-    private static boolean accepts(Building b, Building from) {
-        if (!b.enabled || from.team != b.team)
+    private boolean accepts(Building b, Building from) {
+        if (!b.enabled || from.team != b.team || QueueTiles.removing(b.pos()))
             return false;
-        if (b instanceof ItemBridgeBuild bridge) {
-            var end = Vars.world.tile(bridge.link);
-            if (end == null || !((mindustry.world.blocks.distribution.ItemBridge) b.block).linkValid(b.tile, end))
-                return false;
-            var edge = mindustry.world.Edges.getFacingEdge(from, b);
-            return edge != null && b.relativeTo(edge) != b.relativeTo(end);
+        if (b.block instanceof ItemBridge) {
+            int pos = bridgeTarget(b);
+            Building end = at(Point2.x(pos), Point2.y(pos));
+            return validLink(b, end) && b.relativeTo(from) != b.relativeTo(end);
         }
-        return b.block instanceof Router || b instanceof CoreBuild || b.block instanceof Conveyor && b.front() != from;
+        return b.block instanceof Router || b instanceof CoreBuild
+                || b.block instanceof Conveyor && at(b.tileX() + arc.math.geom.Geometry.d4x(b.rotation),
+                        b.tileY() + arc.math.geom.Geometry.d4y(b.rotation)) != from;
     }
 
     public TransportNetwork() {
         var team = Vars.player.team();
         var queue = new ArrayDeque<Building>();
         var sources = new ArrayList<DrillBuild>();
+        for (var plan : QueueTiles.plans())
+            if (plan.block.size == 1)
+                project(plan.x, plan.y, plan.block, plan.rotation, plan.config);
+        var buildings = new ArrayList<Building>();
         for (Building b : team.data().buildings) {
+            if (QueueTiles.removing(b.pos()) || projected.containsKey(b.pos()))
+                continue;
+            if (b instanceof mindustry.world.blocks.ConstructBlock.ConstructBuild site
+                    && site.current instanceof Conveyor)
+                project(b.tileX(), b.tileY(), site.current, b.rotation, null);
+            else
+                buildings.add(b);
+        }
+        for (var b : projected.values())
+            if (b != null)
+                buildings.add(b);
+        for (Building b : buildings) {
             if (!b.enabled)
                 continue;
             if (b instanceof CoreBuild)
@@ -87,18 +170,18 @@ public final class TransportNetwork {
                 if (to != null && accepts(to, b))
                     edge(b, to);
             } else if (b.block instanceof Router) {
-                for (Building to : b.proximity)
+                for (Building to : neighbors(b))
                     if (accepts(to, b))
                         edge(b, to);
-            } else if (b instanceof ItemBridgeBuild bridge) {
-                if (bridge.link != -1) {
-                    Building to = Vars.world.build(bridge.link);
-                    if (to instanceof ItemBridgeBuild
-                            && ((mindustry.world.blocks.distribution.ItemBridge) b.block).linkValid(b.tile, to.tile))
+            } else if (b.block instanceof ItemBridge) {
+                int link = bridgeTarget(b);
+                if (link != -1) {
+                    var to = at(Point2.x(link), Point2.y(link));
+                    if (validLink(b, to))
                         edge(b, to);
                 } else
-                    for (Building to : b.proximity)
-                        if (!(to instanceof ItemBridgeBuild) && emits(b, to.tileX(), to.tileY(), null)
+                    for (var to : neighbors(b))
+                        if (!(to.block instanceof ItemBridge) && emits(b, to.tileX(), to.tileY(), null)
                                 && accepts(to, b))
                             edge(b, to);
             }
@@ -119,9 +202,9 @@ public final class TransportNetwork {
                     queue.add(from);
         }
         // Upstream reachability includes idle belts.
-        for (Building b : team.data().buildings)
+        for (Building b : buildings)
             if (b.block instanceof Conveyor) {
-                for (Building from : b.proximity)
+                for (Building from : neighbors(b))
                     if (from != b.front() && emits(from, b.tileX(), b.tileY(), null)) {
                         if (from.block instanceof mindustry.world.blocks.distribution.Junction) {
                             int dir = b.relativeTo(from);
@@ -150,11 +233,12 @@ public final class TransportNetwork {
             Item item = d.dominantItem;
             produced.add(item);
             var outputs = new ArrayList<Building>();
-            for (Building b : d.proximity)
+            for (Building b : neighbors(d))
                 if (b.team == team && accepts(b, d) && (b instanceof CoreBuild || next.containsKey(b.pos())))
                     outputs.add(b);
             outputs.sort(Comparator.comparingInt(Building::pos));
-            // A router has multiple possible feeds even when capacity follows a single path.
+            // A router has multiple possible feeds even when capacity follows a single
+            // path.
             queue.addAll(outputs);
             while (!queue.isEmpty()) {
                 Building b = queue.remove();
@@ -305,6 +389,72 @@ public final class TransportNetwork {
 
     public float estimatedLoad(Building building) {
         return load.getOrDefault(building.pos(), 0f);
+    }
+
+    public static final class Path {
+        public final int pos, core, outlet, rotation;
+        public final float capacity;
+        public final Path next;
+        public final mindustry.world.Block block;
+
+        Path(Building b, Path tail, int core, float spare) {
+            pos = b.pos();
+            rotation = b.rotation;
+            block = b.block;
+            next = tail;
+            this.core = core;
+            outlet = tail == null ? pos : tail.outlet;
+            capacity = tail == null ? spare : Math.min(spare, tail.capacity);
+        }
+    }
+
+    private final Map<Integer, Path> paths = new HashMap<>();
+
+    public Path path(Building start) {
+        if (start == null)
+            return null;
+        if (paths.containsKey(start.pos()))
+            return paths.get(start.pos());
+        var stack = new ArrayDeque<Building>();
+        Building b = start;
+        while (b != null && !(b instanceof CoreBuild) && !paths.containsKey(b.pos())) {
+            stack.push(b);
+            b = next.get(b.pos());
+        }
+        if (b == null)
+            return null;
+        Path path = paths.get(b.pos());
+        int core = path == null ? b.pos() : path.core;
+        while (!stack.isEmpty()) {
+            var part = stack.pop();
+            float limit = part.block instanceof Conveyor c ? c.displayedSpeed : Float.POSITIVE_INFINITY;
+            path = new Path(part, path, core, Math.max(0, limit - estimatedLoad(part)));
+            paths.put(part.pos(), path);
+        }
+        return path;
+    }
+
+    public void captureHandoffs(LayoutGrid g, Item item) {
+        Map<Integer, Path> routes = new HashMap<>();
+        for (int p = 0; p < g.size; p++) {
+            if (g.residual[p] <= 0 && projected.isEmpty())
+                continue;
+            int pos = Point2.pack(g.x(p), g.y(p));
+            var future = projected.get(pos);
+            if (p % g.width != 0 && p % g.width != g.width - 1 && p >= g.width && p < g.size - g.width && future != null
+                    && future.block == g.belt && routed(future) && (carries(future, item) || unassigned(future))) {
+                var path = path(future);
+                g.residual[p] = path.capacity;
+                g.suffix[p] = path.outlet;
+                g.requiredTarget[p] = p + new int[] { 1, g.width, -1, -g.width }[future.rotation];
+            }
+            if (g.residual[p] > 0 && at(g.x(p), g.y(p)) != null) {
+                var path = path(at(g.x(p), g.y(p)));
+                if (path != null)
+                    routes.put(pos, path);
+            }
+        }
+        g.handoffs = Collections.unmodifiableMap(routes);
     }
 
     public float spare(Building start) {

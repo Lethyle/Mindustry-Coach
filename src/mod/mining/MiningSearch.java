@@ -292,6 +292,21 @@ final class MiningSearch {
                 if (routes != null)
                     site.discover = routes.forSite(vein, type);
                 MiningLayout result = solve(site, vein, type, map, blocked, live, query);
+                // Only widen a failed targeted search. Keep the work proportional to the
+                // original window.
+                if (live && explicit && result.drills.isEmpty() && !site.candidates.isEmpty() && site.fixed.isEmpty()) {
+                    int extra = Math.min(site.width, site.height) / 2;
+                    var wider = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
+                            type.sizeOffset, extra);
+                    if (wider.size > site.size) {
+                        preparePeers(wider, vein, type);
+                        if (routes != null)
+                            wider.discover = routes.forSite(vein, type);
+                        result = solve(wider, vein, type, map, blocked, true, query);
+                        result.diagnostics += "\nExpanded search from " + site.width + "x" + site.height + " to "
+                                + wider.width + "x" + wider.height;
+                    }
+                }
                 if (sameVein || explicit || !result.drills.isEmpty())
                     return MiningReplan.expand(result, query, map, blocked, cores, ore, destinations, routes, demand);
             }

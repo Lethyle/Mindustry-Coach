@@ -39,7 +39,7 @@ final class MiningReplan {
         var vein = current.vein;
         q.modular = current.lanes > 0;
         MiningSite site = MiningSite.create(map.width, map.height, vein, field, blocked, goals, ore, drill, drill.size,
-                drill.sizeOffset);
+                drill.sizeOffset, current.input instanceof MiningSite original ? original.extraPadding : 0);
         PlanRecovery.onGameThread(() -> {
             if (locked) {
                 var full = new mod.planning.BuildPlan(MiningPlanAdapter.steps(current, current.input.belt));

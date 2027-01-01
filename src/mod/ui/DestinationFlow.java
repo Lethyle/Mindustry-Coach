@@ -56,7 +56,7 @@ final class DestinationFlow {
         var groups = new LinkedHashMap<Object, DestinationFlow>();
         var parked = layout.parkedLinks();
         for (var a : layout.links) {
-            if (a[4] == 0)
+            if (!layout.discharge(a))
                 continue;
             int p = Point2.pack(a[0], a[1]);
             var e = edges.get(p);
@@ -69,6 +69,18 @@ final class DestinationFlow {
             if (!g.controls.containsKey(e))
                 g.meters.add(e);
             g.controls.put(e, owners.getOrDefault(p, e));
+        }
+        for (var port : graph.outputs) {
+            var e = port.exit;
+            if (e.kind >= 0)
+                continue;
+            var target = layout.target(e.tx, e.ty);
+            if (target == null)
+                continue;
+            Object key = target.block instanceof StorageBlock ? target.items : target;
+            var group = groups.computeIfAbsent(key, k -> new DestinationFlow(layout, target));
+            group.meters.add(e);
+            group.controls.put(e, e);
         }
         var result = new ArrayList<>(groups.values());
         result.sort(Comparator.comparing(group -> group.target == null));

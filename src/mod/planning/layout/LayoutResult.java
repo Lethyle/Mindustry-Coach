@@ -12,6 +12,7 @@ public final class LayoutResult {
     public final List<int[]> placements = new ArrayList<>();
     // source x/y, target x/y, terminal flag, span flag
     public final List<int[]> links = new ArrayList<>();
+    public CompactionLog log;
     float penalty;
     public float overload;
     int ports, streams;
