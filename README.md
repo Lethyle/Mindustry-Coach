@@ -57,4 +57,4 @@ Use JDK 17 and the included Gradle wrapper. Run `./gradlew jar` on Linux or macO
 
 ## License
 
-[GNU GPL v3 only](LICENSE) (`GPL-3.0-only`). See [NOTICE](NOTICE) for credits, including the Mindustry code adapted for the simulation.
+[GNU GPL v3 only](LICENSE) (`GPL-3.0-only`). See [NOTICE](NOTICE) for credits.
