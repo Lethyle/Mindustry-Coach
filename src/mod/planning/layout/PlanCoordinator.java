@@ -91,8 +91,7 @@ final class PlanCoordinator {
         LayoutResult best = retry.get();
         if (allowRebuild && best == null && blocked && g.fixed.isEmpty() && plan.streams > 1)
             best = rebuild();
-        if (best == null || best.coverage < plan.coverage || best.overload > plan.overload + .00001f
-                || worsensCrossings(best))
+        if (best == null || best.coverage < plan.coverage || best.overload > plan.overload + .00001f || excessive(best))
             return plan;
         return prefer(best, plan) ? best : plan;
     }
@@ -130,11 +129,12 @@ final class PlanCoordinator {
 
         LayoutResult best = null;
         for (int[] exit : plan.links) {
-            if (exit[4] != 1)
+            if (edges[dst(exit)] != null || g.repair[dst(exit)] != 0 || exit[4] != 1 && g.residual[dst(exit)] <= 0)
                 continue;
             BitSet tail = new BitSet();
             int p = src(exit), start = -1;
-            while (p != 0 && edges[p] != null && edges[p][5] == 0 && !g.installedPath[p] && g.axis[p] == 0) {
+            while (p != 0 && edges[p] != null && edges[p][5] == 0 && !g.installedPath[p] && g.axis[p] == 0
+                    && g.requiredTarget[p] == 0) {
                 tail.set(p);
                 start = p;
                 if (incoming[p] != 1)
@@ -151,14 +151,19 @@ final class PlanCoordinator {
                     clear = false;
             if (!clear)
                 continue;
-            // A new tail must not introduce a second outlet to a different producer.
-
             int dx = exit[2] - g.x(start), dy = exit[3] - g.y(start);
             int turn = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3);
             int[] prev = new int[g.size];
             java.util.function.IntPredicate legal = v -> !avoid[v] && (tail.get(v) || incoming[v] < 2 && !occupied[v])
                     && g.axis[v] == 0 && (g.requiredTarget[v] == 0 || g.destination[g.requiredTarget[v]]);
-            int end = RouteCoordination.path(g, start, turn, prev, false, legal);
+            // Keep a validated handoff as the goal. The rest of the line is already built
+            // or queued, even if a hypothetical neighbor also wants to use it.
+            int outlet = dst(exit);
+            boolean reuse = g.residual[outlet] > 0;
+            int end = reuse ? RouteCoordination.path(g, start, turn, prev, false, legal, v -> v == outlet)
+                    : RouteCoordination.path(g, start, turn, prev, false, legal);
+            if (reuse && end >= 0 && (end == start || g.requiredTarget[end] == prev[end]))
+                continue;
             if (end < 0)
                 continue;
             LayoutResult alt = new LayoutResult();
@@ -172,9 +177,10 @@ final class PlanCoordinator {
                     alt.links.add(a.clone());
             for (int v = end; v != start; v = prev[v]) {
                 int u = prev[v];
-                alt.links.add(new int[] { g.x(u), g.y(u), g.x(v), g.y(v), v == end ? 1 : 0, 0 });
+                alt.links.add(new int[] { g.x(u), g.y(u), g.x(v), g.y(v), v == end ? exit[4] : 0, 0 });
             }
-            if (new RouteQuality(g).assess(alt) && alt.overload <= .00001f && (best == null || prefer(alt, best)))
+            if (new RouteQuality(g).assess(alt, new ProductionGraph.Builder(g)) && alt.overload <= .00001f
+                    && (best == null || prefer(alt, best)))
                 best = alt;
         }
         return best;
@@ -246,8 +252,38 @@ final class PlanCoordinator {
         return r.links.stream().filter(a -> a[5] == 2 && !g.existingJunctions.get(src(a))).count();
     }
 
-    private boolean worsensCrossings(LayoutResult alt) {
-        return alt != null && alt.penalty > plan.penalty && replacements(alt) > replacements(plan);
+    private int construction(LayoutResult r) {
+        int count = 0;
+        for (int[] link : r.links) {
+            int p = src(link);
+            if (g.needsConstruction(p, dst(link), link[5]))
+                count++;
+        }
+        return count;
+    }
+
+    private boolean excessive(LayoutResult alt) {
+        if (alt == null)
+            return false;
+        if (alt.penalty > plan.penalty && replacements(alt) > replacements(plan))
+            return true;
+        // Allow a local bypass around each disputed stretch, bounded by the
+        // width of a drill plus its access lane on the way out and back.
+        int extra = construction(alt) - construction(plan);
+        if (extra <= 0)
+            return false;
+        // Shared lines may end at an ordinary (non-core) link with no terminal flag.
+        if (plan.links.stream().anyMatch(a -> g.residual[dst(a)] > 0)
+                && alt.links.stream().noneMatch(a -> g.residual[dst(a)] > 0))
+            return true;
+        int disputed = 0;
+        for (int[] link : plan.links) {
+            int p = src(link);
+            if ((avoid[p] || RouteCoordination.conflict(g, p) > 0)
+                    && (incoming[p] != 1 || !avoid[back[p]] && RouteCoordination.conflict(g, back[p]) == 0))
+                disputed++;
+        }
+        return extra > disputed * 2 * (g.side + 1);
     }
 
     static LayoutResult coordinate(LayoutGrid g, LayoutResult a, LayoutGrid h, LayoutResult b) {
@@ -262,9 +298,9 @@ final class PlanCoordinator {
             x = first.rebuild();
             y = second.rebuild();
         }
-        if (first.worsensCrossings(x))
+        if (first.excessive(x))
             x = null;
-        if (second.worsensCrossings(y))
+        if (second.excessive(y))
             y = null;
         if (x == null) {
             if (y == null && g.trace != null)

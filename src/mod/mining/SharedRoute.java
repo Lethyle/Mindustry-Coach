@@ -35,7 +35,24 @@ final class SharedRoute {
         }
         for (var link : layout.links)
             result.remove(Point2.pack(link[0], link[1]));
+        result.values().removeIf(path -> path.repaired && !complete(layout, path));
         return result;
+    }
+
+    // An edit may have removed or redirected one of the proposed repairs.
+    private static boolean complete(MiningLayout layout, Path path) {
+        for (Path p = path; p != null; p = p.next) {
+            if (p.missing == 0)
+                continue;
+            int dx = arc.math.geom.Geometry.d4x(p.rotation), dy = arc.math.geom.Geometry.d4y(p.rotation);
+            for (int i = 1; i <= p.missing; i++) {
+                int x = Point2.x(p.pos) + dx * i, y = Point2.y(p.pos) + dy * i;
+                if (layout.links.stream()
+                        .noneMatch(a -> a[0] == x && a[1] == y && a[2] == x + dx && a[3] == y + dy && a[5] == 0))
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static void direct(MiningLayout layout, Map<Integer, Path> result, int x, int y, int direction) {

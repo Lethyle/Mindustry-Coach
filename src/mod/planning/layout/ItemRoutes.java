@@ -66,9 +66,12 @@ public final class ItemRoutes {
         }
         if (belt == Blocks.conveyor)
             SideFeedIsolation.capture(grid, team, network);
+        // The side-feed rule may forbid a belt immediately in front of an
+        // open line. Only reconsider tiles that passed terrain and queue checks.
+        boolean[] buildable = belt == Blocks.conveyor && network.hasOpenEnds() ? grid.free.clone() : null;
         PlacementRules.capture(grid, team, item);
-        if (belt == Blocks.conveyor)
-            BeltGap.capture(grid, team, network);
+        if (buildable != null)
+            BeltGap.capture(grid, team, network, item, buildable);
     }
 
     public static void appendSteps(List<int[]> links, List<PlanStep> steps) {

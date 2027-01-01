@@ -138,6 +138,24 @@ public final class TransportNetwork {
                         b.tileY() + arc.math.geom.Geometry.d4y(b.rotation)) != from;
     }
 
+    private final List<Integer> openEnds = new ArrayList<>();
+
+    boolean hasOpenEnds() {
+        return !openEnds.isEmpty();
+    }
+
+    // Only expand a search when its border would clip a nearby broken line.
+    public int repairPadding(LayoutGrid g) {
+        int pad = 0;
+        for (int pos : openEnds) {
+            int x = Point2.x(pos) - g.left, y = Point2.y(pos) - g.bottom;
+            int extra = Math.max(Math.max(1 - x, x - g.width + 2), Math.max(1 - y, y - g.height + 2));
+            if (extra <= g.side + 1)
+                pad = Math.max(pad, extra);
+        }
+        return pad;
+    }
+
     public TransportNetwork() {
         var team = Vars.player.team();
         var queue = new ArrayDeque<Building>();
@@ -167,6 +185,9 @@ public final class TransportNetwork {
                 sources.add(d);
             else if (b.block instanceof Conveyor) {
                 Building to = forward(b);
+                if (to == null && looseEnd(b) && !projected.containsKey(b.pos())
+                        && b.block == mindustry.content.Blocks.conveyor)
+                    openEnds.add(b.pos());
                 if (to != null && accepts(to, b))
                     edge(b, to);
             } else if (b.block instanceof Router) {
@@ -362,6 +383,35 @@ public final class TransportNetwork {
         return false;
     }
 
+    // Disconnected drills have no allocation yet. Reserve their full production
+    // once per drill, even when several of its tiles feed the same line.
+    float disconnectedLoad(Building end, Item item) {
+        var seen = new HashSet<Integer>();
+        var pending = new ArrayDeque<Building>();
+        pending.add(end);
+        float rate = 0;
+        while (!pending.isEmpty()) {
+            var b = pending.remove();
+            if (!seen.add(b.pos()))
+                continue;
+            if (b.team != end.team || !b.enabled || projected.containsKey(b.pos()) || QueueTiles.removing(b.pos()))
+                return Float.POSITIVE_INFINITY;
+            if (b instanceof DrillBuild drill) {
+                if (drill.dominantItem != item || drill.dominantItems <= 0)
+                    return Float.POSITIVE_INFINITY;
+                rate += 60f * drill.dominantItems
+                        / ((mindustry.world.blocks.production.Drill) b.block).getDrillTime(item);
+                continue;
+            }
+            if (b.block != end.block || b.items != null && b.items.total() != b.items.get(item))
+                return Float.POSITIVE_INFINITY;
+            for (var input : neighbors(b))
+                if (emits(input, b.tileX(), b.tileY(), null))
+                    pending.add(input);
+        }
+        return rate;
+    }
+
     public boolean hasFeed(Building b) {
         return occupied.contains(b.pos());
     }
@@ -397,7 +447,16 @@ public final class TransportNetwork {
         public final Path next;
         public final mindustry.world.Block block;
 
+        public final int missing;
+        public final boolean repaired;
+
         Path(Building b, Path tail, int core, float spare) {
+            this(b, tail, core, spare, 0);
+        }
+
+        Path(Building b, Path tail, int core, float spare, int missing) {
+            this.missing = missing;
+            repaired = missing > 0 || tail != null && tail.repaired;
             pos = b.pos();
             rotation = b.rotation;
             block = b.block;
@@ -454,6 +513,7 @@ public final class TransportNetwork {
                     routes.put(pos, path);
             }
         }
+        BeltGap.connect(g, routes);
         g.handoffs = Collections.unmodifiableMap(routes);
     }
 

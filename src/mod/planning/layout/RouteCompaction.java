@@ -42,7 +42,63 @@ final class RouteCompaction {
             shortenLandings(g, r);
         if (r.streams > 1)
             new RouteCompaction(g).pairLanes(r);
+        foldCorners(g, r);
         r.log.finish();
+    }
+
+    // If both sides of a square already feed the same belt, one side can
+    // sometimes handle both pickups. Each accepted change removes one belt.
+    static void foldCorners(LayoutGrid g, LayoutResult r) {
+        var quality = new RouteQuality(g);
+        var links = new HashMap<Integer, int[]>();
+        var inputs = new HashMap<Integer, Integer>();
+        for (var edge : r.links) {
+            links.put(quality.pos(edge[0], edge[1]), edge);
+            inputs.merge(quality.pos(edge[2], edge[3]), 1, Integer::sum);
+        }
+        for (var a : new ArrayList<>(r.links)) {
+            int p = quality.pos(a[0], a[1]), q = quality.pos(a[2], a[3]);
+            var b = links.get(q);
+            if (links.get(p) != a || b == null || inputs.get(q) != 1 || !movable(g, p, a) || !movable(g, q, b))
+                continue;
+            int end = quality.pos(b[2], b[3]);
+            if (Math.abs(end - q) == Math.abs(q - p))
+                continue;
+            int inside = p + (end - q);
+            var feeder = links.get(inside);
+            if (feeder == null || !movable(g, inside, feeder) || quality.pos(feeder[2], feeder[3]) != end)
+                continue;
+            var trial = new LayoutResult();
+            trial.placements.addAll(r.placements);
+            trial.bridgeCount = r.bridgeCount;
+            trial.sacrificed = r.sacrificed;
+            var turn = a.clone();
+            turn[2] = feeder[0];
+            turn[3] = feeder[1];
+            for (var edge : r.links)
+                if (edge != b)
+                    trial.links.add(edge == a ? turn : edge);
+            // A standalone pickup becomes part of the run. Trading one bend
+            // for the eliminated merge is worthwhile if delivery is unchanged.
+            float allowance = inputs.getOrDefault(inside, 0) == 0 ? RouteQuality.bendCost : 0;
+            if (!CompactionLog.trial(r, "Merge corner", trial, quality,
+                    quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload + .00001f
+                            && trial.penalty <= r.penalty + allowance))
+                continue;
+            r.links.clear();
+            r.links.addAll(trial.links);
+            links.remove(q);
+            links.put(p, turn);
+            inputs.merge(inside, 1, Integer::sum);
+            inputs.merge(end, -1, Integer::sum);
+            quality.assess(r, new ProductionGraph.Builder(g));
+        }
+    }
+
+    private static boolean movable(LayoutGrid g, int p, int[] edge) {
+        return (edge.length <= 6 || edge[6] == 0) && edge[4] == 0 && edge[5] == 0 && !g.installedPath[p]
+                && g.axis[p] == 0 && g.requiredTarget[p] == 0 && !g.junction[p] && g.repair[p] == 0
+                && g.isolation[p] == 0;
     }
 
     // A returning collector can bypass a loop if every merge and pickup survives.

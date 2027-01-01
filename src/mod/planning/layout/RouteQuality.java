@@ -14,6 +14,7 @@ import java.util.*;
  * of construction order.
  */
 final class RouteQuality {
+    static final float bendCost = 1.5f;
     private final LayoutGrid g;
     private final int[] next, kind, inputs, queue, side;
     private final float[] rate;
@@ -154,7 +155,7 @@ final class RouteQuality {
                 int p = pos(a[0], a[1]), q = next[p];
                 if (next[q] == 0)
                     r.streams++;
-                if (kind[p] == 2 ? !g.existingJunctions.get(p) : !g.installedPath[p] || g.requiredTarget[p] != q)
+                if (g.needsConstruction(p, q, kind[p]))
                     built++;
                 if (kind[p] == 1)
                     span += Math.abs(g.x(p) - g.x(q)) + Math.abs(g.y(p) - g.y(q)) - 2;
@@ -260,7 +261,7 @@ final class RouteQuality {
                         + " / sacrificed " + r.sacrificed;
             r.ports = ports;
             r.overload = overload;
-            r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * 1.5f + gaps * 1.1f
+            r.penalty = blockedPorts * 24 + compression + built + r.bridgeCount * 3 + bends * bendCost + gaps * 1.1f
                     + span * 1.25f + approaches * 3;
             return true;
         } finally {

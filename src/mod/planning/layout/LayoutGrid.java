@@ -91,6 +91,10 @@ public class LayoutGrid {
     final int[] repair;
     public final boolean[] junction;
 
+    boolean needsConstruction(int source, int target, int kind) {
+        return kind == 2 ? !existingJunctions.get(source) : !installedPath[source] || requiredTarget[source] != target;
+    }
+
     public boolean allows(int p, int delta) {
         return axis[p] == 0 || axis[p] == Math.abs(delta);
     }

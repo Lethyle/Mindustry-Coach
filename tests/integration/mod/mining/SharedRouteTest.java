@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import arc.math.geom.Point2;
 import mindustry.entities.units.BuildPlan;
 import mod.planning.QueueTiles;
 import mod.planning.layout.*;
@@ -91,6 +92,76 @@ class SharedRouteTest extends mod.GameWorld {
         network.measure(m.graph(), ((mindustry.world.blocks.distribution.Conveyor) conveyor).speed);
         assertEquals(.4f, network.delivered, .015f);
         assertEquals(0, network.report.violations);
+    }
+
+    private LayoutGrid brokenLine(mindustry.type.Item item, int ore) {
+        for (int x = 12; x < 23; x++) {
+            if (x >= 15 && x < 18)
+                continue;
+            world.tile(x, 12).setBlock(conveyor, player.team(), 0);
+            index(x);
+        }
+        world.tile(12, 13).setBlock(mechanicalDrill, player.team());
+        var drill = (mindustry.world.blocks.production.Drill.DrillBuild) world.build(12, 13);
+        drill.dominantItem = item;
+        drill.dominantItems = ore;
+        player.team().data().buildings.add(drill);
+        QueueTiles.refresh();
+        var g = new LayoutGrid(0, 0, 40, 40, 2, 0);
+        g.belt = conveyor;
+        for (int x = 15; x < 18; x++) {
+            world.tile(x, 12).setFloor(stone.asFloor());
+            g.free[x + 12 * 40] = true;
+        }
+        var net = new TransportNetwork();
+        ItemRoutes.capture(g, player.team(), net, mindustry.content.Items.scrap);
+        net.captureHandoffs(g, mindustry.content.Items.scrap);
+        return g;
+    }
+
+    @Test
+    void repairReservesExistingProductionAndRequiresEveryMissingStep() {
+        var g = brokenLine(mindustry.content.Items.scrap, 4);
+        int start = 12 + 12 * 40;
+        assertTrue(g.residual[start] > 0 && g.residual[start] < g.beltRate, "Spare " + g.residual[start]);
+        assertEquals(2, new TransportNetwork().repairPadding(new LayoutGrid(0, 0, 14, 30, 2, 0)));
+        var m = layout();
+        m.input = g;
+        g.unitRate = .1f;
+        int anchor = 6 + 12 * g.width;
+        g.score[anchor] = 4;
+        g.candidates.add(anchor);
+        for (int cell : g.cells)
+            g.free[anchor + cell] = g.target[anchor + cell] = true;
+        for (int x = 8; x < 12; x++)
+            g.free[x + 12 * g.width] = true;
+        var result = new LayoutSearch(g).solve(4);
+        assertEquals(4, result.coverage);
+        assertEquals(7, result.links.size());
+        m.links.clear();
+        m.links.addAll(result.links);
+        m.plan = new mod.planning.BuildPlan(MiningPlanAdapter.steps(m, conveyor));
+        m.handoffs = SharedRoute.exits(m);
+        assertNotNull(m.handoffs.get(Point2.pack(12, 12)));
+        assertEquals(0, m.pendingTransport());
+        mindustry.core.Version.init();
+        var flow = FlowCapture.capture(m);
+        assertNotNull(flow);
+        flow.measure(m.graph(), ((mindustry.world.blocks.distribution.Conveyor) conveyor).speed);
+        assertEquals(.4f, flow.delivered, .015f);
+        assertEquals(0, flow.report.violations);
+        m.links.removeIf(a -> a[0] == 16);
+        assertFalse(SharedRoute.exits(m).containsKey(Point2.pack(12, 12)));
+    }
+
+    @Test
+    void incompatibleDrillCannotShareRepairedBelt() {
+        assertEquals(0, brokenLine(mindustry.content.Items.copper, 4).residual[12 + 12 * 40]);
+    }
+
+    @Test
+    void saturatedSourceCannotShareRepairedBelt() {
+        assertEquals(0, brokenLine(mindustry.content.Items.scrap, 100).residual[12 + 12 * 40]);
     }
 
     @Test

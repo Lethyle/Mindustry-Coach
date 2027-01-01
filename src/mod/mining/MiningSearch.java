@@ -286,6 +286,12 @@ final class MiningSearch {
                     break;
                 MiningSite site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type,
                         live ? type.size : 2, live ? type.sizeOffset : 0);
+                if (live && (query == null || query.delivery == null)) {
+                    int padding = demand.network.repairPadding(site);
+                    if (padding > 0)
+                        site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
+                                type.sizeOffset, padding);
+                }
                 if (site.candidates.isEmpty() && !sameVein)
                     continue;
                 preparePeers(site, vein, type);
