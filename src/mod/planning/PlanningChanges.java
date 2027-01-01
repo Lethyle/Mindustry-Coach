@@ -43,7 +43,7 @@ public final class PlanningChanges {
     public static synchronized boolean valid(long since, LayoutGrid grid) {
         if (since == version)
             return true;
-        if (grid == null || since > version || since < version - batches.size())
+        if (grid == null || expired(since))
             return false;
         long cursor = version - batches.size();
         for (int[] batch : batches) {
@@ -56,6 +56,12 @@ public final class PlanningChanges {
         return true;
     }
 
+    static synchronized boolean expired(long since) {
+        return since > version || since < version - batches.size();
+    }
+
+    // Even an unused tile can change a rejected route and hence the final order.
+    // Reuse only complete results whose search inputs still match.
     private static boolean affected(LayoutGrid g, int x, int y) {
         if (g.dependsOn(x, y))
             return true;

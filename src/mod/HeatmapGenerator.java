@@ -75,6 +75,8 @@ public final class HeatmapGenerator {
     }
 
     public static void prepared(mod.planning.PlanCatalog.Query q, MiningLayout hit) {
+        if (!awaitingPlan())
+            return;
         completed = revision.get();
         PlanHistory.publishEdit(q, hit);
     }
@@ -206,15 +208,19 @@ public final class HeatmapGenerator {
         var activity = PlanningActivity.current;
         activity.searches.increment();
         long started = System.nanoTime();
-        MiningLayout prior = completed == version && width == mapWidth ? layout : null;
+        boolean awaiting = completed != version;
+        MiningLayout prior = !awaiting && width == mapWidth ? layout : null;
         try {
             Drill drill = selected;
             var query = mod.planning.PlanRecovery.onGameThread(catalog::query);
             MiningLayout cached = prior == null ? prepared.take(query, drill, generation) : null;
+            if (prior == null && query.target != null && cached == null)
+                activity.miss(version);
             MiningLayout next = cached != null ? cached : planner.plan(snapshot, prior, drill, query);
             Core.app.post(() -> {
-                if (version != revision.get() || prior != null && prior != layout || mod.planning.QueueTiles.unsettled()
-                        || !PlanningChanges.valid(since, next)
+                // An immediate cache hit can complete the request while this worker is running.
+                if (version != revision.get() || awaiting && completed == version || prior != null && prior != layout
+                        || mod.planning.QueueTiles.unsettled() || !PlanningChanges.valid(since, next)
                         || generation != changes && (next.plan == null || !PlanPreparation.fits(next))) {
                     activity.discard(started);
                     return;

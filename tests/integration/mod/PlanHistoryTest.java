@@ -32,6 +32,22 @@ class PlanHistoryTest extends GameWorld {
     }
 
     @Test
+    void latePreparationCannotReplaceTheSelectedAlternative() {
+        reset();
+        var first = at(0);
+        var second = at(1);
+        var options = java.util.List.of(first, second);
+        first.options = second.options = options;
+        prepared(catalog.query(), first);
+        variant(1);
+        assertSame(second, layout);
+        prepared(catalog.query(), at(2));
+        assertSame(second, layout);
+        assertSame(options, layout.options);
+        assertFalse(awaitingPlan());
+    }
+
+    @Test
     void newEditAfterUndoDiscardsRedo() {
         var first = layout;
         var second = at(1);

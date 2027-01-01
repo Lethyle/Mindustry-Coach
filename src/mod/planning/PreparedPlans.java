@@ -10,7 +10,7 @@ import java.util.*;
 import mod.mining.MiningLayout;
 
 final class PreparedPlans {
-    static final long budget = 32L << 20;
+    static final long budget = 48L << 20;
     private final long limit;
     private final Map<List<?>, Result> plans = new LinkedHashMap<>(16, .75f, true);
     private final Map<String, Integer> priority = new HashMap<>();
@@ -22,7 +22,8 @@ final class PreparedPlans {
     static final class Result {
         final MiningLayout layout;
         final PlanCatalog.Query request;
-        final long version, duration;
+        long version;
+        final long duration;
         int hits;
 
         Result(MiningLayout layout, PlanCatalog.Query request, long version, long duration) {
@@ -50,19 +51,38 @@ final class PreparedPlans {
     }
 
     synchronized void clear() {
+        if (!plans.isEmpty()) {
+            PlanningActivity.current.expired.add(plans.size());
+            PlanningActivity.current.event("Reset " + plans.size() + " results");
+        }
         plans.clear();
         priority.clear();
         measure();
     }
 
     synchronized void prune() {
-        if (plans.values().removeIf(result -> {
-            if (PlanningChanges.valid(result.version, result.layout))
-                return false;
-            PlanningActivity.current.invalidated.increment();
-            return true;
-        }))
+        var stats = PlanningActivity.current;
+        long current = PlanningChanges.version();
+        int before = plans.size();
+        var iter = plans.values().iterator();
+        while (iter.hasNext()) {
+            var result = iter.next();
+            if (result.version == current)
+                continue;
+            if (PlanningChanges.valid(result.version, result.layout)) {
+                result.version = current;
+                continue;
+            }
+            if (PlanningChanges.expired(result.version))
+                stats.expired.increment();
+            else
+                stats.invalidated.increment();
+            iter.remove();
+        }
+        if (before != plans.size()) {
             measure();
+            stats.event("Changed inputs: " + (before - plans.size()) + " removed, " + plans.size() + " ready");
+        }
     }
 
     synchronized Result get(List<?> key) {
@@ -80,6 +100,7 @@ final class PreparedPlans {
     synchronized void invalidate(List<?> key) {
         if (plans.remove(key) != null) {
             PlanningActivity.current.invalidated.increment();
+            PlanningActivity.current.event("Failed live validation");
             measure();
         }
     }
@@ -106,6 +127,7 @@ final class PreparedPlans {
                             (Map.Entry<List<?>, Result> e) -> -priority.getOrDefault(e.getValue().request.target, 3))
                             .thenComparingInt(e -> e.getValue().hits).thenComparingLong(e -> e.getValue().duration));
             plans.remove(victim.getKey());
+            PlanningActivity.current.event("Evicted one result for memory");
             PlanningActivity.current.evicted.increment();
         }
         return plans.containsKey(key);

@@ -88,8 +88,13 @@ public final class PlanPreparation {
         return PlanRecovery.onGameThread(() -> lookup(q, drill, epoch));
     }
 
+    void prune() {
+        ready.prune();
+    }
+
     MiningLayout lookup(PlanCatalog.Query q, Drill drill, long epoch) {
         var id = key(q, drill, entries);
+        ready.prune();
         var hit = ready.get(id);
         if (hit == null || epoch != HeatmapGenerator.changeVersion() || !context().equals(rules))
             return null;
@@ -195,6 +200,8 @@ public final class PlanPreparation {
             q.direction = -1;
             q.delivery = destination;
             var id = key(q, drill, entries);
+            if (id.equals(active) && job != null && !job.isDone())
+                return;
             if (!attempted.contains(id) && !ready.contains(id)) {
                 cancel();
                 start(q, drill, worker, snapshot);
@@ -300,14 +307,27 @@ public final class PlanPreparation {
             try {
                 MiningLayout layout = new MiningPlanner().plan(snapshot, null, drill, q);
                 synchronized (this) {
-                    if (active != id || !PlanningChanges.valid(since, layout))
+                    if (active != id || !PlanningChanges.valid(since, layout)) {
+                        activity.interrupted.increment();
                         activity.discard(start);
-                    else if (layout.plan != null
-                            && ready.put(id, new PreparedPlans.Result(layout, q, since, System.nanoTime() - start)))
-                        activity.stored.increment();
+                    } else {
+                        activity.finished.increment();
+                        if (layout.plan != null
+                                && ready.put(id, new PreparedPlans.Result(layout, q, since, System.nanoTime() - start)))
+                            activity.stored.increment();
+                    }
                 }
             } catch (CancellationException | InterruptedException cancelled) {
+                activity.interrupted.increment();
                 activity.discard(start);
+                // A snapshot can change during construction without changing the
+                // projected map. Allow that preparation to run again.
+                Core.app.post(() -> {
+                    if (active == id) {
+                        attempted.remove(id);
+                        idle = false;
+                    }
+                });
             } catch (Exception ex) {
                 if (active == id)
                     arc.util.Log.err("Coach preparation failed", ex);

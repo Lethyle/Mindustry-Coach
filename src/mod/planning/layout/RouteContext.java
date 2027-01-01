@@ -104,6 +104,27 @@ public final class RouteContext {
         return x >= left - 1 && x <= right && y >= bottom - 1 && y <= top || remote.contains(Point2.pack(x, y));
     }
 
+    public boolean connected(int pos) {
+        return remote.contains(pos);
+    }
+
+    private boolean joinsNetwork(Building b) {
+        if (b instanceof ItemBridgeBuild bridge && bridge.link != -1 && connected(bridge.link))
+            return true;
+        var block = mod.planning.PlanStep.blockOf(b);
+        if (block == null)
+            return true;
+        for (int i = 0; i < block.size; i++)
+            for (int j = 0; j < block.size; j++)
+                if (connected(Point2.pack(b.tileX() + block.sizeOffset + i, b.tileY() + block.sizeOffset + j)))
+                    return true;
+        return false;
+    }
+
+    public static boolean passive(mindustry.world.Block block) {
+        return block instanceof mindustry.world.blocks.defense.Wall && !block.hasItems && !block.outputsItems();
+    }
+
     private boolean relevant(Building b) {
         return dependsOn(b.tileX(), b.tileY()) || b instanceof ItemBridgeBuild bridge && bridge.link != -1
                 && dependsOn(Point2.x(bridge.link), Point2.y(bridge.link));
@@ -192,8 +213,12 @@ public final class RouteContext {
                     continue;
                 Long expected = states.get(pos);
                 if (expected == null) {
+                    // Placement and ore occupancy are checked independently.
+                    if (passive(mod.planning.PlanStep.blockOf(b)))
+                        continue;
                     // Manual routes depend on adjacent feeds and remote bridge inputs.
-                    if (!planned.get(pos) && (!edited || touches(b, planned) && !receives(b, outlets)))
+                    if (!planned.get(pos)
+                            && (!edited && joinsNetwork(b) || touches(b, planned) && !receives(b, outlets)))
                         return false;
                     continue;
                 }

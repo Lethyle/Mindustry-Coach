@@ -54,10 +54,10 @@ public final class PlanningQueue {
     public void reset() {
         session++;
         QueueTiles.reset();
-        PlanningActivity.current = new PlanningActivity();
         blocks = resolved = 0;
         latest = shared = null;
         prepared.clear();
+        PlanningActivity.current = new PlanningActivity();
         pending = null;
         if (running != null)
             running.cancel(true);
@@ -71,6 +71,8 @@ public final class PlanningQueue {
         if (inputs != current || (changed || epoch != HeatmapGenerator.changeVersion())
                 && PlanProgress.complete(HeatmapGenerator.activePlan()))
             blocks++;
+        if (inputs != current)
+            prepared.prune();
         inputs = current;
         latest = map;
         epoch = HeatmapGenerator.changeVersion();
