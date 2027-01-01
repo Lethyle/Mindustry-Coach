@@ -6,6 +6,7 @@
  */
 package mod.mining;
 
+import mod.planning.layout.DestinationField;
 import mindustry.Vars;
 import mindustry.game.Team;
 import mindustry.world.*;
@@ -44,14 +45,15 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
 
     final java.util.List<Integer> obstacles = new java.util.ArrayList<>();
 
-    static MiningSite create(int w, int h, OreVein vein, mod.planning.layout.DestinationField field, byte[] blocked,
-            boolean[] cores, byte[] resources, Drill drill, int side, int offset) {
-        return create(w, h, vein, field, blocked, cores, resources, drill, side, offset, 0);
-    }
+    private DestinationField.Access access;
 
-    static MiningSite create(int w, int h, OreVein vein, mod.planning.layout.DestinationField field, byte[] blocked,
-            boolean[] cores, byte[] resources, Drill drill, int side, int offset, int extra) {
-        int[] bounds = field.window(vein.tiles);
+    static MiningSite create(int w, int h, OreVein vein, DestinationField field, byte[] blocked, boolean[] cores,
+            byte[] resources, Drill drill, int side, int offset, int extra, MiningDemand demand) {
+        var source = field.access(vein.tiles);
+        int[] bounds = field.window(vein.tiles, source);
+        boolean checkAccess = demand != null && field.multiple() && source.reachable();
+        if (checkAccess)
+            demand.network.includeAccess(bounds, source);
         int minX = bounds[0], minY = bounds[1], maxX = bounds[2], maxY = bounds[3];
         // One sentinel ring keeps every neighbor access inside the arrays.
         int pad = Math.max(5, side) + extra;
@@ -59,6 +61,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
         var result = new MiningSite(left, bottom, Math.min(w, maxX + pad + 1) - left + 1,
                 Math.min(h, maxY + pad + 1) - bottom + 1, w, vein, blocked, cores, resources, drill, side, offset);
         result.extraPadding = extra;
+        result.access = checkAccess ? source : null;
         return result;
     }
 
@@ -91,7 +94,7 @@ final class MiningSite extends mod.planning.layout.LayoutGrid {
     void captureRules(mod.planning.layout.TransportNetwork network) {
         long version = mod.planning.PlanningChanges.version();
         Team team = Vars.player.team();
-        context = new mod.planning.layout.RouteContext(this, team, Vars.world.width());
+        context = new mod.planning.layout.RouteContext(this, team, Vars.world.width(), access);
         cancelled = new java.util.function.BooleanSupplier() {
             long checked = version;
 

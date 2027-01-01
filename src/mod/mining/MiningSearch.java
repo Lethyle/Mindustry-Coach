@@ -13,7 +13,6 @@ import mod.planning.layout.DestinationField;
 import mod.planning.PlanRecovery;
 import java.util.*;
 import mod.world.WorldSnapshot;
-import static mod.world.TileChannels.*;
 import static mod.mining.MiningPlanner.*;
 
 final class MiningSearch {
@@ -23,7 +22,7 @@ final class MiningSearch {
     private final boolean live, explicit, coreAvailable;
     private final byte[] ore, worldBlocked, blocked;
     private final boolean[] worldCores, cores;
-    private final DestinationField destinations;
+    private final DestinationField destinations, terrainDestinations;
     private final List<OreVein> veins, deposits;
     private final Map<OreVein, Integer> approach = new HashMap<>();
     private List<OreVein> nearby;
@@ -49,24 +48,12 @@ final class MiningSearch {
         explicit = query != null && query.target != null;
         w = map.width;
         h = map.height;
-        ore = new byte[w * h];
-        worldBlocked = new byte[w * h];
-        worldCores = new boolean[w * h];
-        boolean hasCore = false;
-        for (int y = 0; y < h; y++) {
-            // Snapshot rows start at the top. World y increases from the bottom.
-            int b = map.offset + (h - 1 - y) * w * map.channels;
-            for (int x = 0; x < w; x++, b += map.channels) {
-                int p = y * w + x;
-                if (map.bytes[b + FRIENDLY_CORE] != 0) {
-                    hasCore = true;
-                    worldCores[p] = true;
-                }
-                if (map.bytes[b + BUILT] != 0 || map.bytes[b + PLAYABLE] == 0)
-                    worldBlocked[p] = 1;
-                ore[p] = map.bytes[b + ORE];
-            }
-        }
+        var terrain = MiningTerrain.read(map);
+        terrainDestinations = terrain.destinations;
+        worldBlocked = terrain.blocked;
+        worldCores = terrain.cores;
+        boolean hasCore = terrain.destinations != null;
+        ore = terrain.ore.clone();
         // Custom targets rewrite both masks. Keep the original core map for other
         // queries.
         boolean custom = query != null && query.delivery != null;
@@ -82,8 +69,8 @@ final class MiningSearch {
             veins = deposits = Collections.emptyList();
             return;
         }
-        destinations = new DestinationField(w, cores, blocked);
-        veins = OreVeinDetector.detect(w, h, ore);
+        destinations = custom ? new DestinationField(w, cores, blocked) : terrain.destinations;
+        veins = new ArrayList<>(terrain.veins);
         // After vein detection, the private ore array serves only as a routing mask.
         for (OreVein vein : veins)
             if (!vein.protectsRoutingSpace())
@@ -147,9 +134,8 @@ final class MiningSearch {
                     ore[tile] = 0;
         deposits.removeIf(v -> policy.apply(v) == Protection.IGNORE);
         routes = live && coreAvailable
-                ? new RouteNeighbors(map, deposits,
-                        cores == worldCores ? destinations : new DestinationField(w, worldCores, worldBlocked),
-                        worldBlocked, worldCores, ore, demand, query == null ? null : query.forNeighbor(), policy)
+                ? new RouteNeighbors(map, deposits, terrainDestinations, worldBlocked, worldCores, ore, demand,
+                        query == null ? null : query.forNeighbor(), policy)
                 : null;
         if (explicit && query.draft != null && query.draft.key().equals(veins.get(0).key()))
             try {
@@ -186,7 +172,8 @@ final class MiningSearch {
         var type = chosen.drill;
         if (demand.choose(vein.oreType, type) != type)
             return new MiningLayout("Selected drill unavailable");
-        var site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size, type.sizeOffset);
+        var site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size, type.sizeOffset, 0,
+                demand);
         boolean valid = PlanRecovery.onGameThread(() -> {
             site.configure(query, demand.network);
             for (var step : chosen.plan.drillsOnly().steps)
@@ -247,7 +234,7 @@ final class MiningSearch {
                     if (demand.choose(vein.oreType, type) != type)
                         continue;
                     MiningSite site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
-                            type.sizeOffset);
+                            type.sizeOffset, 0, demand);
                     PlanRecovery.onGameThread(() -> {
                         site.configure(query, demand.network);
                         return null;
@@ -285,12 +272,12 @@ final class MiningSearch {
                 if (query == null && ++inspected > 8)
                     break;
                 MiningSite site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type,
-                        live ? type.size : 2, live ? type.sizeOffset : 0);
+                        live ? type.size : 2, live ? type.sizeOffset : 0, 0, demand);
                 if (live && (query == null || query.delivery == null)) {
                     int padding = demand.network.repairPadding(site);
                     if (padding > 0)
                         site = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
-                                type.sizeOffset, padding);
+                                type.sizeOffset, padding, demand);
                 }
                 if (site.candidates.isEmpty() && !sameVein)
                     continue;
@@ -298,12 +285,12 @@ final class MiningSearch {
                 if (routes != null)
                     site.discover = routes.forSite(vein, type);
                 MiningLayout result = solve(site, vein, type, map, blocked, live, query);
-                // Only widen a failed targeted search. Keep the work proportional to the
-                // original window.
+                // Only widen a failed targeted search. Include remote cores if the local search
+                // failed in a multi-core world.
                 if (live && explicit && result.drills.isEmpty() && !site.candidates.isEmpty() && site.fixed.isEmpty()) {
-                    int extra = Math.min(site.width, site.height) / 2;
+                    int extra = destinations.multiple() ? Math.max(w, h) : Math.min(site.width, site.height) / 2;
                     var wider = MiningSite.create(w, h, vein, destinations, blocked, cores, ore, type, type.size,
-                            type.sizeOffset, extra);
+                            type.sizeOffset, extra, demand);
                     if (wider.size > site.size) {
                         preparePeers(wider, vein, type);
                         if (routes != null)
@@ -335,7 +322,7 @@ final class MiningSearch {
                     Comparator.comparingDouble((OreVein v) -> distance(vein, v)).thenComparingInt(v -> v.tiles.get(0)));
             for (OreVein other : neighbors) {
                 var peer = MiningSite.create(w, h, other, destinations, blocked, cores, ore, type, type.size,
-                        type.sizeOffset);
+                        type.sizeOffset, 0, demand);
                 peers.put(peer, other);
             }
         }

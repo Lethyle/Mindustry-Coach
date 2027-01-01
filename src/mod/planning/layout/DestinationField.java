@@ -16,7 +16,7 @@ public final class DestinationField {
     private final int width;
     private final int[] next, distance, group;
     private final int[] directions;
-    private final int[] bounds;
+    private final Map<Integer, int[]> footprints = new LinkedHashMap<>();
 
     public DestinationField(int w, boolean[] target, byte[] blocked) {
         width = w;
@@ -26,12 +26,14 @@ public final class DestinationField {
         group = new int[n];
         distance = new int[n];
         Arrays.fill(distance, Integer.MAX_VALUE);
-        bounds = new int[] { w, n / w, 0, 0 };
+
         int[] queue = new int[n];
         int tail = 0;
         // Flood each edge-connected footprint. Never fill gaps or diagonal seams.
         for (int p = 0; p < n; p++)
             if (target[p] && group[p] == 0) {
+                int[] bounds = { w, n / w, 0, 0 };
+                footprints.put(p + 1, bounds);
                 int head = tail;
                 queue[tail++] = p;
                 group[p] = p + 1;
@@ -89,16 +91,68 @@ public final class DestinationField {
         return group[p];
     }
 
-    public int[] window(List<Integer> tiles) {
-        int[] b = bounds.clone();
-        for (int p : tiles) {
+    // Keep the search radius independent of the current set of working belts.
+    // A later connection inside it can open an entirely new handoff.
+    public static final class Access {
+        private final int left, bottom, right, top, walk;
+
+        private Access(int[] bounds, int distance) {
+            left = bounds[0];
+            bottom = bounds[1];
+            right = bounds[2];
+            top = bounds[3];
+            walk = distance;
+        }
+
+        public boolean reachable() {
+            return walk != Integer.MAX_VALUE;
+        }
+
+        boolean reaches(int x1, int y1, int x2, int y2) {
+            int dx = Math.max(0, Math.max(x1 - right, left - x2));
+            int dy = Math.max(0, Math.max(y1 - top, bottom - y2));
+            return dx + dy <= walk;
+        }
+
+        boolean contains(int x, int y) {
+            return reaches(x, y, x, y);
+        }
+    }
+
+    public Access access(List<Integer> tiles) {
+        int[] b = { width, distance.length / width, 0, 0 };
+        for (int p : tiles)
             include(b, p);
+        return new Access(b, distance[closest(tiles)]);
+    }
+
+    public int[] window(List<Integer> tiles) {
+        return window(tiles, access(tiles));
+    }
+
+    public int[] window(List<Integer> tiles, Access source) {
+        int[] b = { source.left, source.bottom, source.right, source.top };
+        // Keep the entire footprint of each plausible shortcut. A bridge can
+        // cross a wall, so walking distance alone cannot rule out a closer core.
+        for (var entry : footprints.entrySet()) {
+            int[] goal = entry.getValue();
+            if (source.reaches(goal[0], goal[1], goal[2], goal[3])
+                    || tiles.stream().anyMatch(t -> group[t] == entry.getKey())) {
+                include(b, goal[1] * width + goal[0]);
+                include(b, goal[3] * width + goal[2]);
+            }
+        }
+        for (int p : tiles) {
             while (distance[p] > 0 && distance[p] != Integer.MAX_VALUE) {
                 p = next[p];
                 include(b, p);
             }
         }
         return b;
+    }
+
+    public boolean multiple() {
+        return footprints.size() > 1;
     }
 
     public boolean interacts(int a, int b) {

@@ -31,4 +31,28 @@ public class DestinationFieldTest {
         if (box[3] < 27 || box[2] < 21 || f.distance(source) == Integer.MAX_VALUE)
             throw new AssertionError("detour");
     }
+
+    @org.junit.jupiter.api.Test
+    void nearbyCoreDoesNotAllocateTheWholeWorld() {
+        int w = 100;
+        boolean[] target = new boolean[w * w];
+        byte[] blocked = new byte[w * w];
+        target[20 * w + 21] = target[20 * w + 22] = target[90 * w + 90] = true;
+        var field = new DestinationField(w, target, blocked);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] { 10, 20, 22, 20 },
+                field.window(Arrays.asList(20 * w + 10)));
+    }
+
+    @org.junit.jupiter.api.Test
+    void keepBridgeShortcutAndReachableAlternative() {
+        int w = 40;
+        boolean[] target = new boolean[w * w];
+        byte[] blocked = new byte[w * w];
+        target[5 * w + 5] = target[5 * w + 22] = target[35 * w + 35] = true;
+        for (int y = 0; y < w; y++)
+            blocked[y * w + 6] = 1;
+        var field = new DestinationField(w, target, blocked);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] { 5, 5, 22, 5 },
+                field.window(Arrays.asList(5 * w + 7)));
+    }
 }

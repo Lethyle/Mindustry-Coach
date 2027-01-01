@@ -38,7 +38,8 @@ final class MiningModules {
                 local.tiles.add(p);
         if (local.tiles.isEmpty())
             return failure(q, "Select the deposit again");
-        var g = MiningSite.create(w, map.height, local, field, blocked, goals, ore, drill, s, drill.sizeOffset);
+        var g = MiningSite.create(w, map.height, local, field, blocked, goals, ore, drill, s, drill.sizeOffset, 0,
+                demand);
         PlanRecovery.onGameThread(() -> {
             g.configure(q, demand.network);
             return null;

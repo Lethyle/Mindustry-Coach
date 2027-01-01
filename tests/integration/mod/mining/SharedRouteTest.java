@@ -79,6 +79,27 @@ class SharedRouteTest extends mod.GameWorld {
 
     @ParameterizedTest
     @ValueSource(ints = { 0, 5, 11 })
+    void nearbyHandoffCanReachADistantCore(int built) {
+        line(built);
+        int w = world.width();
+        boolean[] cores = new boolean[w * world.height()];
+        cores[12 * w + 24] = cores[12 * w + 1] = true;
+        var field = new DestinationField(w, cores, new byte[cores.length]);
+        var tiles = java.util.List.of(12 * w + 7);
+        var bounds = field.window(tiles);
+        assertEquals(7, bounds[2]);
+        var access = field.access(tiles);
+        new TransportNetwork().includeAccess(bounds, access);
+        assertEquals(13, bounds[2]);
+        // A newly connected line outside the grid but inside the same radius
+        // changes the search, even if the previous recommendation missed it.
+        var context = new RouteContext(new LayoutGrid(0, 9, 9, 6, 2, 0), player.team(), w, access);
+        assertTrue(context.dependsOn(10, 10));
+        assertFalse(context.dependsOn(10, 6));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 5, 11 })
     void deliversThroughCompatibleRoute(int built) {
         line(built);
         var m = layout();

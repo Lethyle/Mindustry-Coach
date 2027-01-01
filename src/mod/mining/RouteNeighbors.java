@@ -50,7 +50,7 @@ final class RouteNeighbors {
 
     private MiningLayout independent(OreVein vein, Drill drill) {
         var peer = MiningSite.create(map.width, map.height, vein, destinations, blocked, cores, ore, drill, drill.size,
-                drill.sizeOffset);
+                drill.sizeOffset, 0, demand);
         try {
             PlanRecovery.onGameThread(() -> {
                 peer.configure(query, demand.network);

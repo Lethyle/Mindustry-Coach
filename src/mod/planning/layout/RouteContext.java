@@ -21,12 +21,18 @@ import mindustry.world.blocks.distribution.ItemBridge.ItemBridgeBuild;
  */
 public final class RouteContext {
     private final Team team;
+    private final DestinationField.Access access;
     private final int width, left, right, bottom, top;
     private final Map<Integer, Long> states = new HashMap<>();
     // A later manual extension can reach an existing building outside the search.
     private final Map<Integer, Long> outside = new HashMap<>();
 
     public RouteContext(LayoutGrid g, Team team, int width) {
+        this(g, team, width, null);
+    }
+
+    public RouteContext(LayoutGrid g, Team team, int width, DestinationField.Access access) {
+        this.access = access;
         this.team = team;
         this.width = width;
         left = g.left;
@@ -101,7 +107,8 @@ public final class RouteContext {
     }
 
     public boolean dependsOn(int x, int y) {
-        return x >= left - 1 && x <= right && y >= bottom - 1 && y <= top || remote.contains(Point2.pack(x, y));
+        return x >= left - 1 && x <= right && y >= bottom - 1 && y <= top || access != null && access.contains(x, y)
+                || remote.contains(Point2.pack(x, y));
     }
 
     public boolean connected(int pos) {

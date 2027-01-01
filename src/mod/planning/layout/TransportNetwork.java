@@ -144,6 +144,20 @@ public final class TransportNetwork {
         return !openEnds.isEmpty();
     }
 
+    // A local handoff can reach a remote core. Include candidate access
+    // tiles before capturing direction, capacity and item compatibility.
+    public void includeAccess(int[] bounds, DestinationField.Access access) {
+        for (int pos : next.keySet()) {
+            int x = Point2.x(pos), y = Point2.y(pos);
+            if (access.contains(x, y)) {
+                bounds[0] = Math.min(bounds[0], x);
+                bounds[1] = Math.min(bounds[1], y);
+                bounds[2] = Math.max(bounds[2], x);
+                bounds[3] = Math.max(bounds[3], y);
+            }
+        }
+    }
+
     // Only expand a search when its border would clip a nearby broken line.
     public int repairPadding(LayoutGrid g) {
         int pad = 0;

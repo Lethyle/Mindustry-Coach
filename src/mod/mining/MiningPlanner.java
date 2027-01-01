@@ -25,6 +25,10 @@ public final class MiningPlanner {
 
     private final java.util.function.IntFunction<Protection> protection;
 
+    public static void clearTerrain() {
+        MiningTerrain.clear();
+    }
+
     public MiningPlanner() {
         this(null);
     }
