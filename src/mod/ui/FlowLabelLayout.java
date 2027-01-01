@@ -124,11 +124,16 @@ final class FlowLabelLayout {
                 cursor = after;
             }
         }
-        for (int i = 0; !fits && i < (screen ? 1 : 13); i++) {
+        // Let the far end of the text extend past the first bend without searching the
+        // next run.
+        boolean outlet = !fits && !screen && !overview && owners.get(key(e)) == e;
+        for (int i = 0; !fits && i < (screen || outlet ? 1 : 13); i++) {
             float offset = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * .5f * tile;
             if (i > 0 && (offset < -back * tile || offset > forward * tile))
                 continue;
-            if (!overview
+            if (outlet)
+                offset = length / 2 + span * .44f;
+            else if (!overview
                     && (offset - length / 2 < (-back - .5f) * tile || offset + length / 2 > (forward + .5f) * tile))
                 continue;
             if (overview) {

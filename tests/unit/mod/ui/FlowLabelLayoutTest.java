@@ -39,4 +39,25 @@ class FlowLabelLayoutTest {
             }
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 24, 32, 48, 64 })
+    void outletCanOverhangTheFirstBend(int tile) {
+        for (int d = 0; d < 4; d++) {
+            int dx = Geometry.d4x(d), dy = Geometry.d4y(d);
+            var exit = new Link(0, 0, dx, dy, 0, 1, 5);
+            var corner = new Link(dx, dy, dx - dy, dy + dx, 0, 1, 5);
+            var edges = Map.of(0, exit, Point2.pack(dx, dy), corner);
+            var placer = new FlowLabelLayout(edges, Map.of(0, exit), Map.of(), Set.of(), Set.of());
+            placer.begin(false, tile, tile, 0, 0, 500, 500);
+            var box = new Rect();
+            float w = dx == 0 ? 18 : 76, h = dy == 0 ? 18 : 76;
+            assertTrue(placer.place(exit, null, box, 0, 0, w, h, 76, false));
+            float distance = (box.x + w / 2) * dx + (box.y + h / 2) * dy;
+            assertTrue(distance + 38 > 1.5f * tile);
+            assertTrue(distance - 38 > 0);
+            placer.reserve(new Rect().set(box));
+            assertFalse(placer.place(exit, null, box, 0, 0, w, h, 76, false));
+        }
+    }
 }
