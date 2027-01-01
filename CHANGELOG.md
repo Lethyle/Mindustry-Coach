@@ -2,6 +2,14 @@
 
 Desktop builds are tested on Mindustry 160.9. Download **MindustryCoachDesktop.jar** from [Releases](https://github.com/Lethyle/Mindustry-Coach/releases), import it in Mindustry and restart the game.
 
+## Unreleased
+
+- The planner can use compatible conveyors still in the build queue. The panel shows how many transport blocks still need to be built.
+- Queuing the full plan clears its details from the sidebar. Completing construction no longer brings them back.
+- Flow readings beside an output diamond can extend past a short conveyor bend.
+- Flow updates keep the toolbar in place. The panel warns when a simulation delivers nothing.
+- Planning case exports now include candidate details and route changes.
+
 ## 1.0.0.beta.1
 
 - Requires Mindustry 160.9 or later on desktop.
