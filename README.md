@@ -6,7 +6,7 @@ It suggests drill layouts and conveyor routes for an ore vein and calculates con
 
 ![Copper mine on Ground Zero with two belts feeding a core, the production panel on the left and the layout controls on the right](docs/mining-plan.png)
 
-The 24 drills above can produce **7.20 copper/s**. A single conveyor carries at most 5. The two belts entering the core deliver **4.58 + 2.61 = 7.19 copper/s**. At the current rate of use, the core will fill in about 54 seconds.
+The 24 drills above can produce **7.20 copper/s**. A single, normal conveyor carries at most 5. The two belts entering the core deliver **4.58 + 2.61 = 7.19 copper/s**. At the current rate of use, the core will fill in about 54 seconds.
 
 ## Installation
 
