@@ -128,6 +128,7 @@ public final class PlanningCase {
             try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 text(z, "interactions.tsv", state.interactions);
                 text(z, "rules-at-export.csv", state.rules);
+                text(z, "planning-activity.txt", mod.planning.PlanningActivity.current.report());
                 text(z, "diagnostics.txt", plan.diagnostics);
                 if (plan.input != null) {
                     var g = plan.input;

@@ -278,6 +278,8 @@ final class PlanDebug {
         t.button("Export", mindustry.ui.Styles.defaultt, () -> save(false)).height(42).disabled(b -> busy);
         t.row();
 
+        t.label(() -> mod.planning.PlanningActivity.current.summary()).wrap().width(width - 10).fontScale(.8f)
+                .colspan(3).row();
         t.table(mindustry.ui.Styles.black3,
                 info -> info.label(this::details).wrap().width(width - 10).pad(4).left().fontScale(.83f)).colspan(3);
     }
