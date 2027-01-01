@@ -43,38 +43,31 @@ final class PlannerTooltip {
 
     // Re-evaluate the hit after the menus move. No enter/exit timers survive
     // a rebuilt button or a camera pan.
-    void update(Table panel) {
+    void update() {
         box.visible = false;
         if (Core.scene.hasDialog() || !root.visible)
             return;
         var hit = Core.scene.hit(Core.input.mouseX(), Core.input.mouseY(), true);
-        show(hit, panel);
+        show(hit);
     }
 
-    void show(Element control, Table panel) {
+    private void show(Element control) {
         box.visible = false;
         while (control != null && !(control.userObject instanceof Caption))
             control = control.parent;
         if (control == null)
             return;
-        Element menu = control;
-        while (menu != null && menu.parent != root)
-            menu = menu.parent;
-        if (menu == null)
+        if (!control.isDescendantOf(root))
             return;
         String text = ((Caption) control.userObject).text;
         if (!text.contentEquals(label.getText())) {
             label.setText(text);
             box.pack();
         }
-        // Keep the popup outside floating menus. Sidebar rows anchor individually.
-        var bounds = menu == panel ? control : menu;
         control.localToStageCoordinates(point.set(control.getWidth() / 2, 0));
-        float center = point.x;
-        bounds.localToStageCoordinates(point.setZero());
         float gap = Scl.scl(4);
-        float x = centered(center, box.getWidth(), Core.scene.getWidth());
-        float y = vertical(point.y, bounds.getHeight(), box.getHeight(), gap, Core.scene.getHeight());
+        float x = centered(point.x, box.getWidth(), Core.scene.getWidth());
+        float y = vertical(point.y, control.getHeight(), box.getHeight(), gap, Core.scene.getHeight());
         HudPlacement.place(box, x, y);
         box.visible = true;
         if (root.getChildren().peek() != box)

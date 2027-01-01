@@ -428,7 +428,7 @@ public class GameGUI implements InputProcessor {
         placement.positionToolbar(toolbar, sw, sh);
         tools.update(layout, sw);
         updateHover(layout, showPlan, showOverlay);
-        tooltip.update(panel);
+        tooltip.update();
     }
 
     private final PlannerCursor cursor = new PlannerCursor();

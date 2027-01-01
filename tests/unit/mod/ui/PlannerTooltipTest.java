@@ -25,7 +25,7 @@ class PlannerTooltipTest {
     }
 
     @Test
-    void flipsAboveTheMenuAtTheBottom() {
+    void flipsAboveTheControlAtTheBottom() {
         assertEquals(56, PlannerTooltip.vertical(90, 60, 30, 4, 540));
         assertEquals(74, PlannerTooltip.vertical(10, 60, 30, 4, 540));
     }
