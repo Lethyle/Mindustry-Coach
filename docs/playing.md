@@ -4,7 +4,7 @@
 
 ## Comparing layouts
 
-Press **Ctrl+P** and click on a vein. Use the arrows on the floating toolbar to cycle through layouts. Press **Backtick** ( \` ) to bring the toolbar to the cursor. If you have closed the toolbar via the X button, you can show it again by pressing the **Tools** button from the left pannel.
+Press **Ctrl+P** and click on a vein. Use the arrows on the floating toolbar to cycle through layouts. Press **Backtick** ( \` ) to bring the toolbar to the cursor. If you have closed the toolbar via the X button, you can show it again by pressing the **Tools** button from the left panel.
 
 Compare ore coverage, construction cost and simulated delivery.
 
@@ -15,8 +15,8 @@ Compare ore coverage, construction cost and simulated delivery.
 Start at the core and follow the **2.61** belt down to the diamond. Three lines meet there. The other belt enters the core from the right and carries **4.58** copper per second.
 
 - **Yellow outlines** mark drills.
-- The **green diamonds** mark where delivery starts.
-- The **yellow squares** mark the last belt and the arrow show their output direction.
+- The **Green diamonds** mark where delivery starts.
+- **Yellow squares** mark the last belt on each route. The arrow shows which way it feeds items.
 - **Purple chevrons** mark an item bridge.
 - **Orange plus signs** mark junctions.
 
@@ -48,7 +48,7 @@ Clear any selected blocks. Hover over a conveyor to highlight the editable secti
 | Change where collection ends | Drag the green diamond. |
 | Change where delivery ends | Drag the yellow square. Aim at the side of the building you want to feed, or near the centre to let the planner pick the best side. |
 | Leave the belt on empty ground | Drag the destination and let go. Pick a direction.The middle button keeps the suggested one. |
-| Trace an output | Hover over its bar in the left pannel or endpoint on the map. Click to pin it. **Shift+click** to group multiple outputs. |
+| Trace an output | Hover over its bar in the left panel or endpoint on the map. Click to pin it. **Shift+click** to group multiple outputs. |
 | Cancel a drag | **Esc** or **Right-click** |
 | Undo or redo a plan edit | **Ctrl+Z** or **Ctrl+Y** |
 
@@ -93,7 +93,7 @@ With a plan supplying an existing turret, click the button beside **Production**
 - **Idle** simulates filling the reserve without firing.
 - **Peak** simulates continuous firing.
 
-**First delivery** and **Ammo full** measure time from the start of the simulation, excluding construction. **While filling** measures arrivals between the first and last item that supply the turret..
+**First delivery** and **Ammo full** measure time from the start of the simulation, excluding construction. **While filling** measures arrivals between the first and last item that supply the turret.
 
 ### Factories and storage
 
@@ -121,10 +121,19 @@ Hover over each button to see which blocks it queues.
 - **Drills + collection** adds the collection network.
 - **Queue plan** includes delivery as well.
 
+### Shared conveyors
+
+Coach can route items onto a compatible conveyor that you have already built or queued.
+
+- **Connected after construction** means the route depends on unfinished blocks. The count tells you how many transport blocks still need to be built.
+- **Supporting route interrupted** means the connection is incomplete. Check for a removed belt or a cancelled queue.
+
 ## Local files and case exports
 
-Click the **wrench** icon in the left pannel and select **Export** while the issue is visible. Failed recommendations can be exported from the same menu. To include a corrected layout, use **Save solution** and **Finish case** when available.
+Click the **wrench** icon in the left panel and select **Export** while the issue is visible. Failed recommendations can be exported from the same menu. To include a corrected layout, use **Save solution** and **Finish case** when available.
 
 Coach saves map snapshots as `TileData.npy` and `TileData_debug.json` under `mods/MindustryCoach/` in Mindustry's data directory. Exported ZIPs go in the `cases/` subfolder.
 
 The exported ZIPs can include map tiles, buildings, queued blocks, rules, candidate plans, accepted and rejected route changes, simulation results and up to 256 recent planner interactions, including cursor positions, modifier keys and camera state.
+
+Review the ZIP before sharing it. You can inspect it locally in the [Map Visualizer](../tools/visualizer/README.md). Drop the ZIP onto the window, select **Compare** and choose a plan for each side. **Difference** highlights which blocks moved, changed or disappeared.

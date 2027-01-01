@@ -37,7 +37,9 @@ When the queue is idle, [PlanPreparation](src/mod/planning/PlanPreparation.java)
 
 ## Delivery rates
 
-[FlowCapture](src/mod/mining/FlowCapture.java) copies the relevant game state and adds planned blocks in construction order. [FlowNetwork](src/mod/mining/FlowNetwork.java) moves items between those blocks. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) counts deliveries once the flow settles.
+[FlowCapture](src/mod/mining/FlowCapture.java) copies the relevant game state and adds the planned blocks to the simulation in the same order Coach would queue them. [FlowNetwork](src/mod/mining/FlowNetwork.java) moves items between those blocks. [FlowMeasurement](src/mod/mining/FlowMeasurement.java) counts deliveries once the flow settles.
+
+When a new belt joins an existing line, [SharedRoute](src/mod/mining/SharedRoute.java) follows the line to its destination. Each belt along the way limits how much additional traffic can reach that destination. [QueueTiles](src/mod/planning/QueueTiles.java) tracks pending construction so the planner can also consider unfinished connections.
 
 The order in which belts move items can affect delivery rates. If two belts feed into another belt with room for one more item, the belt that updates first can fill that space. Coach includes block order when checking whether it can reuse an earlier measurement.
 
@@ -86,9 +88,19 @@ Copper Cove starts as a [Mindustry map](preview/copper-cove.msav). During the bu
 
 [CovePreview](src/mod/ui/preview/CovePreview.java) draws the [Plan and Built views](README.md#read-the-overlay). [CovePlan](src/mod/ui/preview/CovePlan.java) measures the example network and passes its rates to the same label code used during play. [CoveSimulation](src/mod/ui/preview/CoveSimulation.java) and [PreviewFlow](src/mod/mining/PreviewFlow.java) simulate item movement in the preview without affecting the player's world. The game can prepare the scene and measure rates ahead of time. The animation runs while the preview is open.
 
+## Desktop map viewer
+
+[LiveMap](src/mod/world/LiveMap.java) checks for a local viewer. While the viewer is active, the mod writes map tiles, camera bounds and planning overlays to a shared file.
+
+[The Python reader](tools/visualizer/live.py) checks the revision number before and after copying data. If the game updates the map during the copy, the viewer discards that copy. If it misses a revision, it reads the full map again because the latest list of changed tiles covers only one update.
+
+Saved cases work without a running game. [maps.py](tools/visualizer/maps.py) reads exported maps and plans, and [render.py](tools/visualizer/render.py) draws them. [Viewer setup and controls](tools/visualizer/README.md).
+
 ## Debugging and tests
 
 **Bug reports.** [PlanDebug](src/mod/ui/PlanDebug.java) records up to 256 recent actions in the planner, including where the player clicked and which modifier keys were held. When a player [exports a case](docs/playing.md#local-files-and-case-exports), [PlanningCase](src/mod/debug/PlanningCase.java) saves that history in a ZIP file alongside the map data and mining plans.
+
+[CandidateHistory](src/mod/mining/CandidateHistory.java) records the plans the planner considered, their construction costs, estimated delivery rates and reasons for rejection. [CompactionLog](src/mod/planning/layout/CompactionLog.java) records individual attempts to shorten conveyor routes, including which changes were accepted or rejected and how they affected construction cost.
 
 **Conveyor routing.** [ReplayTest](tests/unit/mod/planning/layout/ReplayTest.java) uses small sections of a map to test how Coach places drills and routes conveyors.
 
