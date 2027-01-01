@@ -9,7 +9,6 @@ package mod.planning;
 import java.util.Arrays;
 import mindustry.Vars;
 import mindustry.content.Blocks;
-import mod.planning.*;
 
 class GeneralPlanTest extends mod.GameWorld {
     @org.junit.jupiter.api.Test

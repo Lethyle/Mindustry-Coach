@@ -17,7 +17,6 @@ import arc.scene.style.TextureRegionDrawable;
 import arc.math.Mathf;
 import mindustry.Vars;
 import mindustry.gen.Icon;
-import mindustry.ui.Styles;
 
 final class BranchControls {
     private final PlacementRenderer renderer;
