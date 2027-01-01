@@ -68,4 +68,52 @@ class PreparedPlansTest extends mod.GameWorld {
         assertFalse(view.moved(51, 50, 20, 10));
         assertEquals(1, new PlanPreparation.View(50, 50, 40, 20).priority(50, 68));
     }
+
+    @Test
+    void transportKeyChargesOnlyUnsharedPartsOfQueuedLayout() {
+        var q = new PlanCatalog.Query("near", Set.of());
+        q.queued = result("queued").layout;
+        var route = result("near").layout;
+        var entry = new PreparedPlans.Result(route, q, 0, 1);
+        Set<Object> counted = Collections.newSetFromMap(new IdentityHashMap<>());
+        long size = entry.bytes(counted);
+        assertEquals(map.bytes.length + 2 * MiningLayout.minimumBytes, size);
+        assertEquals(0, q.queued.preparedBytes(counted));
+        assertFalse(new PreparedPlans(size - 1).put(List.of(q.queued), entry));
+    }
+
+    @Test
+    void admissionStopsAtCapacityButAllowsPromotion() {
+        var a = result("near");
+        var cache = new PreparedPlans(a.bytes(Collections.newSetFromMap(new IdentityHashMap<>())));
+        cache.prioritize(Map.of("near", 1, "far", 3, "focus", 0));
+        assertTrue(cache.put(List.of("a"), a));
+        assertFalse(cache.affordable("far"));
+        assertTrue(cache.affordable("focus"));
+        cache.invalidate(List.of("a"));
+        assertTrue(cache.affordable("far"));
+    }
+
+    @Test
+    void oversizedRejectionSurvivesCameraButNotWorldChanges() {
+        var cache = new PreparedPlans(1);
+        assertFalse(cache.put(List.of("a"), result("near")));
+        cache.prioritize(Map.of("near", 0));
+        assertTrue(cache.rejected(List.of("a")));
+        cache.inputsChanged();
+        assertFalse(cache.rejected(List.of("a")));
+    }
+
+    @Test
+    void identicalCatalogIsSharedButChangedPriorityIsPreserved() {
+        var q = new PlanCatalog.Query("near", Set.of());
+        var list = List.of(new PlanCatalog.Entry("near", "lead", 1, 2, 0, List.of(3)));
+        q.found.add(new PlanCatalog.Entry("near", "lead", 1, 2, 0, List.of(3)));
+        var a = new PreparedPlans.Result(new MiningLayout(), q, 0, 1, list);
+        assertSame(list, a.found);
+        q.found.set(0, new PlanCatalog.Entry("near", "lead", 1, 2, 1, List.of(3)));
+        var b = new PreparedPlans.Result(new MiningLayout(), q, 0, 1, list);
+        assertEquals(1, b.found.get(0).priority);
+        assertEquals(0, a.found.get(0).priority);
+    }
 }

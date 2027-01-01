@@ -25,6 +25,9 @@ public final class PlanPreparation {
     private final PreparedPlans ready = new PreparedPlans(PreparedPlans.budget);
     private final Set<List<?>> attempted = new LinkedHashSet<>();
     private volatile List<?> active;
+    private List<PlanCatalog.Entry> ordered;
+    private int cursor;
+    private List<?> retry;
     private Future<?> job;
     private long version = -1;
     private Object focus;
@@ -59,6 +62,8 @@ public final class PlanPreparation {
         ready.clear();
         entries = Collections.emptyList();
         attempted.clear();
+        ordered = null;
+        retry = null;
         focus = last = null;
         idle = false;
         version = -1;
@@ -101,13 +106,14 @@ public final class PlanPreparation {
         if (!PlanningChanges.valid(hit.version, hit.layout) || !fits(hit.layout)) {
             ready.invalidate(id);
             attempted.remove(id);
+            ordered = null;
             idle = false;
             return null;
         }
         hit.hits++;
         PlanningActivity.current.hits.increment();
-        q.found.addAll(hit.request.found);
-        q.modular = hit.request.modular;
+        q.found.addAll(hit.found);
+        q.modular = hit.modular;
         return hit.layout;
     }
 
@@ -153,6 +159,8 @@ public final class PlanPreparation {
                 clear();
             if (version != latest) {
                 ready.prune();
+                ready.inputsChanged();
+                retry = null;
                 attempted.clear();
                 version = latest;
             }
@@ -161,6 +169,7 @@ public final class PlanPreparation {
             focus = target;
             rules = now;
             entries = catalog.entries();
+            ordered = null;
             idle = false;
             if (!inspecting && target != null) {
                 var hover = keyForHover(catalog);
@@ -176,6 +185,7 @@ public final class PlanPreparation {
             float x = camera.position.x / tile, y = camera.position.y / tile;
             float w = camera.width / (2 * tile), h = camera.height / (2 * tile);
             if (view == null || view.moved(x, y, w, h)) {
+                ordered = null;
                 view = new View(x, y, w, h);
                 idle = false;
                 attempted.clear();
@@ -245,17 +255,26 @@ public final class PlanPreparation {
                 if (start(q, drill, worker, snapshot))
                     return;
         } else {
-            var entries = new ArrayList<>(catalog.entries());
-            Map<String, Integer> order = new HashMap<>();
-            for (var e : entries)
-                order.put(e.key, e.key.equals(focus) ? 0 : view.priority(e.x, e.y));
-            ready.prioritize(order);
-            entries.sort(Comparator.comparingInt((PlanCatalog.Entry e) -> order.get(e.key))
-                    .thenComparingDouble(e -> Math.hypot(e.x - view.x, e.y - view.y)).thenComparing(e -> e.key));
-            for (var entry : entries) {
+            if (ordered == null) {
+                ordered = new ArrayList<>(catalog.entries());
+                cursor = 0;
+                Map<String, Integer> order = new HashMap<>();
+                for (var e : ordered)
+                    order.put(e.key, e.key.equals(focus) ? 0 : view.priority(e.x, e.y));
+                ready.prioritize(order);
+                ordered.sort(Comparator.comparingInt((PlanCatalog.Entry e) -> order.get(e.key))
+                        .thenComparingDouble(e -> Math.hypot(e.x - view.x, e.y - view.y)).thenComparing(e -> e.key));
+            }
+            while (cursor < ordered.size()) {
+                var entry = ordered.get(cursor++);
                 if (catalog.dismissed(entry.key)
                         || entry.tiles.size() > LayoutSearch.ordinaryLimit && !entry.key.equals(focus))
                     continue;
+                if (!ready.affordable(entry.key)) {
+                    // Remaining entries have equal or lower priority.
+                    PlanningActivity.current.budgetStops.increment();
+                    break;
+                }
                 var q = nearby(catalog, entry.key,
                         entry.key.equals(focus) ? HeatmapGenerator.hoverTile : entry.tiles.get(0));
                 if (start(q, drill, worker, snapshot))
@@ -296,9 +315,12 @@ public final class PlanPreparation {
 
     private boolean start(PlanCatalog.Query q, Drill drill, ExecutorService worker, Callable<WorldSnapshot> snapshot) {
         long since = version;
+        var catalog = entries;
         List<?> id = key(q, drill, entries);
-        if (ready.contains(id) || !attempted.add(id))
+        if (ready.contains(id) || ready.rejected(id) || !attempted.add(id))
             return false;
+        if (!id.equals(retry))
+            retry = null;
         active = id;
         var activity = PlanningActivity.current;
         job = worker.submit(() -> {
@@ -312,8 +334,8 @@ public final class PlanPreparation {
                         activity.discard(start);
                     } else {
                         activity.finished.increment();
-                        if (layout.plan != null
-                                && ready.put(id, new PreparedPlans.Result(layout, q, since, System.nanoTime() - start)))
+                        if (layout.plan != null && ready.put(id,
+                                new PreparedPlans.Result(layout, q, since, System.nanoTime() - start, catalog)))
                             activity.stored.increment();
                     }
                 }
@@ -323,7 +345,10 @@ public final class PlanPreparation {
                 // A snapshot can change during construction without changing the
                 // projected map. Allow that preparation to run again.
                 Core.app.post(() -> {
-                    if (active == id) {
+                    if (active == id && !id.equals(retry)) {
+                        retry = id;
+                        activity.retries.increment();
+                        ordered = null;
                         attempted.remove(id);
                         idle = false;
                     }

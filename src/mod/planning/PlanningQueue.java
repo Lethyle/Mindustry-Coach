@@ -43,6 +43,10 @@ public final class PlanningQueue {
         if (latest == null || running != null || HeatmapGenerator.awaitingPlan()
                 || epoch != HeatmapGenerator.changeVersion() || ++ticks % 10 != 0)
             return;
+        // Every prepared layout needs its original snapshot for case exports.
+        long bytes = (long) latest.bytes.length + (latest.floorDrops == null ? 0 : latest.floorDrops.length);
+        if (bytes + mod.mining.MiningLayout.minimumBytes > PreparedPlans.budget)
+            return;
         long token = session;
         WorldSnapshot map = latest;
         prepared.schedule(worker, () -> copyForSearch(map, token), epoch);
@@ -54,6 +58,7 @@ public final class PlanningQueue {
     public void reset() {
         session++;
         QueueTiles.reset();
+        mod.mining.MiningPlanner.clearTerrain();
         blocks = resolved = 0;
         latest = shared = null;
         prepared.clear();

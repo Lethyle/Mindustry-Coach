@@ -14,7 +14,8 @@ public final class PlanningActivity {
     final LongAdder starts = new LongAdder(), stored = new LongAdder(), hits = new LongAdder(),
             evicted = new LongAdder(), completed = new LongAdder(), invalidated = new LongAdder();
     final LongAdder misses = new LongAdder(), expired = new LongAdder(), interrupted = new LongAdder(),
-            finished = new LongAdder();
+            finished = new LongAdder(), oversized = new LongAdder(), retries = new LongAdder(),
+            budgetStops = new LongAdder();
     private final java.util.Deque<String> events = new java.util.ArrayDeque<>();
     private long lastMiss = Long.MIN_VALUE;
     private String display;
@@ -49,8 +50,9 @@ public final class PlanningActivity {
         return summary() + "\nMisses " + misses.sum() + "  Cache " + (bytes * 10 / 1048576) / 10.0 + " / "
                 + (PreparedPlans.budget >> 20) + " MiB" + "\nBackground finished " + finished.sum() + "  Interrupted "
                 + interrupted.sum() + "\nInvalidated " + invalidated.sum() + "  Evicted " + evicted.sum() + "  Expired "
-                + expired.sum() + "\nDrill arrangements reused " + reusedPlacements.sum() + "  Built as queued "
-                + completed.sum() + (events.isEmpty() ? "" : "\n" + String.join("\n", events));
+                + expired.sum() + "\nToo large " + oversized.sum() + "  Budget stops " + budgetStops.sum()
+                + "  Retries " + retries.sum() + "\nDrill arrangements reused " + reusedPlacements.sum()
+                + "  Built as queued " + completed.sum() + (events.isEmpty() ? "" : "\n" + String.join("\n", events));
     }
 
     volatile int count;
@@ -67,8 +69,9 @@ public final class PlanningActivity {
 
     public String report() {
         return details() + "\nForeground requests " + searches.sum() + "\nPreparations started " + starts.sum()
-                + "\nStored " + stored.sum() + "\nEvicted " + evicted.sum() + "\nInvalidated " + invalidated.sum()
-                + "\nExpected queue completions " + completed.sum() + "\nEstimated cache bytes " + bytes
-                + "\nCache budget bytes " + PreparedPlans.budget + "\n";
+                + "\nOversized " + oversized.sum() + "\nBudget stops " + budgetStops.sum() + "\nRetries "
+                + retries.sum() + "\nStored " + stored.sum() + "\nEvicted " + evicted.sum() + "\nInvalidated "
+                + invalidated.sum() + "\nExpected queue completions " + completed.sum() + "\nEstimated cache bytes "
+                + bytes + "\nCache budget bytes " + PreparedPlans.budget + "\n";
     }
 }

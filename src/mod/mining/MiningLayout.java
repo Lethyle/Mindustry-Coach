@@ -36,12 +36,14 @@ public final class MiningLayout {
 
     // Conservative allowances for arrays, boxed positions and per-step callbacks.
     // Charge shared grids, maps and search histories once across alternatives.
+    public static final long minimumBytes = 4096L;
+
     public long preparedBytes(Set<Object> counted) {
         long size = 0;
         for (var option : options) {
             if (!counted.add(option))
                 continue;
-            size += 4096L + 512L * (option.links.size() + option.drills.size())
+            size += minimumBytes + 512L * (option.links.size() + option.drills.size())
                     + (option.plan == null ? 0 : 256L * option.plan.steps.size());
             if (option.history != null && counted.add(option.history))
                 size += option.history.estimatedBytes;
@@ -50,6 +52,8 @@ public final class MiningLayout {
                 if (option.snapshot.floorDrops != null)
                     size += option.snapshot.floorDrops.length;
             }
+            if (option.original != null)
+                size += option.original.preparedBytes(counted);
             if (option.input != null)
                 size += gridBytes(option.input, counted);
         }
