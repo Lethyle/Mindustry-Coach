@@ -202,7 +202,7 @@ public final class HeatmapGenerator {
     // Delegate on the planning worker.
     public static void update(int mapWidth, long version, long generation, long since,
             java.util.concurrent.Callable<WorldSnapshot> snapshot, mod.planning.PlanPreparation prepared,
-            Runnable resolved) {
+            long requested, Runnable resolved) {
         if (version != revision.get() || generation != changes)
             return;
         var activity = PlanningActivity.current;
@@ -217,6 +217,7 @@ public final class HeatmapGenerator {
             if (prior == null && query.target != null && cached == null)
                 activity.miss(version);
             MiningLayout next = cached != null ? cached : planner.plan(snapshot, prior, drill, query);
+            long computed = System.nanoTime();
             Core.app.post(() -> {
                 // An immediate cache hit can complete the request while this worker is running.
                 if (version != revision.get() || awaiting && completed == version || prior != null && prior != layout
@@ -237,11 +238,13 @@ public final class HeatmapGenerator {
                         catalog.exports = query.draft.connectedCount();
                         mod.ui.PlannerNotice.show(next.status, 3f);
                         publish(query.draft);
+                        activity.published(requested, started, computed, System.nanoTime(), cached != null);
                         return;
                     }
                 }
                 if (!PlanHistory.reconsider(prior, next, query))
                     PlanHistory.publishEdit(query, next);
+                activity.published(requested, started, computed, System.nanoTime(), cached != null);
             });
         } catch (java.util.concurrent.CancellationException obsolete) {
             activity.discard(started);

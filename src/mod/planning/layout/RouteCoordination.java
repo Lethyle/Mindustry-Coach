@@ -137,6 +137,8 @@ public final class RouteCoordination {
         int order = 0;
         open.add(best[start] = new Path(start, 0, 0, 0, order++, 0));
         while (!open.isEmpty()) {
+            if (Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
             Path path = open.remove();
             int u = path.cell;
             if (best[u] != path)

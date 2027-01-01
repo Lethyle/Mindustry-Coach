@@ -46,13 +46,33 @@ public final class PlanningActivity {
         events.addFirst(description);
     }
 
+    final LongAdder superseded = new LongAdder();
+    private long waitNanos, computeNanos, publishNanos;
+    private String source;
+
+    // Capture one complete observation. Cancelled searches never overwrite it.
+    public synchronized void published(long requested, long started, long computed, long published, boolean cached) {
+        waitNanos = started - requested;
+        computeNanos = computed - started;
+        publishNanos = published - computed;
+        source = cached ? "Cached" : "Search";
+    }
+
+    private String latency() {
+        return source == null ? ""
+                : String.format(java.util.Locale.ROOT,
+                        "\n%s  Queue wait %.1f ms\nComputation %.1f ms  Publication %.1f ms", source, waitNanos / 1e6,
+                        computeNanos / 1e6, publishNanos / 1e6);
+    }
+
     public synchronized String details() {
-        return summary() + "\nMisses " + misses.sum() + "  Cache " + (bytes * 10 / 1048576) / 10.0 + " / "
-                + (PreparedPlans.budget >> 20) + " MiB" + "\nBackground finished " + finished.sum() + "  Interrupted "
-                + interrupted.sum() + "\nInvalidated " + invalidated.sum() + "  Evicted " + evicted.sum() + "  Expired "
-                + expired.sum() + "\nToo large " + oversized.sum() + "  Budget stops " + budgetStops.sum()
-                + "  Retries " + retries.sum() + "\nDrill arrangements reused " + reusedPlacements.sum()
-                + "  Built as queued " + completed.sum() + (events.isEmpty() ? "" : "\n" + String.join("\n", events));
+        return summary() + latency() + "\nSuperseded " + superseded.sum() + "  Misses " + misses.sum() + "  Cache "
+                + (bytes * 10 / 1048576) / 10.0 + " / " + (PreparedPlans.budget >> 20) + " MiB"
+                + "\nBackground finished " + finished.sum() + "  Interrupted " + interrupted.sum() + "\nInvalidated "
+                + invalidated.sum() + "  Evicted " + evicted.sum() + "  Expired " + expired.sum() + "\nToo large "
+                + oversized.sum() + "  Budget stops " + budgetStops.sum() + "  Retries " + retries.sum()
+                + "\nDrill arrangements reused " + reusedPlacements.sum() + "  Built as queued " + completed.sum()
+                + (events.isEmpty() ? "" : "\n" + String.join("\n", events));
     }
 
     volatile int count;

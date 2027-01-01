@@ -22,6 +22,8 @@ public final class PlanningQueue {
     private volatile WorldSnapshot shared;
 
     public void explicit(Runnable capture) {
+        long start = System.nanoTime();
+        supersede();
         if (latest == null || epoch != HeatmapGenerator.changeVersion()) {
             capture.run();
             return;
@@ -29,17 +31,20 @@ public final class PlanningQueue {
         var q = HeatmapGenerator.catalog.query();
         var hit = prepared.lookup(q, HeatmapGenerator.preference(), epoch);
         if (hit != null) {
-            pending = null;
+            long found = System.nanoTime();
+            cancelRunning();
             resolved = blocks;
             HeatmapGenerator.prepared(q, hit);
+            PlanningActivity.current.published(start, start, found, System.nanoTime(), true);
         } else
-            request(latest);
+            request(latest, start);
     }
 
     private long epoch;
     private int ticks;
 
     public void prepare() {
+        supersede();
         if (latest == null || running != null || HeatmapGenerator.awaitingPlan()
                 || epoch != HeatmapGenerator.changeVersion() || ++ticks % 10 != 0)
             return;
@@ -52,7 +57,38 @@ public final class PlanningQueue {
         prepared.schedule(worker, () -> copyForSearch(map, token), epoch);
     }
 
-    private Future<?> running;
+    // A snapshot refresh can keep the same player intent. A new revision
+    // supersedes even a valid search on the very same snapshot.
+    private static final class Search {
+        final long revision;
+        Future<?> job;
+
+        Search(long revision) {
+            this.revision = revision;
+        }
+
+        boolean superseded(long current) {
+            return revision != current;
+        }
+    }
+
+    private Search running;
+    private long pendingSince;
+
+    private void supersede() {
+        if (running != null && running.superseded(HeatmapGenerator.revision()))
+            cancelRunning();
+    }
+
+    private void cancelRunning() {
+        pending = null;
+        if (running != null) {
+            if (running.job.cancel(true))
+                PlanningActivity.current.superseded.increment();
+            running = null;
+        }
+    }
+
     private long session;
 
     public void reset() {
@@ -62,11 +98,8 @@ public final class PlanningQueue {
         blocks = resolved = 0;
         latest = shared = null;
         prepared.clear();
+        cancelRunning();
         PlanningActivity.current = new PlanningActivity();
-        pending = null;
-        if (running != null)
-            running.cancel(true);
-        running = null;
     }
 
     private long blocks, resolved, inputs;
@@ -83,30 +116,36 @@ public final class PlanningQueue {
         epoch = HeatmapGenerator.changeVersion();
         shared = null;
         if (blocks != resolved || HeatmapGenerator.awaitingPlan())
-            request(map);
+            request(map, System.nanoTime());
     }
 
-    private void request(WorldSnapshot map) {
+    private void request(WorldSnapshot map, long requested) {
+        supersede();
         if (HeatmapGenerator.awaitingPlan())
             prepared.promote(HeatmapGenerator.catalog.query(), HeatmapGenerator.preference(), epoch);
         if (running != null) {
             // Only the latest snapshot needs another pass.
+            if (pending == null)
+                pendingSince = requested;
             pending = map;
             return;
         }
         long token = session;
         long physical = blocks, since = inputs;
         long revision = HeatmapGenerator.revision(), generation = HeatmapGenerator.changeVersion();
-        running = worker.submit(() -> {
+        Search search = new Search(revision);
+        running = search;
+        search.job = worker.submit(() -> {
             try {
                 HeatmapGenerator.update(map.width, revision, generation, since, () -> copyForSearch(map, token),
-                        prepared, () -> {
+                        prepared, requested, () -> {
                             if (token == session)
                                 resolved = physical;
                         });
             } finally {
                 Core.app.post(() -> {
-                    if (token != session)
+                    // A cancelled task can finish after its replacement was submitted.
+                    if (running != search)
                         return;
                     running = null;
                     if (pending != null) {
@@ -114,7 +153,7 @@ public final class PlanningQueue {
                         pending = null;
                         if (next == latest && epoch == HeatmapGenerator.changeVersion()
                                 && (blocks != resolved || HeatmapGenerator.awaitingPlan()))
-                            request(next);
+                            request(next, pendingSince);
                     }
                 });
             }
