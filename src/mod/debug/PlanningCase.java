@@ -129,6 +129,16 @@ public final class PlanningCase {
                 text(z, "interactions.tsv", state.interactions);
                 text(z, "rules-at-export.csv", state.rules);
                 text(z, "diagnostics.txt", plan.diagnostics);
+                if (plan.input != null) {
+                    var g = plan.input;
+                    text(z, "search.csv",
+                            "left,bottom,width,height,placements,reusedExits\n" + g.left + "," + g.bottom + ","
+                                    + g.width + "," + g.height + "," + g.candidates.size() + "," + plan.handoffs.size()
+                                    + "\n");
+                }
+                String detailsText = plan.candidateDetails();
+                if (!detailsText.isEmpty())
+                    text(z, "candidate-details.txt", detailsText);
                 if (!plan.candidateReport.isEmpty())
                     text(z, "candidates.csv", plan.candidateReport);
                 if (original == null && (plan.input == null || plan.plan == null)) {
@@ -137,7 +147,7 @@ public final class PlanningCase {
                     if (plan.snapshot != null)
                         npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "timing.txt", plan.timing);
-                    text(z, "case.txt", "Format 1\nMap " + state.map + "\nGame build " + state.build + "\nNo plan\n"
+                    text(z, "case.txt", "Format 2\nMap " + state.map + "\nGame build " + state.build + "\nNo plan\n"
                             + plan.status + "\n" + plan.diagnostics);
                 } else if (original == null) {
                     entry(z, "grid.bin", input);
@@ -209,7 +219,7 @@ public final class PlanningCase {
                     }
                     npy(z, dir, "solver-world.npy", plan.snapshot);
                     text(z, "case.txt",
-                            "Format 1\nMap " + state.map + "\nGame build " + state.build + "\nPlan " + plan.key()
+                            "Format 2\nMap " + state.map + "\nGame build " + state.build + "\nPlan " + plan.key()
                                     + "\nBlock " + plan.drill.name + "\n" + plan.plan.summary + "\nReplay matches "
                                     + matches + "\nViewed candidate " + candidate + " stage " + stage
                                     + "\nSolver input is grid.bin. Before is the world at export.\n");

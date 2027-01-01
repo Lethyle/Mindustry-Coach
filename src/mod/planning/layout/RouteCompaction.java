@@ -35,12 +35,14 @@ final class RouteCompaction {
         if (r.links.isEmpty() || !g.retained.isEmpty()
                 || r.links.stream().anyMatch(a -> g.installedPath[(a[1] - g.bottom) * g.width + a[0] - g.left]))
             return;
+        r.log = new CompactionLog(r);
         trimExcursions(g, r);
         compactRuns(g, r);
         if (r.bridgeCount > 0)
             shortenLandings(g, r);
         if (r.streams > 1)
             new RouteCompaction(g).pairLanes(r);
+        r.log.finish();
     }
 
     // A returning collector can bypass a loop if every merge and pickup survives.
@@ -77,8 +79,9 @@ final class RouteCompaction {
                         if (!skip.contains(old))
                             trial.links
                                     .add(old == start ? new int[] { start[0], start[1], edge[0], edge[1], 0, 0 } : old);
-                    if (quality.assess(trial, new ProductionGraph.Builder(g))
-                            && trial.overload <= r.overload + .00001f) {
+                    if (CompactionLog.trial(r, "shortcut", trial, quality,
+                            quality.assess(trial, new ProductionGraph.Builder(g))
+                                    && trial.overload <= r.overload + .00001f)) {
                         start[2] = edge[0];
                         start[3] = edge[1];
                         r.links.removeIf(skip::contains);
@@ -146,8 +149,9 @@ final class RouteCompaction {
                     trial.links.addAll(r.links);
                     for (int i = 0; i < run.size(); i++)
                         trial.links.set(r.links.indexOf(run.get(i)), path.get(i));
-                    if (quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload
-                            && trial.sacrificed <= r.sacrificed && trial.penalty <= r.penalty + .001f) {
+                    if (CompactionLog.trial(r, "pair lanes", trial, quality,
+                            quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload
+                                    && trial.sacrificed <= r.sacrificed && trial.penalty <= r.penalty + .001f)) {
                         r.links.clear();
                         r.links.addAll(trial.links);
                         run = path;
@@ -210,7 +214,9 @@ final class RouteCompaction {
                 trial.links.set(i, shorter);
                 trial.links.add(new int[] { g.x(end), g.y(end), g.x(end + step), g.y(end + step), 0, 3 });
                 trial.bridgeCount = r.bridgeCount;
-                if (!quality.assess(trial, new ProductionGraph.Builder(g)) || trial.overload > r.overload + .00001f)
+                if (!CompactionLog.trial(r, "bridge landing", trial, quality,
+                        quality.assess(trial, new ProductionGraph.Builder(g))
+                                && trial.overload <= r.overload + .00001f))
                     break;
                 r.links.clear();
                 r.links.addAll(trial.links);
@@ -280,7 +286,8 @@ final class RouteCompaction {
                         continue;
                     float load = r.overload;
                     slide(g, a, section, p + along, along);
-                    if (quality.assess(r, new ProductionGraph.Builder(g)) && r.overload <= load + .00001f) {
+                    if (CompactionLog.trial(r, "slide", r, quality,
+                            quality.assess(r, new ProductionGraph.Builder(g)) && r.overload <= load + .00001f)) {
                         int old = q;
                         for (var link : section) {
                             int next = quality.pos(link[0], link[1]);
@@ -333,7 +340,8 @@ final class RouteCompaction {
                 trial.links.add(new int[] { a[0], a[1], g.x(dest), g.y(dest), k == 0 ? 1 : 0, 0 });
                 dest = quality.pos(a[0], a[1]);
             }
-            if (quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload + .00001f) {
+            if (CompactionLog.trial(r, "core approach", trial, quality,
+                    quality.assess(trial, new ProductionGraph.Builder(g)) && trial.overload <= r.overload + .00001f)) {
                 r.links.clear();
                 r.links.addAll(trial.links);
                 quality.assess(r, new ProductionGraph.Builder(g));
@@ -363,6 +371,7 @@ final class RouteCompaction {
             if (g.production.get(p) && !links.containsKey(p))
                 return;
         }
+        CompactionLog.trial(r, "reroute", alt, quality, true);
         r.links.clear();
         r.links.addAll(alt.links);
         r.sacrificed = alt.sacrificed;
