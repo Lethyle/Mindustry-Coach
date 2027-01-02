@@ -28,17 +28,28 @@ final class RefinementPool {
             SearchAudit.count("footprints");
     }
 
-    List<LayoutResult> select(LayoutResult best, TransportOptimizer scores) {
+    int size() {
+        return routes.size();
+    }
+
+    List<LayoutResult> select(LayoutResult best, TransportOptimizer scores, boolean explore) {
         if (best.links.isEmpty())
             return Collections.emptyList();
         var eligible = new LinkedHashMap<>(routes);
-        eligible.values()
-                .removeIf(r -> r == best || r.coverage != best.coverage || r.placements.size() != best.placements.size()
-                        || Math.abs(best.overload - r.overload) > .00001f || best.ports != r.ports
-                        || best.sacrificed != r.sacrificed || r.penalty > best.penalty + 3f);
+        if (explore)
+            eligible.values().removeIf(
+                    r -> r == best || (best.coverage - r.coverage) * scores.unitRate() > best.overload + .00001f);
+        else
+            eligible.values().removeIf(r -> r == best || r.coverage != best.coverage
+                    || Math.abs(r.overload - best.overload) > .00001f || r.placements.size() != best.placements.size()
+                    || best.ports != r.ports || best.sacrificed != r.sacrificed || r.penalty > best.penalty + 3f);
         // Geometry sets the trial budget independently of worker timing.
         int work = best.links.size() * Math.max(1, best.placements.size());
         int limit = work <= 600 ? 3 : work <= 1500 ? 2 : 1;
+        // A live request can afford several complete trials from the same enumeration.
+        // Leave the original refinement budget intact for peer and fixed-site searches.
+        if (explore)
+            limit = Math.min(limit + (int) Math.ceil(Math.log1p(eligible.size())), 1 + best.placements.size());
         var chosen = new ArrayList<Set<Long>>();
         for (var e : routes.entrySet())
             if (e.getValue() == best)
@@ -48,14 +59,14 @@ final class RefinementPool {
             Set<Long> winner = null;
             int distance = -1;
             for (var key : eligible.keySet()) {
-                int min = key.size();
+                int min = Integer.MAX_VALUE;
                 if (!result.isEmpty())
                     for (var other : chosen) {
                         int diff = 0;
                         for (long point : key)
                             if (!other.contains(point))
                                 diff++;
-                        min = Math.min(min, diff);
+                        min = Math.min(min, explore ? 2 * diff + other.size() - key.size() : diff);
                     }
                 if (min > distance || min == distance && scores.better(eligible.get(key), eligible.get(winner))) {
                     winner = key;

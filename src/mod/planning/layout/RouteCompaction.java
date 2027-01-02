@@ -282,7 +282,7 @@ final class RouteCompaction {
         }
     }
 
-    private static void compactRuns(LayoutGrid g, LayoutResult r) {
+    static void compactRuns(LayoutGrid g, LayoutResult r) {
         var rim = RouteCoordination.producerRim(g, r);
         var quality = new RouteQuality(g);
         var occupied = new BitSet();
@@ -300,7 +300,8 @@ final class RouteCompaction {
         var observer = new ProductionGraph.Builder(g);
         if (!quality.assess(r, observer))
             return;
-        // Each slide reduces total distance but can expose an earlier corner.
+        // Move closer to the drills, or strictly improve route quality at equal
+        // distance. Repeated passes can expose an earlier corner without cycling.
         byte[] proximity = new byte[g.width * g.height];
         for (int p = occupied.nextSetBit(0); p >= 0; p = occupied.nextSetBit(p + 1)) {
             for (int dx = -3; dx <= 3; dx++)
@@ -320,6 +321,7 @@ final class RouteCompaction {
                     continue;
                 // Only the final position needs to gain a pickup.
                 int shift = p - q, along = 0;
+                boolean canStraighten = movable(g, p, a);
                 var section = new ArrayList<int[]>();
                 for (int u = q;; u += along) {
                     var b = links.get(u);
@@ -338,12 +340,22 @@ final class RouteCompaction {
                     if (proximity[corner] < proximity[u])
                         break;
                     section.add(b);
-                    if (proximity[corner] == proximity[u])
-                        continue;
-                    float load = r.overload;
+                    canStraighten &= !rim.get(u) && !rim.get(corner) && g.repair[corner] == 0
+                            && g.isolation[corner] == 0 && movable(g, u, b);
+                    boolean level = proximity[corner] == proximity[u];
+                    if (level) {
+                        // Move a stair step up to the next parallel run. Retain
+                        // both ends and all intermediate pickup and merge tiles.
+                        var next = links.get(end);
+                        if (next == null || next[5] != 0 || quality.pos(next[2], next[3]) - end != -shift
+                                || !canStraighten)
+                            continue;
+                    }
+                    float load = r.overload, cost = r.penalty;
                     slide(g, a, section, p + along, along);
-                    if (CompactionLog.trial(r, "slide", r, quality,
-                            quality.assess(r, new ProductionGraph.Builder(g)) && r.overload <= load + .00001f)) {
+                    if (CompactionLog.trial(r, level ? "straighten" : "slide", r, quality,
+                            quality.assess(r, new ProductionGraph.Builder(g)) && r.overload <= load + .00001f
+                                    && (!level || r.penalty < cost))) {
                         int old = q;
                         for (var link : section) {
                             int next = quality.pos(link[0], link[1]);
@@ -358,6 +370,7 @@ final class RouteCompaction {
                     }
                     slide(g, a, section, q, along);
                     r.overload = load;
+                    r.penalty = cost;
                 }
             }
         } while (moved);

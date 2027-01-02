@@ -150,6 +150,45 @@ final class DrillCoverageSearch {
             optimizer.evaluate(this, coverage);
     }
 
+    // A constrained pickup can be relieved by sliding a drill on the rim.
+    // Try moves that recover ore without changing any other drill.
+    void relocate(TransportOptimizer optimizer) {
+        LayoutResult base = optimizer.best;
+        int[] anchors = base.placements.stream()
+                .mapToInt(a -> (a[1] + g.offset - g.bottom) * g.width + a[0] + g.offset - g.left).toArray();
+        restore(anchors);
+        BitSet legal = new BitSet();
+        for (int p : g.candidates)
+            legal.set(p);
+        for (int i = 0; i < anchors.length; i++) {
+            int old = anchors[i];
+            if (g.fixed.contains(old))
+                continue;
+            for (int d : g.cells)
+                taken[old + d] = false;
+            for (int step : new int[] { 1, g.width, -1, -g.width }) {
+                if (g.cancelled.getAsBoolean())
+                    throw new CancellationException();
+                int p = old + step;
+                if (!legal.get(p) || !fits(p))
+                    continue;
+                int coverage = base.coverage + g.score[p] - g.score[old];
+                if (coverage <= base.coverage)
+                    continue;
+                chosen[i] = p;
+                for (int d : g.cells)
+                    taken[p + d] = true;
+                if (accessible() && openLanes())
+                    optimizer.evaluate(this, coverage);
+                for (int d : g.cells)
+                    taken[p + d] = false;
+            }
+            chosen[i] = old;
+            for (int d : g.cells)
+                taken[old + d] = true;
+        }
+    }
+
     private int[] reached, workQueue;
     private int stamp;
 
@@ -158,7 +197,8 @@ final class DrillCoverageSearch {
         return openLanes(false);
     }
 
-    // Row seeds require open lanes even when exact search allows enclosed collectors.
+    // Row seeds require open lanes even when exact search allows enclosed
+    // collectors.
     private boolean openLanes(boolean rowSeed) {
         if ((!rowSeed && g.bridgeRange > 0) || !g.requireRoute)
             return true;

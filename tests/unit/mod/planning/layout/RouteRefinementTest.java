@@ -27,6 +27,37 @@ class RouteRefinementTest {
         plan.coverage++;
     }
 
+    @Test
+    void relocationRespectsFixedDrillsAndCancellation() {
+        var grid = new LayoutGrid(0, 0, 20, 20, 2, 0);
+        for (int y = 1; y < 19; y++)
+            for (int x = 1; x < 19; x++)
+                grid.free[y * grid.width + x] = true;
+        grid.target[206] = grid.target[207] = true;
+        grid.candidates.addAll(java.util.List.of(205, 206));
+        grid.score[205] = 1;
+        grid.score[206] = 2;
+        grid.unitRate = .1f;
+        grid.beltRate = 5;
+        grid.destination[216] = true;
+        grid.free[216] = false;
+        var optimizer = new TransportOptimizer(grid);
+        optimizer.best = new LayoutResult();
+        optimizer.best.coverage = 1;
+        optimizer.best.placements.add(new int[] { 5, 10 });
+        grid.fixed.add(205);
+        new DrillCoverageSearch(grid).relocate(optimizer);
+        assertEquals(1, optimizer.best.coverage);
+        grid.fixed.clear();
+        grid.cancelled = () -> true;
+        assertThrows(java.util.concurrent.CancellationException.class,
+                () -> new DrillCoverageSearch(grid).relocate(optimizer));
+        grid.cancelled = () -> false;
+        new DrillCoverageSearch(grid).relocate(optimizer);
+        assertEquals(2, optimizer.best.coverage);
+        assertArrayEquals(new int[] { 6, 10 }, optimizer.best.placements.get(0));
+    }
+
     private void corner(int sign) {
         drill(9, 10);
         drill(9, 10 + sign);
@@ -47,6 +78,29 @@ class RouteRefinementTest {
         assertArrayEquals(new int[] { 10, 10, 10, 10 + sign, 0, 0 }, plan.links.get(0));
         assertEquals(0, plan.overload);
         assertEquals(1, plan.ports);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void flattensAnOpenStairWithoutMovingIntoReservedSpace(boolean reserved) {
+        drill(4, 10);
+        int[][] points = { { 5, 10 }, { 6, 10 }, { 7, 10 }, { 8, 10 }, { 9, 10 }, { 9, 11 }, { 10, 11 }, { 10, 12 },
+                { 10, 13 }, { 10, 14 } };
+        for (int i = 1; i < points.length; i++) {
+            int[] p = points[i - 1], q = points[i];
+            plan.links.add(new int[] { p[0], p[1], q[0], q[1], i == points.length - 1 ? 1 : 0, 0 });
+        }
+        g.destination[pos(10, 14)] = true;
+        g.free[pos(10, 10)] = true;
+        if (reserved)
+            g.production.set(pos(10, 10));
+        assertTrue(new RouteQuality(g).assess(plan));
+        float old = plan.penalty;
+        RouteCompaction.compactRuns(g, plan);
+        assertEquals(!reserved, plan.links.stream().anyMatch(a -> a[0] == 10 && a[1] == 10));
+        assertTrue(new RouteQuality(g).assess(plan));
+        assertEquals(!reserved, plan.penalty < old);
+        assertEquals(0, plan.overload);
     }
 
     @Test

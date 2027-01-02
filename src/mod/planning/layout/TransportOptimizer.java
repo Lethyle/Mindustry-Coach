@@ -94,7 +94,8 @@ final class TransportOptimizer {
                 routes.reverseSweep = false;
             }
             if (g.hasResidual && (best == null || best.overload > .00001f || best.ports > 0)) {
-                // Trunks without room for the whole group stay available for independent routes.
+                // Trunks without room for the whole group stay available for independent
+                // routes.
                 routes.requiredCapacity = demand;
                 routes.jumpOccupied = true;
                 partition(pack, base, n, n, false);
@@ -258,8 +259,16 @@ final class TransportOptimizer {
             best = r;
     }
 
-    List<LayoutResult> challengers() {
-        return pool.select(best, this);
+    float unitRate() {
+        return g.unitRate;
+    }
+
+    int footprints() {
+        return pool.size();
+    }
+
+    List<LayoutResult> challengers(boolean explore) {
+        return pool.select(best, this, explore);
     }
 
     private String criterion;

@@ -200,6 +200,12 @@ public final class LayoutSearch {
     }
 
     public LayoutResult solve(int total) {
+        return solve(total, null);
+    }
+
+    // One traversal supplies both the primary layout and distinct connected
+    // footprints.
+    public LayoutResult solve(int total, List<LayoutResult> alternatives) {
         long started = System.nanoTime();
         try {
             if (!site.requireRoute || site.beltRate <= 0 || site.unitRate <= 0 || total <= 0
@@ -215,16 +221,19 @@ public final class LayoutSearch {
             DrillCoverageSearch search = new DrillCoverageSearch(site);
             CoverageMemo memo = new CoverageMemo(site);
             TransportOptimizer optimizer = new TransportOptimizer(site);
-            int leaves = 0;
+            int leaves = 0, firstFeasible = -1;
             while (!search.finished) {
                 if (memo.next(search)) {
                     if (optimizer.best != null && optimizer.best.coverage > total - search.misses)
                         break;
                     optimizer.evaluate(search, total - search.misses);
                     leaves++;
+                    if (firstFeasible < 0 && optimizer.best != null)
+                        firstFeasible = leaves;
                 }
-                if (optimizer.best != null
-                        && (optimizer.attempts >= 48 || search.misses > total - optimizer.best.coverage))
+                if (optimizer.best != null && (optimizer.attempts >= 48
+                        && (alternatives == null || optimizer.footprints() >= 6 || leaves - firstFeasible >= 24)
+                        || search.misses > total - optimizer.best.coverage))
                     break;
                 // A routing failure cannot prove geometric infeasibility.
                 if (total > ordinaryLimit && (leaves >= 6 || search.nodes >= 8192) || leaves >= 400
@@ -241,8 +250,9 @@ public final class LayoutSearch {
                     && (optimizer.best == null || optimizer.best.coverage < total) && site.fixed.isEmpty()) {
                 long fallback = System.nanoTime();
                 DrillCoverageSearch lanes = new DrillCoverageSearch(site);
+                int shifts = total <= ordinaryLimit ? 9 : 1;
                 for (int axis = 0; axis < 2; axis++)
-                    for (int phase = 0; phase < (site.side * 2 + 1) * (total > ordinaryLimit ? 1 : 9); phase++) {
+                    for (int phase = 0; phase < (site.side * 2 + 1) * shifts; phase++) {
                         if (site.cancelled.getAsBoolean())
                             throw new java.util.concurrent.CancellationException();
                         lanes.laneSeed(axis, phase, optimizer);
@@ -250,39 +260,16 @@ public final class LayoutSearch {
                 mod.planning.PlanTiming.record("lanes", System.nanoTime() - fallback);
             }
             if (optimizer.best != null) {
-                var shortlist = optimizer.challengers();
+                if (alternatives != null && optimizer.best.overload > .00001f && optimizer.best.coverage < total)
+                    new DrillCoverageSearch(site).relocate(optimizer);
+                var shortlist = optimizer.challengers(alternatives != null);
                 var result = refine(optimizer.best);
                 for (var challenger : shortlist)
-                    result = compareRefined(optimizer, result, challenger);
+                    result = compareRefined(optimizer, result, challenger, alternatives);
                 if (site.hasResidual
                         && result.streams > Math.ceil((result.coverage * site.unitRate - .00001f) / site.beltRate))
                     result = independent(total, result);
-                result = trimUnused(result);
-                SideFeedIsolation.includeRepairs(site, result);
-                if (site.trace != null)
-                    site.trace.winner(result, "Final repairs");
-                if (site.neighbor != null) {
-                    List<LayoutFixture> peers = new ArrayList<>();
-                    peers.add(site.neighbor);
-                    peers.addAll(site.additionalNeighbors);
-                    List<LayoutResult> plans = new ArrayList<>();
-                    for (LayoutFixture peer : peers) {
-                        LayoutResult other = peer.independent(site.cancelled);
-                        LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
-                        for (int i = 0; proposal != result && i < plans.size(); i++) {
-                            var previous = peers.get(i).grid;
-                            var prior = plans.get(i);
-                            if (new PlanCoordinator(site, proposal, previous, prior).conflict()
-                                    && !new PlanCoordinator(site, result, previous, prior).conflict())
-                                proposal = result;
-                        }
-                        if (site.trace != null)
-                            site.trace.winner(proposal, "After neighbor comparison");
-                        result = proposal;
-                        plans.add(other);
-                    }
-                }
-                return coordinateRoute(result);
+                return finish(result);
             }
             return new LayoutResult();
         } finally {
@@ -293,7 +280,37 @@ public final class LayoutSearch {
         }
     }
 
-    private LayoutResult compareRefined(TransportOptimizer optimizer, LayoutResult leader, LayoutResult seed) {
+    public LayoutResult finish(LayoutResult result) {
+        result = trimUnused(result);
+        SideFeedIsolation.includeRepairs(site, result);
+        if (site.trace != null)
+            site.trace.winner(result, "Final repairs");
+        if (site.neighbor != null) {
+            List<LayoutFixture> peers = new ArrayList<>();
+            peers.add(site.neighbor);
+            peers.addAll(site.additionalNeighbors);
+            List<LayoutResult> plans = new ArrayList<>();
+            for (LayoutFixture peer : peers) {
+                LayoutResult other = peer.independent(site.cancelled);
+                LayoutResult proposal = PlanCoordinator.coordinate(site, result, peer.grid, other);
+                for (int i = 0; proposal != result && i < plans.size(); i++) {
+                    var previous = peers.get(i).grid;
+                    var prior = plans.get(i);
+                    if (new PlanCoordinator(site, proposal, previous, prior).conflict()
+                            && !new PlanCoordinator(site, result, previous, prior).conflict())
+                        proposal = result;
+                }
+                if (site.trace != null)
+                    site.trace.winner(proposal, "After neighbor comparison");
+                result = proposal;
+                plans.add(other);
+            }
+        }
+        return coordinateRoute(result);
+    }
+
+    private LayoutResult compareRefined(TransportOptimizer optimizer, LayoutResult leader, LayoutResult seed,
+            List<LayoutResult> alternatives) {
         if (site.cancelled.getAsBoolean())
             throw new java.util.concurrent.CancellationException();
         // Trial traces are private until selection. Only the winner coordinates with
@@ -307,6 +324,8 @@ public final class LayoutSearch {
         SearchAudit.count("extraRefinement");
         var trial = refine(seed);
         boolean wins = optimizer.better(trial, leader);
+        if (alternatives != null)
+            alternatives.add(wins ? leader : trial);
         if (trace != null) {
             var loser = wins ? original : trace.selected;
             if (loser != null)
