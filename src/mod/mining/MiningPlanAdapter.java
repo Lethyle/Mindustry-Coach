@@ -7,6 +7,7 @@
 package mod.mining;
 
 import java.util.*;
+import java.util.function.IntPredicate;
 import mindustry.Vars;
 import mindustry.gen.Building;
 import mindustry.world.blocks.storage.CoreBlock;
@@ -35,6 +36,31 @@ final class MiningPlanAdapter {
         return steps;
     }
 
+    // Keep world coordinates at the boundary. A distant plan should not store
+    // thousands of empty rows between the map origin and its first building.
+    static IntPredicate footprint(List<PlanStep> steps, int width) {
+        int first = Integer.MAX_VALUE, end = 0;
+        for (var step : steps) {
+            int start = corner(step, width);
+            first = Math.min(first, start);
+            end = Math.max(end, start + (step.block.size - 1) * width + step.block.size);
+        }
+        if (steps.isEmpty())
+            return pos -> false;
+        int origin = first;
+        var tiles = new BitSet(end - origin);
+        for (var step : steps) {
+            int start = corner(step, width) - origin;
+            for (int i = 0; i < step.block.size; i++, start += width)
+                tiles.set(start, start + step.block.size);
+        }
+        return pos -> pos >= origin && tiles.get(pos - origin);
+    }
+
+    private static int corner(PlanStep step, int width) {
+        return (step.y + step.block.sizeOffset) * width + step.x + step.block.sizeOffset;
+    }
+
     static BuildPlan describe(MiningLayout layout, int width, byte[] blocked, MiningSite site) {
         BitSet occupied = new BitSet();
         for (int pos : layout.vein.tiles)
@@ -47,12 +73,7 @@ final class MiningPlanAdapter {
     private static BuildPlan describe(MiningLayout layout, int width, BitSet occupied, MiningSite site) {
         layout.handoffs = SharedRoute.exits(layout);
         var steps = steps(layout, site.belt);
-        BitSet planned = new BitSet();
-        for (PlanStep s : steps) {
-            int start = (s.y + s.block.sizeOffset) * width + s.x + s.block.sizeOffset;
-            for (int i = 0; i < s.block.size; i++, start += width)
-                planned.set(start, start + s.block.size);
-        }
+        var planned = footprint(steps, width);
         // A new building can change the receiver without changing the route.
         BitSet outlets = new BitSet();
         if (layout.handEdited)
@@ -108,7 +129,7 @@ final class MiningPlanAdapter {
                 if (Vars.world.build(pos % width, pos / width) == null)
                     return false;
             for (int pos : layout.vein.tiles) {
-                if (!planned.get(pos) && occupied.get(pos) != (Vars.world.build(pos % width, pos / width) != null))
+                if (!planned.test(pos) && occupied.get(pos) != (Vars.world.build(pos % width, pos / width) != null))
                     return false;
             }
             return true;

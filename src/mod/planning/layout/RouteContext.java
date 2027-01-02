@@ -7,6 +7,7 @@
 package mod.planning.layout;
 
 import java.util.*;
+import java.util.function.IntPredicate;
 import arc.math.geom.Point2;
 import mod.planning.QueueTiles;
 import mindustry.world.blocks.distribution.Conveyor;
@@ -171,25 +172,29 @@ public final class RouteContext {
         return false;
     }
 
-    private boolean touches(Building b, BitSet planned) {
+    private boolean touches(Building b, IntPredicate planned) {
         if (b instanceof ItemBridgeBuild bridge && bridge.link != -1) {
             var target = mindustry.Vars.world.tile(bridge.link);
-            if (target != null && planned.get(target.x + width * target.y))
+            if (target != null && planned.test(target.x + width * target.y))
                 return true;
         }
         var block = mod.planning.PlanStep.blockOf(b);
         if (block == null)
             return true;
         int left = b.tileX() + block.sizeOffset, bottom = b.tileY() + block.sizeOffset;
-        for (int y = Math.max(0, bottom - 1); y <= bottom + block.size; y++) {
-            int start = planned.nextSetBit(y * width + Math.max(0, left - 1));
-            if (start >= 0 && start <= y * width + Math.min(width - 1, left + block.size))
-                return true;
-        }
+        int right = Math.min(width - 1, left + block.size);
+        for (int y = Math.max(0, bottom - 1); y <= bottom + block.size; y++)
+            for (int x = Math.max(0, left - 1); x <= right; x++)
+                if (planned.test(y * width + x))
+                    return true;
         return false;
     }
 
     public java.util.function.BooleanSupplier watch(BitSet planned, boolean edited, BitSet outlets) {
+        return watch(planned::get, edited, outlets);
+    }
+
+    public java.util.function.BooleanSupplier watch(IntPredicate planned, boolean edited, BitSet outlets) {
         // A planned crossing may replace an existing belt. Removing or
         // rotating that original belt invalidates the crossing assumption.
         return () -> {
@@ -211,7 +216,7 @@ public final class RouteContext {
                 // Edits can extend beyond the original search window.
                 if (!relevant(b)) {
                     if ((b.block.hasItems || b.block.outputsItems()) && touches(b, planned) && !receives(b, outlets)
-                            && !planned.get(key(b)) && !Objects.equals(outside.get(key(b)), state(b)))
+                            && !planned.test(key(b)) && !Objects.equals(outside.get(key(b)), state(b)))
                         return false;
                     continue;
                 }
@@ -224,7 +229,7 @@ public final class RouteContext {
                     if (passive(mod.planning.PlanStep.blockOf(b)))
                         continue;
                     // Manual routes depend on adjacent feeds and remote bridge inputs.
-                    if (!planned.get(pos)
+                    if (!planned.test(pos)
                             && (!edited && joinsNetwork(b) || touches(b, planned) && !receives(b, outlets)))
                         return false;
                     continue;
