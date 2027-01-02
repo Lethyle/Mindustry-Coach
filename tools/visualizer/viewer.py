@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from render import ORE, paint, pixels, prepare_fonts, save
+from render import ORE, RATE_ZOOM, paint, pixels, prepare_fonts, save
 
 STYLE = """
 QWidget{background:#12171f;color:#e3eaf3;font:14px 'Segoe UI'}
@@ -122,6 +122,10 @@ class Canvas(QWidget):
                     self.pin or self.hover,
                     u.cam,
                 )
+                if "Rates" in u.on and u.m.rates and scale < RATE_ZOOM:
+                    p.setPen(QColor("#ffcf7e"))
+                    p.fillRect(0, 0, self.width(), 25, QColor("#ed101c28"))
+                    p.drawText(8, 18, "Zoom in to see rates or hover over a plan tile")
                 if name:
                     p.fillRect(
                         rect.x(), rect.y(), rect.width(), 25, QColor("#da202934")
@@ -574,7 +578,11 @@ class Viewer(QMainWindow):
             ("Sites", getattr(m, "sites", None)),
         ]:
             if exists:
-                check(k, False, self.checks)
+                control = check(k, False, self.checks)
+                if k == "Rates":
+                    control.setToolTip(
+                        "Zoom in on Plan in Map mode, or inspect a plan tile at any zoom."
+                    )
         self.filters = {}
         if "ore" in m.data:
             label("RESOURCES", True)
@@ -611,8 +619,13 @@ class Viewer(QMainWindow):
         if m.snapshots:
             m.data = m.snapshots[self.snap.currentText()]
         self.on = {k for k, c in self.checks.items() if c.isChecked()}
-        if self.after.currentText() != "Plan" or self.mode.currentIndex() != 0:
-            self.on.discard("Rates")
+        rates = self.checks.get("Rates")
+        if rates:
+            rates.setEnabled(
+                self.after.currentText() == "Plan" and self.mode.currentIndex() == 0
+            )
+            if not rates.isEnabled():
+                self.on.discard("Rates")
         self.ores = {
             ORES.index(k) + 1 for k, c in self.filters.items() if c.isChecked()
         }
@@ -646,6 +659,17 @@ class Viewer(QMainWindow):
             return self.sources[selector.currentIndex()]
 
         before, after = selected(self.before), selected(self.after)
+        if "Rates" in self.checks:
+            rates = self.checks["Rates"]
+            hint = "Rates"
+            if not rates.isEnabled():
+                hint = "Rates (Map · Plan only)"
+            elif not m.rates:
+                hint = "Rates (no samples)"
+            elif rates.isChecked():
+                hint = "Rates (items/s)"
+            if rates.text() != hint:
+                rates.setText(hint)
         self.info.setText(after.info if mode == 0 else "")
         self.info.setVisible(mode in (0, 2))
         self.panes = [("", self.raster, common + [after])]
@@ -656,12 +680,30 @@ class Viewer(QMainWindow):
             ]
         if mode == 2:
             x, y = before.blocks, after.blocks
+            old = {(a, b): (u, v) for a, b, u, v in before.edges}
+            new = {(a, b): (u, v) for a, b, u, v in after.edges}
             diff = [
-                Layer(name, {p: source[p] for p in keys})
+                Layer(
+                    name,
+                    {p: source[p] for p in keys},
+                    edges=[
+                        e
+                        for e in (before if name == "Removed" else after).edges
+                        if e[:2] in keys
+                    ],
+                )
                 for name, source, keys in [
                     ("Added", y, y.keys() - x.keys()),
                     ("Removed", x, x.keys() - y.keys()),
-                    ("Changed", y, [p for p in x.keys() & y.keys() if x[p] != y[p]]),
+                    (
+                        "Changed",
+                        y,
+                        [
+                            p
+                            for p in x.keys() & y.keys()
+                            if x[p] != y[p] or old.get(p) != new.get(p)
+                        ],
+                    ),
                 ]
             ]
             self.info.setText(
@@ -725,6 +767,13 @@ class Viewer(QMainWindow):
                 if p in l.blocks:
                     name, r, *_ = l.blocks[p]
                     fields.insert(0, f"{l.title} · {name} · rotation {r}")
+        if (
+            any(
+                layer.title == "Plan" for _, _, layers in self.panes for layer in layers
+            )
+            and p in self.m.rates
+        ):
+            fields.insert(0, f"Plan · {self.m.rates[p]:.2f}/s")
         if hasattr(self.m, "spare"):
             u, v = self.m.origin
             h, w = self.m.spare.shape

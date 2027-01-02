@@ -4,7 +4,7 @@ Open a map, inspect a planning case, or follow a desktop game. The viewer runs s
 
 ## Run
 
-Download and extract the source ZIP or clone the repository. Run these commands from `tools/visualizer/` with Python 3.11 or newer.
+Download and extract the source ZIP or clone the repository. Run these commands from the repository root with Python 3.11 or newer.
 
 ```sh
 python -m pip install -r tools/visualizer/requirements.txt
@@ -23,12 +23,18 @@ python tools/visualizer original.zip --save map.png --scale 6
 
 Scale is measured in pixels per tile. The GUI saves the full map from the first pane, independent of zoom.
 
+## Inspect ore and flow
+
+Hover over a tile or pin it with a left click. **Tile** shows the recorded resource and, on a plan belt with a sample, its flow in items per second. The **Resources** checkboxes filter the ore colours.
+
+To see flow on the map, choose **Map** and **Plan**, enable **Rates** and zoom in. Only the published plan has per-tile samples. A blank tile has no displayed reading. A measured zero appears as **0.00**. For a PNG with labels, include `plan,rates` in `--layers` and use at least 26 pixels per tile. Larger maps may exceed the PNG size limit.
+
 ## Compare routes
 
 ![Two stages of the same scrap route in Ground Zero](comparison.png)
 
 1. Open a case and select **Compare**.
-2. **From** appears on the left and **To** on the right. Cases with a plan open with **World only** on the left and **Plan** on the right. Choose a recommendation or search stage in either selector. Entries starting with # use the candidate report. Search numbers refer to attempts made inside the solver and have their own numbering.
+2. **From** appears on the left and **To** on the right. Cases with a plan open with **World only** on the left and **Plan** on the right. Choose a recommendation or search stage in either selector. Entries starting with # show the final candidate. **Before** shows its route before simplification when that geometry was recorded and differs. Search numbers refer to attempts made inside the solver and have their own numbering.
 3. Pan or zoom either side. Both views stay aligned. Switch to **Difference** to see removed blocks in red, additions in green and changed blocks in gold.
 
 **Difference** counts planned blocks from **From** to **To**. A block present only in **To** is green. A block present only in **From** is red. A different block or orientation at the same position is gold and counts as one change. Swap the selections to reverse the comparison. The world underneath stays unchanged.

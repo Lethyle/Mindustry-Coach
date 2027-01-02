@@ -33,6 +33,8 @@ if args.save:
         )
     m = load(args.file or PROFILE / "TileData.npy")
     visible = args.layers or list(m.data)
+    if "rates" in visible and "plan" in visible:
+        visible.append("Rates")
     save(
         args.save,
         m,

@@ -57,6 +57,92 @@ class Exports(unittest.TestCase):
             )
         self.assertEqual(load(path).trace[0].blocks[2, 2], ("belt", 0))
 
+    def test_sites_use_drill_anchors(self):
+        path = self.root / "sites.zip"
+        buf = io.BytesIO()
+        np.save(buf, self.data)
+        grid = bytearray(48 + 4 * 4 * 52)
+        struct.pack_into(">4s7i", grid, 0, b"COA\x04", 1, 2, 0, 4, 4, 3, -1)
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("before/world.npy", buf.getvalue())
+            z.writestr("grid.bin", grid + struct.pack(">2i", 1, 5))
+        self.assertEqual(load(path).sites, {(4, 2): ("site", 0)})
+
+    def test_final_route_is_independent_of_compaction_log(self):
+        path = self.root / "plans.zip"
+        buf = io.BytesIO()
+        np.save(buf, self.data)
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("before/world.npy", buf.getvalue())
+            z.writestr(
+                "planned-blocks.csv",
+                "x,y,block,rotation\n0,0,mechanical-drill,0\n2,1,bridge-conveyor,0\n",
+            )
+            z.writestr("rates.csv", "x,y,tx,ty,rate\n2,1,5,1,0.0\n3,2,4,2,null\n")
+            z.writestr(
+                "candidate-details.txt",
+                "Candidate 1 drill=mechanical-drill belt=conveyor\nDrills [0, 0]\n"
+                "Before links=1\n[2, 1, 2, 2, 0, 0]\n"
+                "slide accepted links=1\n[2, 1, 3, 1, 0, 0]\n"
+                "slide invalid: overlap\n[2, 1, 1, 1, 0, 0]\n"
+                "Final [2, 1, 5, 1, 0, 1]\n2,1,bridge-conveyor,0,(3, 0)\n"
+                "Candidate 2 drill=mechanical-drill belt=conveyor\nDrills [0, 0]\n"
+                "Before links=1\n[2, 0, 2, 1, 0, 0, 1]\n"
+                "Final [2, 0, 2, 1, 0, 0, 0]\n"
+                "Candidate 3 drill=mechanical-drill\nDrills [0, 0]\nFinal \n"
+                "Candidate detail limit reached\n",
+            )
+        world = load(path)
+        final, original, plain, direct = world.choices
+        self.assertEqual(world.layers[0].blocks, final.blocks)
+        self.assertEqual(world.layers[0].edges, [(2, 1, 5, 1)])
+        self.assertEqual(final.edges, world.layers[0].edges)
+        self.assertEqual(original.blocks[2, 1], ("conveyor", 1))
+        self.assertEqual(plain.blocks[2, 0], ("conveyor", 1))
+        self.assertEqual(set(direct.blocks), {(0, 0)})
+        self.assertEqual(world.rates, {(2, 1): 0.0})
+
+    def test_ore_and_rates_follow_the_displayed_plan(self):
+        from types import SimpleNamespace
+
+        from maps import Layer, Map
+        from viewer import Viewer
+
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        app = QApplication.instance() or QApplication([])
+        v = Viewer(SimpleNamespace(file=None, latest=False, layers=None))
+        self.addCleanup(v.close)
+        v.stop()
+        v.path = self.root / "plan.zip"
+        plan = Layer("Plan", {(2, 3): ("conveyor", 0)})
+        world = Map(
+            "sample", {"ore": self.data[:, :, 1]}, layers=[plan], rates={(2, 3): 0.0}
+        )
+        world.choices = [Layer("Alternate", plan.blocks)]
+        v.install(world)
+        v.view.pin = (2, 3)
+        v.inspect()
+        self.assertIn("Scrap", v.details.text())
+        self.assertIn("0.00/s", v.details.text())
+        v.checks["Rates"].setChecked(True)
+        self.assertIn("Rates", v.on)
+        v.after.setCurrentText("Alternate")
+        self.assertFalse(v.checks["Rates"].isEnabled())
+        self.assertNotIn("Rates", v.on)
+        self.assertNotIn("/s", v.details.text())
+        v.after.setCurrentText("Plan")
+        self.assertIn("Rates", v.on)
+        v.checks["Rates"].setChecked(False)
+        v.view.zoom = 1
+        v.view.center = (2.5, 0.5)
+        v.view.resize(420, 240)
+        before = v.view.grab().toImage()
+        v.checks["Rates"].setChecked(True)
+        self.assertNotEqual(before, v.view.grab().toImage())
+        v.mode.setCurrentText("Compare")
+        self.assertNotIn("Rates", v.on)
+        app.processEvents()
+
     def test_named_channels(self):
         path = self.root / "data.npz"
         np.savez(path, ore=self.data[:, :, 1], fac=self.data[:, :, 2])
@@ -81,14 +167,20 @@ class Exports(unittest.TestCase):
             write(4, 3)
             write(16, 1)
             write(size, 2)
+            write(20, 1)
+            f.seek(size + LIMIT * 4)
+            f.write(struct.pack("<iif", ~2, 3, 1.25))
             write(64 + 23 * 16 + 1, 5)
             self.assertIsNone(live.poll())
             write(4, 4)
             live.poll()
+            self.assertEqual(live.world.rates, {(2, 3): 1.25})
             self.assertEqual(live.world.data["ore"][3, 2], 5)
+            write(20, 0)
             write(64 + 1, 6)
             write(4, 8)
             self.assertTrue(live.poll())
+            self.assertEqual(live.world.rates, {})
             self.assertEqual(live.world.data["ore"][0, 0], 6)
             write(0, 0)
             live.poll()
@@ -230,6 +322,12 @@ class Exports(unittest.TestCase):
         check(set(), set(plan.blocks), set())
         v.after.setCurrentText("Alternative")
         check({(3, 1)}, {(2, 1)}, {(1, 1)})
+        plan.edges = [(1, 1, 3, 1)]
+        world.choices[0].blocks = plan.blocks
+        world.choices[0].edges = [(1, 1, 4, 1)]
+        v.draw()
+        check(set(), set(), {(1, 1)})
+        self.assertEqual(v.panes[0][2][-1].edges, [(1, 1, 4, 1)])
         v.mode.setCurrentText("Map")
         self.assertTrue(v.from_label.isHidden())
         self.assertEqual(v.after.currentText(), "Alternative")
