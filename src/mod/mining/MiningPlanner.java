@@ -90,8 +90,15 @@ public final class MiningPlanner {
                     CandidateRanking.rank(choices);
                 else
                     CandidateRanking.uniquePlans(choices);
-                if (query.explore && result.candidateReport.isEmpty())
+                if (query.explore && result.candidateReport.isEmpty()) {
+                    PlanRecovery.onGameThread(() -> {
+                        for (var option : choices)
+                            if (option.plan != null)
+                                option.cost = option.plan.remainingCost();
+                        return null;
+                    });
                     CandidateRanking.select(choices, true);
+                }
                 for (var option : choices)
                     option.options = Collections.unmodifiableList(choices);
                 return choices.get(0);
@@ -115,28 +122,58 @@ public final class MiningPlanner {
         if (query != null && !query.bridges)
             MiningVariants.noBridges(site);
         site.requireBridge = query != null && query.explore && query.bridges;
-        MiningLayout primary = describe(site, site, vein, type, snapshot, blocked, live);
+        List<LayoutResult> alternatives = live && query != null && query.explore ? new ArrayList<>() : null;
+        MiningLayout primary = describe(site, site, vein, type, snapshot, blocked, live, alternatives);
         if (primary.drills.isEmpty()) {
             primary.plan = null;
             if (primary.status.isEmpty())
                 primary.status = "No feasible route";
         }
-        if (live && query != null && query.explore && !primary.drills.isEmpty())
-            MiningVariants.collect(primary, site, grid -> describe(site, grid, vein, type, snapshot, blocked, true));
+        if (alternatives != null && !primary.drills.isEmpty())
+            MiningVariants.collect(primary, site, alternatives, (grid, seed) -> {
+                if (seed == null)
+                    return describe(site, grid, vein, type, snapshot, blocked, true);
+                var search = new LayoutSearch(grid);
+                var route = RouteCoordination.resolve(grid, site.discover, () -> search.finish(seed),
+                        search::coordinateRoute);
+                return compact(site, grid, vein, type, snapshot, blocked, true, route);
+            });
         site.discover = null; // Do not retain the per-request world index in a published layout.
         return primary.options.get(0);
     }
 
     static MiningLayout describe(MiningSite site, mod.planning.layout.LayoutGrid grid, OreVein vein, Drill type,
             WorldSnapshot snapshot, byte[] blocked, boolean live) {
+        return describe(site, grid, vein, type, snapshot, blocked, live, null);
+    }
+
+    private static MiningLayout describe(MiningSite site, LayoutGrid grid, OreVein vein, Drill type,
+            WorldSnapshot snapshot, byte[] blocked, boolean live, List<LayoutResult> alternatives) {
         var search = new LayoutSearch(grid);
-        var route = mod.planning.layout.RouteCoordination.resolve(grid, site.discover,
-                () -> search.solve(vein.tiles.size()), search::coordinateRoute);
+        var route = RouteCoordination.resolve(grid, site.discover, () -> search.solve(vein.tiles.size(), alternatives),
+                search::coordinateRoute);
+        return compact(site, grid, vein, type, snapshot, blocked, live, route);
+    }
+
+    private static MiningLayout compact(MiningSite site, LayoutGrid grid, OreVein vein, Drill type,
+            WorldSnapshot snapshot, byte[] blocked, boolean live, LayoutResult route) {
         int before = route.links.size();
         CollectorNetworkSearch.compact(grid, route);
         var plan = publishRoute(site, grid, vein, type, snapshot, blocked, live, route);
         plan.beforeCompaction = before;
         return plan;
+    }
+
+    static void measureRoute(MiningLayout result, LayoutGrid grid) {
+        result.blockedPorts = 0;
+        result.sacrificed = 0;
+        for (var a : result.links) {
+            int p = (a[1] - grid.bottom) * grid.width + a[0] - grid.left;
+            if (grid.target[p] && !grid.installedPath[p])
+                result.sacrificed++;
+            if (!grid.installedPath[p] && grid.throughPort(p, (a[3] - grid.bottom) * grid.width + a[2] - grid.left))
+                result.blockedPorts++;
+        }
     }
 
     static MiningLayout publishRoute(MiningSite site, LayoutGrid grid, OreVein vein, Drill type, WorldSnapshot snapshot,
@@ -151,11 +188,7 @@ public final class MiningPlanner {
         int width = snapshot.width;
         if (live) {
             result.input = grid;
-            for (var a : result.links) {
-                int p = (a[1] - grid.bottom) * grid.width + a[0] - grid.left;
-                if (!grid.installedPath[p] && grid.throughPort(p, (a[3] - grid.bottom) * grid.width + a[2] - grid.left))
-                    result.blockedPorts++;
-            }
+            measureRoute(result, grid);
             result.snapshot = snapshot;
             result.total = vein.tiles.size();
         }

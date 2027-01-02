@@ -29,7 +29,10 @@ final class MiningModules {
         int pairs = (int) Math.ceil(q.belt.displayedSpeed / (2d * s * s * rate) - 1e-6);
         if (pairs < 1 || pairs > Math.max(w, map.height) / s)
             return failure(q, "No room for a full belt");
-        int radius = Math.max(pairs * s, q.lanes * (2 * s + 1)) + s;
+        // A center can move one module length. Include the far edge of
+        // that module so legal drills near the search boundary score fully.
+        int reach = Math.max(pairs * s, q.lanes * (2 * s + 1));
+        int radius = reach + (reach + 1) / 2;
         OreVein local = new OreVein();
         local.original = source.key();
         local.oreType = source.oreType;
@@ -66,48 +69,40 @@ final class MiningModules {
             int width = horizontal ? length : breadth, height = horizontal ? breadth : length;
             MiningLayout best = null;
             int trials = 0;
-            search: for (int r = 0; r <= Math.max(width, height); r++)
-                for (int dx = -r; dx <= r; dx++)
-                    for (int dy = -r; dy <= r; dy++) {
-                        if (Math.abs(dx) + Math.abs(dy) != r)
-                            continue;
-                        if (g.cancelled.getAsBoolean())
-                            throw new java.util.concurrent.CancellationException();
-                        int u = x - g.left - width / 2 + dx, v = y - g.bottom - height / 2 + dy;
-                        if (u < 1 || v < 1 || u + width >= g.width || v + height >= g.height)
-                            continue;
-                        var result = rows(g, legal, u + v * g.width, dir, pairs, q.lanes);
-                        if (result == null || !pinned.isEmpty() && result.placements.size() != pinned.cardinality())
-                            continue;
-                        trials++;
-                        result = coordinated(g, result, dir, length, q.lanes, discover);
-                        if (result != null && (g.delivery == null || g.delivery.finish(result.links))) {
-                            var layout = new MiningLayout(result, drill);
-                            layout.vein = local;
-                            layout.destination = q.delivery;
-                            layout.snapshot = map;
-                            layout.input = g.copyWithPeers();
-                            layout.input.belt = g.belt;
-                            layout.total = layout.coverage;
-                            layout.overload = Math.max(layout.overload,
-                                    layout.coverage * g.unitRate - q.lanes * g.beltRate);
-                            layout.lanes = q.lanes;
-                            layout.strategy = "Paired rows   " + new String[] { "East", "North", "West", "South" }[dir];
-                            layout.plan = MiningPlanAdapter.describe(layout, w, blocked, g);
-                            best = q.queued == null ? layout : layout.transportPreview();
-                            break search;
-                        }
-                        if (trials >= 6)
-                            break search;
-                    }
+            for (int origin : origins(g, legal, x, y, width, height)) {
+                if (g.cancelled.getAsBoolean())
+                    throw new java.util.concurrent.CancellationException();
+                var result = rows(g, legal, origin, dir, pairs, q.lanes);
+                if (result == null || !pinned.isEmpty() && result.placements.size() != pinned.cardinality())
+                    continue;
+                trials++;
+                result = coordinated(g, result, dir, length, q.lanes, discover);
+                if (result != null && (g.delivery == null || g.delivery.finish(result.links))) {
+                    var layout = new MiningLayout(result, drill);
+                    layout.vein = local;
+                    layout.destination = q.delivery;
+                    layout.snapshot = map;
+                    layout.input = g.copyWithPeers();
+                    layout.input.belt = g.belt;
+                    layout.input.cancelled = g.cancelled;
+                    layout.total = layout.coverage;
+                    MiningPlanner.measureRoute(layout, g);
+                    layout.overload = Math.max(layout.overload, layout.coverage * g.unitRate - q.lanes * g.beltRate);
+                    layout.lanes = q.lanes;
+                    layout.strategy = "Paired rows   " + new String[] { "East", "North", "West", "South" }[dir];
+                    layout.plan = MiningPlanAdapter.describe(layout, w, blocked, g);
+                    best = q.queued == null ? layout : layout.transportPreview();
+                    break;
+                }
+                if (trials >= 6)
+                    break;
+            }
             if (best != null)
                 options.add(best);
         }
         if (options.isEmpty())
             return failure(q, "No full rows fit. Try another location");
         options.sort(Comparator.comparingInt(a -> a.links.size()));
-        if (options.size() > MiningVariants.LIMIT)
-            options.subList(MiningVariants.LIMIT, options.size()).clear();
         for (var option : options)
             option.options = Collections.unmodifiableList(options);
         return options.get(0);
@@ -119,6 +114,19 @@ final class MiningModules {
         if (m.transport)
             m.drill = q.queued.drill;
         return m;
+    }
+
+    // Visit legal lower-left anchors by distance from the click to the center.
+    // A diamond inscribed in the captured rectangle misses valid corner sites.
+    static List<Integer> origins(LayoutGrid g, BitSet legal, int x, int y, int width, int height) {
+        var starts = new ArrayList<Integer>();
+        for (int p = legal.nextSetBit(0); p >= 0; p = legal.nextSetBit(p + 1))
+            if (p % g.width + width < g.width && p / g.width + height < g.height)
+                starts.add(p);
+        starts.sort(Comparator
+                .comparingInt((Integer p) -> Math.abs(g.x(p) + width / 2 - x) + Math.abs(g.y(p) + height / 2 - y))
+                .thenComparingInt(g::x).thenComparingInt(g::y));
+        return starts;
     }
 
     static LayoutResult rows(LayoutGrid g, BitSet legal, int start, int dir, int pairs, int lanes) {

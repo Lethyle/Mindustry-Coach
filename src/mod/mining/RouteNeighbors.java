@@ -62,15 +62,17 @@ final class RouteNeighbors {
         // No speculative reservations or recursive neighbor discovery in this solve.
         if (!peer.fixed.isEmpty() || peer.candidates.isEmpty())
             return new MiningLayout();
+        if (query != null && !query.bridges)
+            MiningVariants.noBridges(peer);
         if (protection.apply(vein) == Protection.LOCAL) {
-            if (query != null && !query.bridges)
-                MiningVariants.noBridges(peer);
             var local = new MiningLayout(new LayoutSearch(peer).collect(vein.tiles.size()), drill);
             local.input = peer;
             local.vein = vein;
             return local;
         }
-        return MiningPlanner.solve(peer, vein, drill, map, blocked, true, query);
+        // Only the primary route contributes to the reservation.
+        peer.requireBridge = query != null && query.explore && query.bridges;
+        return MiningPlanner.describe(peer, peer, vein, drill, map, blocked, true);
     }
 
     BiConsumer<LayoutGrid, LayoutResult> forSite(OreVein source, Drill preferred) {

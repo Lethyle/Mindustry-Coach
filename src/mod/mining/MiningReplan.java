@@ -75,18 +75,58 @@ final class MiningReplan {
         }
         if (q.delivery != null && q.delivery.rotation >= 0 && count > 1)
             return new MiningLayout("One entrance accepts one belt. Reduce outputs or select the building center");
-        var discover = neighbors == null ? null : neighbors.forSite(vein, drill);
         boolean all = !locked && q.direction < 0;
         List<MiningLayout> options = new ArrayList<>();
-        if (all && !current.deliveryOnly && base.exports() == count && Objects.equals(base.destination, q.delivery))
+        if (all && base.exports() == count && Objects.equals(base.destination, q.delivery))
             options.add(current.transport && !base.transport ? base.transportPreview()
                     : q.target == null ? base : base.copy());
-        if (all && q.target == null)
+        if (all && q.target == null) {
             for (var other : current.options)
-                if (other != current && Objects.equals(other.destination, q.delivery) && other.editable()
-                        && other.exports() == count)
-                    options.add(other.copy());
-        LayoutGrid baseline = locked || q.modular ? null : site.copyForSearch();
+                if (other != current && Objects.equals(other.destination, q.delivery) && other.editable())
+                    options.add(other);
+            // An edit needs its own starting geometry, never the discarded trial pool.
+            for (var option : options)
+                option.options = Collections.singletonList(option);
+        }
+        var discover = neighbors == null ? null : neighbors.forSite(vein, drill);
+        var arrangements = new ArrayList<>(options);
+        directions(options, current, base, q, site, site, map, blocked, discover, count, all);
+        if (all && q.target == null && !q.modular) {
+            // Different drill footprints can expose different exits. Carry the
+            // connected route forward even when a new collection trial fails.
+            int extra = (int) Math.sqrt(base.drills.size()) - 1;
+            // Each additional output requires another partition and a separate
+            // delivery route on every face.
+            extra /= Math.max(1, base.exports());
+            for (var option : arrangements) {
+                if (extra <= 0)
+                    break;
+                if (option == base || (base.coverage - option.coverage) * site.unitRate > base.overload + .00001f
+                        || MiningVariants.sameDrills(base, option))
+                    continue;
+                var grid = site.copyForSearch();
+                grid.belt = site.belt;
+                grid.cancelled = site.cancelled;
+                grid.fixed.clear();
+                for (var anchor : option.drills)
+                    grid.retain(anchor[0], anchor[1]);
+                if (grid.fixed.size() != option.drills.size())
+                    continue;
+                Collections.sort(grid.fixed);
+                extra--;
+                directions(options, option, option, q, site, grid, map, blocked, discover, option.exports(), true);
+            }
+        }
+        return finish(options, current, q, all);
+    }
+
+    private static void directions(List<MiningLayout> options, MiningLayout current, MiningLayout base,
+            PlanCatalog.Query q, MiningSite site, LayoutGrid grid, WorldSnapshot map, byte[] blocked,
+            java.util.function.BiConsumer<LayoutGrid, LayoutResult> discover, int count, boolean all) {
+        var vein = current.vein;
+        var drill = current.drill;
+        boolean locked = current.deliveryOnly;
+        LayoutGrid baseline = locked || q.modular ? null : grid.copyForSearch();
         List<ProductionGraph> retained = new ArrayList<>();
         retained.add(base.graph());
         if (!locked)
@@ -103,31 +143,36 @@ final class MiningReplan {
             if (baseline != null) {
                 var local = baseline.copyForSearch();
                 local.belt = site.belt;
-                local.cancelled = site.cancelled;
+                local.cancelled = grid.cancelled;
                 var independent = new LayoutSearch(local).collect(vein.tiles.size(), face);
-                if (independent.placements.size() == site.fixed.size() && !independent.links.isEmpty())
+                if (independent.placements.size() == grid.fixed.size() && !independent.links.isEmpty())
                     seeds.add(ProductionGraph.analyze(local, independent, vein.oreType));
             }
 
-            for (var seed : seeds) {
-                if (site.cancelled.getAsBoolean())
+            for (int i = 0; i < seeds.size(); i++) {
+                var seed = seeds.get(i);
+                // Face, requested output count and grid are fixed within this loop.
+                if (seeds.subList(0, i).stream().anyMatch(previous -> CollectorRouting.sameInputs(previous, seed)))
+                    continue;
+                if (grid.cancelled.getAsBoolean())
                     throw new CancellationException();
-                java.util.function.Supplier<LayoutResult> build = () -> CollectorRouting.route(site, seed, count, face,
+                java.util.function.Supplier<LayoutResult> build = () -> CollectorRouting.route(grid, seed, count, face,
                         locked);
-                LayoutResult result = RouteCoordination.resolve(site, discover, build, ignored -> build.get());
+                LayoutResult result = RouteCoordination.resolve(grid, discover, build, ignored -> build.get());
                 if (result == null)
                     continue;
                 int before = result.links.size();
                 if (all && !q.modular)
-                    CollectorNetworkSearch.compact(site, result);
-                var layout = MiningPlanner.publishRoute(site, site, vein, drill, map, blocked, true, result);
+                    CollectorNetworkSearch.compact(grid, result);
+                var layout = MiningPlanner.publishRoute(site, grid, vein, drill, map, blocked, true, result);
                 if (layout.plan == null)
                     continue;
-                layout.edit = new MiningLayout.Edit(seed, count, face, locked, all && !q.modular, site);
+                layout.edit = new MiningLayout.Edit(seed, count, face, locked, all && !q.modular, grid);
                 layout.original = base;
                 layout.lanes = current.lanes;
                 layout.direction = all ? -1 : face;
-                layout.strategy = "Collection";
+                layout.strategy = "Collection "
+                        + (face < 0 ? "auto" : new String[] { "east", "north", "west", "south" }[face]);
                 layout.beforeCompaction = all && !q.modular ? before : -1;
                 if (layout.exports() != count)
                     continue;
@@ -135,7 +180,6 @@ final class MiningReplan {
                         : current.transport ? layout.transportPreview() : layout);
             }
         }
-        return finish(options, current, q, all);
     }
 
     // Crossfeeds can move spare sockets. Output slots remain stable.
@@ -173,7 +217,10 @@ final class MiningReplan {
                 .thenComparingLong(m -> -Math
                         .round(m.graph().outputs.stream().mapToDouble(o -> o.exit.flow * o.exit.flow).sum() * 100000d))
                 .thenComparingInt(m -> m.links.size()));
-        CandidateRanking.rank(options);
+        if (all && q.target == null)
+            CandidateRanking.rank(options, generated, rejected);
+        else
+            CandidateRanking.rank(options);
         for (var option : generated)
             if (!options.contains(option) && !rejected.containsKey(option))
                 rejected.put(option, "duplicate of " + (generated.indexOf(option.duplicateOf) + 1));

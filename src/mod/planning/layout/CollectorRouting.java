@@ -213,6 +213,31 @@ public final class CollectorRouting {
         return (dir < 2 ? 1 : -1) * (dir % 2 == 0 ? 1 : g.width);
     }
 
+    // Delivery reads ordered producers, pickup links and exits (including their
+    // sort key). An identical exit alone says nothing about occupied pickup tiles.
+    public static boolean sameInputs(ProductionGraph a, ProductionGraph b) {
+        if (a.resource != b.resource || a.producers.size() != b.producers.size()
+                || a.collection.size() != b.collection.size() || a.outputs.size() != b.outputs.size())
+            return false;
+        for (int i = 0; i < a.producers.size(); i++) {
+            var x = a.producers.get(i);
+            var y = b.producers.get(i);
+            if (x.x != y.x || x.y != y.y)
+                return false;
+        }
+        for (int i = 0; i < a.collection.size(); i++)
+            if (!sameLink(a.collection.get(i), b.collection.get(i)))
+                return false;
+        for (int i = 0; i < a.outputs.size(); i++)
+            if (!sameLink(a.outputs.get(i).exit, b.outputs.get(i).exit))
+                return false;
+        return true;
+    }
+
+    private static boolean sameLink(Link a, Link b) {
+        return a.x == b.x && a.y == b.y && a.tx == b.tx && a.ty == b.ty && a.kind == b.kind && a.flow == b.flow;
+    }
+
     public static LayoutResult route(LayoutGrid g, ProductionGraph graph, int count, int direction, boolean locked) {
         if (direction < -1 || direction > 3)
             return null;

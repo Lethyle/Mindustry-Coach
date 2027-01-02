@@ -14,6 +14,18 @@ import mod.planning.layout.*;
 
 public class ModuleTest {
     @Test
+    void includesOffCenterRowsAndRejectsClippedFootprints() {
+        var grid = new LayoutGrid(30, 40, 52, 52, 2, 0);
+        var anchors = new BitSet();
+        int center = 18 + 23 * 52, corner = 32 + 33 * 52, clipped = 39 + 33 * 52;
+        anchors.set(corner);
+        anchors.set(center);
+        anchors.set(clipped);
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(center, corner),
+                MiningModules.origins(grid, anchors, 55, 65, 14, 5));
+    }
+
+    @Test
     void crossesProjectedCorridorWithoutDisturbingProducers() {
         LayoutGrid g = new LayoutGrid(0, 0, 13, 9, 2, 0);
         int start = 4 * g.width + 1, end = start + 10;
