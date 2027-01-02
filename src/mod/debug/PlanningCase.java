@@ -40,7 +40,8 @@ public final class PlanningCase {
             layout.edit.restore(g);
         input = fixture.encode();
         boolean edited = !layout.reserved.isEmpty() || !layout.assignments.isEmpty();
-        LayoutResult result = edited ? null : layout.edit == null ? fixture.replay(trace) : layout.edit.replay(g);
+        LayoutResult result = edited ? null
+                : layout.edit == null ? fixture.replay(trace, layout.arrangement) : layout.edit.replay(g);
         if (result != null && layout.destination != null && !layout.destination.finish(result.links))
             result = null;
         matches = result != null && LayoutTrace.same(result, layout.drills, layout.links);
@@ -137,6 +138,8 @@ public final class PlanningCase {
                                     + g.width + "," + g.height + "," + g.candidates.size() + "," + plan.handoffs.size()
                                     + "\n");
                 }
+                if (plan.arrangement >= 0 && plan.edit == null)
+                    text(z, "arrangement.txt", Integer.toString(plan.arrangement));
                 String detailsText = plan.candidateDetails();
                 if (!detailsText.isEmpty())
                     text(z, "candidate-details.txt", detailsText);

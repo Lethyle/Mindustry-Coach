@@ -171,8 +171,26 @@ public final class LayoutFixture {
     }
 
     public LayoutResult replay(LayoutTrace trace) {
+        return replay(trace, -1);
+    }
+
+    // The expanded traversal can find a different primary before ranking.
+    // Reproduce that traversal even if the primary itself won.
+    public LayoutResult replay(LayoutTrace trace, int arrangement) {
         grid.trace = trace;
-        LayoutResult result = new LayoutSearch(grid).solve(total);
+        var search = new LayoutSearch(grid);
+        List<LayoutResult> alternatives = arrangement < 0 ? null : new ArrayList<>();
+        LayoutResult result = search.solve(total, alternatives);
+        if (arrangement > 0) {
+            result = arrangement <= alternatives.size() ? alternatives.get(arrangement - 1) : null;
+            if (result != null) {
+                if (trace != null) {
+                    trace.selected = null;
+                    trace.winner(result, "Selected drill arrangement");
+                }
+                result = search.finish(result);
+            }
+        }
         if (result != null)
             CollectorNetworkSearch.compact(grid, result);
         if (trace != null)
@@ -184,7 +202,19 @@ public final class LayoutFixture {
         try (ZipFile zip = new ZipFile(args[0])) {
             var fixture = read(zip.getInputStream(zip.getEntry("grid.bin")));
             var trace = new LayoutTrace();
-            var result = fixture.replay(trace);
+            int arrangement = -1;
+            var entry = zip.getEntry("arrangement.txt");
+            if (entry != null)
+                try (var in = new DataInputStream(zip.getInputStream(entry))) {
+                    if (entry.getSize() < 1 || entry.getSize() > 10)
+                        throw new IOException("Invalid arrangement index");
+                    byte[] digits = new byte[(int) entry.getSize()];
+                    in.readFully(digits);
+                    arrangement = Integer.parseInt(new String(digits, java.nio.charset.StandardCharsets.UTF_8));
+                }
+            var result = fixture.replay(trace, arrangement);
+            if (result == null)
+                throw new IOException("Selected arrangement was not generated");
             System.out.println("Coverage " + result.coverage + "/" + fixture.total + " links " + result.links.size());
             var out = new PrintWriter(System.out, true);
             trace.report(out);

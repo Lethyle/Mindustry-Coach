@@ -26,6 +26,9 @@ public final class MiningLayout {
 
     public List<MiningLayout> options = java.util.Collections.singletonList(this);
     public String strategy = "Recommended";
+    // Replay the same deterministic enumeration. Negative means a single search,
+    // zero the expanded primary and positive values its one-based alternatives.
+    public int arrangement = -1;
     public int cost;
     // Intentionally omitted from copy(): only an immediate inverse may restore a
     // drag.
@@ -430,6 +433,7 @@ public final class MiningLayout {
         route.deliveryOnly = deliveryOnly;
         route.lanes = lanes;
         route.strategy = strategy;
+        route.arrangement = arrangement;
         route.vein = vein;
         route.drill = drill;
         route.drills.addAll(drills);
