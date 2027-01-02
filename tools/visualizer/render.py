@@ -34,6 +34,8 @@ def prepare_fonts(app):
         )
 
 
+RATE_ZOOM = 26
+
 ORE = [
     "#e59868",
     "#bd9feb",
@@ -194,19 +196,25 @@ def paint(
         pen("#ec86d1", 2)
         for x, y, u, v in layer.edges:
             p.drawLine(QPointF(x + 0.5, h - y - 0.5), QPointF(u + 0.5, h - v - 0.5))
-    if "Rates" in options and scale >= 26:
-        pen("white")
-        f = p.font()
-        f.setPixelSize(12)
-        p.setFont(f)
+    if "Rates" in options and m.rates and scale >= RATE_ZOOM:
         p.save()
         p.scale(1 / scale, 1 / scale)
+        p.setPen(QColor("white"))
+        f = p.font()
+        f.setPixelSize(min(14, int(scale * 0.4)))
+        p.setFont(f)
+        metrics = p.fontMetrics()
         for (x, y), rate in m.rates.items():
-            p.drawText(
-                QRectF(x * scale, (h - y - 1) * scale, scale, scale),
-                Qt.AlignCenter,
-                f"{rate:.2f}",
-            )
+            row = h - y - 1
+            if not view.intersects(QRectF(x, row, 1, 1)):
+                continue
+            text = f"{rate:.2f}"
+            box = QRectF(0, 0, metrics.horizontalAdvance(text) + 3, metrics.height())
+            if box.width() > scale:
+                continue
+            box.moveCenter(QPointF((x + 0.5) * scale, (row + 0.5) * scale))
+            p.fillRect(box, QColor("#ed101c28"))
+            p.drawText(box, Qt.AlignCenter, text)
         p.restore()
     if camera and "Camera" in options:
         x, y, a, b = camera

@@ -61,6 +61,7 @@ class Map:
     layers: list = field(default_factory=list)
     snapshots: dict = field(default_factory=dict)
     search: tuple = ()
+    rates: dict = field(default_factory=dict)
 
     @property
     def shape(self):
@@ -125,14 +126,14 @@ def blocks(rows):
     }
 
 
-def geometry(title, drills, links, info="", drill="drill"):
+def geometry(title, drills, links, info="", drill="drill", belt="belt"):
     layer = Layer(title, {p: (drill, 0) for p in drills}, info)
-    for x, y, u, v, _, kind, *flags in links:
+    for x, y, u, v, terminal, kind, *flags in links:
         layer.blocks[x, y] = (
-            ("belt", "bridge", "junction", "receiver")[kind],
-            0 if u > x else 2 if u < x else 1 if v > y else 3,
+            (belt, "bridge-conveyor", "junction", "bridge-conveyor")[kind],
+            0 if kind or u > x else 2 if u < x else 1 if v > y else 3,
         )
-        if kind == 1:
+        if kind == 1 and not terminal:
             layer.edges.append((x, y, u, v))
     return layer
 
@@ -144,7 +145,7 @@ def tuples(s):
     ]
 
 
-def history(text, drill="drill"):
+def history(text, drill="drill", belt="belt"):
     candidate = "Candidate ?"
     stage = "Unknown"
     drills = []
@@ -162,6 +163,7 @@ def history(text, drill="drill"):
                 tuples(line),
                 candidate,
                 drill,
+                belt,
             )
 
 
@@ -216,7 +218,22 @@ def load(path):
                             (*p, int(r["bridgeTargetX"]), int(r["bridgeTargetY"]))
                         )
                 m.layers.append(layer)
-        m.rates = {(int(r["x"]), int(r["y"])): float(r["rate"]) for r in rows("rates")}
+        rates = rows("rates")
+        m.rates = {
+            (int(r["x"]), int(r["y"])): float(r["rate"])
+            for r in rates
+            if r["rate"] not in ("", "null")
+        }
+        plan = next((layer for layer in m.layers if layer.title == "Plan"), None)
+        if plan and not plan.edges:
+            for r in rates:
+                if r.get("tx") and r.get("ty"):
+                    x, y, u, v = (int(r[k]) for k in ("x", "y", "tx", "ty"))
+                    if (
+                        "bridge" in plan.blocks.get((x, y), ("",))[0]
+                        and abs(u - x) + abs(v - y) > 1
+                    ):
+                        plan.edges.append((x, y, u, v))
         search = rows("search")
         if search:
             m.search = tuple(
@@ -225,7 +242,7 @@ def load(path):
         if "grid.bin" in z.namelist():
             b = z.read("grid.bin")
             if b[:4] == b"COA\x04":
-                x, y, w, h = struct.unpack_from(">4i", b, 8)
+                x, y, w, h, _, offset = struct.unpack_from(">6i", b, 8)
                 k = 48 + w * h * 52
                 if w > 0 and h > 0 and k + 4 <= len(b):
                     count = struct.unpack_from(">I", b, k)[0]
@@ -235,7 +252,7 @@ def load(path):
                         )
                         m.origin = x, y
                         m.sites = {
-                            (x + p % w, y + p // w): ("site", 0)
+                            (x + p % w - offset, y + p // w - offset): ("site", 0)
                             for (p,) in struct.iter_unpack(
                                 ">i", b[k + 4 : k + 4 + 4 * count]
                             )
@@ -252,27 +269,40 @@ def load(path):
                 if k != "id"
             )
             title = f"#{key} {r.get('strategy', '')} · {r.get('decision', '')}"
-            if len(lines) >= 5 and lines[1].startswith("Drills"):
-                drills = tuples(lines[1])
-                for i, label in [(4, ""), (3, "Before · ")]:
-                    if i == 3 and tuples(lines[3]) == tuples(lines[4]):
-                        continue
-                    m.choices.append(
-                        geometry(
-                            label + title,
-                            drills,
-                            tuples(lines[i]),
-                            info,
-                            next(
-                                (
-                                    part[6:]
-                                    for part in lines[0].split()
-                                    if part.startswith("drill=")
-                                ),
-                                "drill",
-                            ),
-                        )
-                    )
+            # Compaction may record zero or many proposals, including rejected
+            # ones. Only the explicit Final record describes the finished route.
+            final = next(
+                (i for i, line in enumerate(lines) if line.startswith("Final ")), None
+            )
+            if final is None or not lines[1].startswith("Drills "):
+                continue
+            drills = tuples(lines[1])
+            drill = next(
+                (part[6:] for part in lines[0].split() if part.startswith("drill=")),
+                "drill",
+            )
+            belt = next(
+                (part[5:] for part in lines[0].split() if part.startswith("belt=")),
+                "belt",
+            )
+            links = tuples(lines[final])
+            layer = geometry(title, drills, links, info, drill, belt)
+            # Use construction names and rotations when available, so the same
+            # plan compares equal to its recorded candidate.
+            for line in lines[final + 1 :]:
+                if re.match(r"^\d+,\d+,", line):
+                    x, y, name, rotation, *_ = line.split(",", 4)
+                    layer.blocks[int(x), int(y)] = (name, int(rotation))
+            m.choices.append(layer)
+            if lines[2].startswith("Before ") and final > 3:
+                before = tuples(lines[3])
+                original = geometry(
+                    "Before · " + title, drills, before, info, drill, belt
+                )
+                if original.blocks != layer.blocks or sorted(original.edges) != sorted(
+                    layer.edges
+                ):
+                    m.choices.append(original)
         drill = next(
             (
                 line[6:]
@@ -281,5 +311,17 @@ def load(path):
             ),
             "drill",
         )
-        m.trace = list(history(text("trace.txt"), drill))
+        belt = (
+            next(
+                (
+                    name
+                    for name, *_ in plan.blocks.values()
+                    if name in ("conveyor", "titanium-conveyor")
+                ),
+                "belt",
+            )
+            if plan
+            else "belt"
+        )
+        m.trace = list(history(text("trace.txt"), drill, belt))
         return m
